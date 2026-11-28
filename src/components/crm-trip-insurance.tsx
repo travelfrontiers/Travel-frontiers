@@ -14,7 +14,7 @@ type Insurance = Partial<ServiceFinance> & { booking?: BookingDetails; id: strin
 const cents = (value: string) => Math.round(Number(value) * 100);
 const amount = (value: number) => (value / 100).toFixed(2);
 
-function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { tripId: string; service?: Insurance; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }: { tripId: string; title: string; service?: Insurance; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
   const [plan, setPlan] = useState(service?.title ?? "");
   const [reference, setReference] = useState(service?.reference ?? "");
   const [net, setNet] = useState(service?.net_cost == null ? "" : String(service.net_cost));
@@ -101,12 +101,12 @@ function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { trip
       <button type="button" className={officeSecondary} disabled={busy} onClick={() => setShowDrive(v => !v)}>{showDrive ? "Fechar documentos" : saved.booking?.drive_url ? "Substituir apólice" : "Adicionar apólice"}</button>
       {saved.booking?.drive_url && <a className={officeSecondary} href={saved.booking.drive_url} target="_blank" rel="noreferrer">Abrir apólice</a>}
     </div>
-    {showDrive && <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={tripId} onUploaded={file => { void linkPolicy(file); }} onChooseLinked={file => { void linkPolicy(file); }}/>}
+    {showDrive && <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={title} onUploaded={file => { void linkPolicy(file); }} onChooseLinked={file => { void linkPolicy(file); }}/>}
   </div>}
   </div>;
 }
 
-export function CrmTripInsurance({ tripId, services, authorizedFetch, onChanged }: { tripId: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onChanged }: { tripId: string; title: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
   const active = services.filter(s => s.service_status !== "cancelled" && s.finance_currency === "EUR" && s.finance_basis === "booking" && s.finance_source === "Insure · GupiTravel 25% sobre NET");
   const sum = active.reduce((t, s) => t + Math.round((s.service_commission ?? 0) * 100), 0);
   return <section className="space-y-4">
@@ -114,7 +114,7 @@ export function CrmTripInsurance({ tripId, services, authorizedFetch, onChanged 
     <p className="text-sm">Apenas seguros adicionais, vendidos separadamente da reserva original. Valores totais por apólice, em euros. A GupiTravel acrescenta 25% ao NET Insure. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
     <div className="rounded-xl border border-slate-200 p-4">Comissão dos seguros registados: <strong>{formatMoney(sum / 100, "EUR")}</strong></div>
     {!services.length && <p className="text-sm">Sem seguro registado.</p>}
-    {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
-    <InsuranceEditor key={tripId + "-new"} tripId={tripId} authorizedFetch={authorizedFetch} onChanged={onChanged}/>
+    {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
+    <InsuranceEditor key={tripId + "-new"} tripId={tripId} title={title} authorizedFetch={authorizedFetch} onChanged={onChanged}/>
   </section>;
 }
