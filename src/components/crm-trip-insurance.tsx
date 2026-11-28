@@ -3,13 +3,10 @@ import { officeButton, officeInput, officeSecondary, type AuthorizedFetch } from
 import { formatMoney } from "@/lib/crm-finance";
 import CrmDriveDocuments from "./crm-drive-documents";
 import type { BookingDetails } from "@/lib/crm-booking-details";
+import { additionalInsuranceMarker, insuranceCommission, insuranceFinanceSource, insurancePricing, legacyInsuranceFinanceSource } from "@/lib/crm-insurance";
 import type { ServiceFinance } from "@/lib/crm-service-finance";
 
 const plans = ["Classic", "Classic Plus", "Silver", "Silver Plus", "Gold", "Gold Plus", "Platinum", "Platinum Plus"];
-export const additionalInsuranceMarker = "Seguro adicional Travel Frontiers";
-export function isAdditionalInsurance(service: { service_type: string; details: string | null; finance_source?: string | null }) {
-  return service.service_type === "insurance" && (service.details === additionalInsuranceMarker || service.finance_source === "Insure · GupiTravel 25% sobre NET");
-}
 type Insurance = Partial<ServiceFinance> & { booking?: BookingDetails; id: string; title: string; reference: string | null; provider: string | null; details: string | null; starts_on: string | null; ends_on: string | null };
 const cents = (value: string) => Math.round(Number(value) * 100);
 const amount = (value: number) => (value / 100).toFixed(2);
@@ -25,8 +22,16 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const cost = cents(net), agency = Math.round(cost * 0.25), gupi = cost + agency;
-  const margin = cents(sale) - gupi;
+  const cost = cents(net);
+  const salePrice = cents(sale);
+  const preserveSettlement = settled && saved?.service_status === "completed" && saved.finance_source === legacyInsuranceFinanceSource &&
+    cost === Math.round((saved.net_cost ?? -1) * 100) &&
+    salePrice === Math.round((saved.sale_price ?? -1) * 100) && saved.service_commission != null;
+  const pricing = insurancePricing(cost, salePrice);
+  const margin = preserveSettlement ? Math.round((saved?.service_commission ?? 0) * 100) : pricing.margin;
+  const gupi = preserveSettlement ? salePrice - margin : pricing.gupi;
+  const agency = gupi - cost;
+  const financeSource = preserveSettlement ? saved?.finance_source ?? insuranceFinanceSource : insuranceFinanceSource;
   const valid = net !== "" && sale !== "" && Number.isFinite(cost) && Number.isFinite(margin) && cost >= 0 && margin >= 0;
   async function request(path: string, method: string, body: unknown) {
     const response = await authorizedFetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -51,9 +56,9 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
         service_status: settled ? "completed" : "confirmed",
         sale_price: amount(cents(sale)), net_cost: amount(cost), service_commission: amount(margin),
         service_adjustment: null, finance_currency: "EUR", finance_basis: "booking",
-        finance_quantity: 1, commission_method: "markup", finance_source: "Insure · GupiTravel 25% sobre NET",
+        finance_quantity: 1, commission_method: "markup", finance_source: financeSource,
       });
-      setSaved({ ...current, service_status: settled ? "completed" : "confirmed", sale_price: cents(sale)/100, net_cost: cost/100, service_commission: margin/100 });
+      setSaved({ ...current, finance_version: (current.finance_version ?? 0) + 1, finance_source: financeSource, service_status: settled ? "completed" : "confirmed", sale_price: salePrice / 100, net_cost: cost / 100, service_commission: margin / 100 });
       setNotice("Seguro guardado.");
       if (!service) { setSaved(undefined); setPlan(""); setReference(""); setNet(""); setSale(""); setSettled(false); }
       await onChanged();
@@ -89,9 +94,9 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
     </select></label>
     <label className="text-sm">Número de apólice<input className={officeInput} value={reference} onChange={e => setReference(e.target.value)} maxLength={100}/></label>
     <label className="text-sm">Preço NET Insure (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={net} onChange={e => setNet(e.target.value)}/></label>
-    <div className="rounded-lg bg-slate-50 p-3 text-sm">Valor GupiTravel (NET + 25%)<strong className="block text-lg">{net === "" ? "—" : formatMoney(gupi / 100, "EUR")}</strong>Comissão da agência: {net === "" ? "—" : formatMoney(agency / 100, "EUR")}</div>
+    <div className="rounded-lg bg-slate-50 p-3 text-sm">{preserveSettlement ? "Valor GupiTravel registado" : "Valor GupiTravel"}<strong className="block text-lg">{net === "" ? "—" : formatMoney(gupi / 100, "EUR")}</strong>Comissão da agência: {net === "" ? "—" : formatMoney(agency / 100, "EUR")}</div>
     <label className="text-sm">Preço de venda ao cliente (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={sale} onChange={e => setSale(e.target.value)}/></label>
-    <label className="text-sm">A minha comissão (€)<input className={officeInput} type="number" min="0" step="0.01" value={net === "" || sale === "" ? "" : amount(margin)} onChange={e => setSale(e.target.value === "" ? "" : amount(gupi + cents(e.target.value)))} disabled={net === ""}/></label>
+    <label className="text-sm">A minha comissão (€)<input className={officeInput} type="number" min="0" step="0.01" value={net === "" || sale === "" ? "" : amount(margin)} onChange={e => setSale(e.target.value === "" ? "" : amount(pricing.gupi + cents(e.target.value)))} disabled={net === "" || preserveSettlement}/></label>
     {net !== "" && sale !== "" && margin < 0 && <p className="text-sm text-red-700 sm:col-span-2">O preço de venda não pode ser inferior ao valor GupiTravel.</p>}
     <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={settled} onChange={e => setSettled(e.target.checked)}/> Comissão regularizada (recebida na íntegra)</label>
     <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}</div>
@@ -109,12 +114,12 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
 }
 
 export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onChanged }: { tripId: string; title: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
-  const active = services.filter(s => s.service_status !== "cancelled" && s.finance_currency === "EUR" && s.finance_basis === "booking" && s.finance_source === "Insure · GupiTravel 25% sobre NET");
-  const sum = active.reduce((t, s) => t + Math.round((s.service_commission ?? 0) * 100), 0);
-  const received = active.filter(s => s.service_status === "completed").reduce((t, s) => t + Math.round((s.service_commission ?? 0) * 100), 0);
+  const active = services.filter(s => s.service_status !== "cancelled" && s.finance_currency === "EUR" && s.finance_basis === "booking" && s.service_commission != null);
+  const sum = active.reduce((t, s) => t + Math.round(insuranceCommission(s) * 100), 0);
+  const received = active.filter(s => s.service_status === "completed").reduce((t, s) => t + Math.round(insuranceCommission(s) * 100), 0);
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-semibold">Seguros de viagem</h3><a href="/seguros/" target="_blank" rel="noreferrer" className="text-sm underline">Comparar os oito seguros</a></div>
-    <p className="text-sm">Apenas seguros adicionais, vendidos separadamente da reserva original. Valores totais por apólice, em euros. A GupiTravel acrescenta 25% ao NET Insure. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
+    <p className="text-sm">Apenas seguros adicionais, vendidos separadamente da reserva original. Valores totais por apólice, em euros. O NET Insure corresponde a 75% do valor GupiTravel. A comissão da agência corresponde aos restantes 25%. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
     <div className="rounded-xl border border-slate-200 p-4">Comissão dos seguros registados: <strong>{formatMoney(sum / 100, "EUR")}</strong> · Recebida: {formatMoney(received / 100, "EUR")} · Por receber: {formatMoney((sum - received) / 100, "EUR")}</div>
     {!services.length && <p className="text-sm">Sem seguro registado.</p>}
     {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
