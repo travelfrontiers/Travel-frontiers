@@ -35,7 +35,7 @@ export function ReservationFlow({id,title,paid,delivered,messages,authorizedFetc
   const pre=messages?.find(m=>m.template_key==="precontract");
   const post=messages?.find(m=>m.template_key==="booking");
   const quote=messages?.find(m=>m.template_key==="quote");
-  return <section className="mb-4 space-y-3 rounded-xl border border-slate-200 p-4">
+  return <section id={"reservation-flow-" + id} className="mb-4 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 className="font-semibold">Acompanhar a reserva</h3>
     <button type="button" className={officeSecondary} onClick={onProposals}>{quote?"Acompanhar proposta":"Abrir propostas da viagem"}</button>
     {quote && <p className="text-sm">Orçamento · {emailStatus(quote)}</p>}

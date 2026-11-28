@@ -206,6 +206,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const summary=detail.summary,currency=summary.currency;
   const hasOutstandingBalance=(summary.balance??0)>0;
   const isSettled=summary.balance!==null&&!hasOutstandingBalance;
+  const nextPayment = detail.schedule.filter(item => item.amount_remaining > 0).sort((a,b) => a.due_on.localeCompare(b.due_on))[0];
   const scheduledBalance=detail.schedule.reduce((total,item)=>total+item.amount_remaining,0);
   const insuranceSales = summary.insurance_sales ?? 0;
   const unscheduledBalance=Math.max(0,roundEuro((summary.balance??0)-scheduledBalance));
@@ -237,20 +238,26 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {error&&!inlineEditor&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {message&&<p role="status" className="text-sm text-orange-800">{message}</p>}
     {section!=="commission"&&<>
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-      <MoneyCard label="Total da reserva" value={formatMoney(summary.total_amount,currency)}/>
-      {insuranceSales > 0 && <MoneyCard label="Seguros adicionais" value={formatMoney(insuranceSales,currency)}/>}
-      {insuranceSales > 0 && <MoneyCard label="Total a cobrar ao cliente" value={formatMoney(summary.payable_total ?? null,currency)}/>}
-      <MoneyCard label={insuranceSales > 0 ? "Reserva a pagar à agência" : "Total a pagar à agência"} value={formatMoney(agencyPayable,currency)}/>
-      <MoneyCard label="Recebido após reembolsos" value={formatMoney(summary.customer_net,currency)}/>
-      <MoneyCard label={summary.balance!==null&&summary.balance<0?"Valor recebido a mais":"Saldo em falta"} value={formatMoney(summary.balance===null?null:Math.abs(summary.balance),currency)}/>
-      <MoneyCard label="Prestações em atraso" value={formatMoney(summary.overdue_amount,currency)} warning={summary.overdue_amount>0}/>
+    <div className="grid gap-3 sm:grid-cols-3">
+      <MoneyCard label="Total a cobrar ao cliente" value={formatMoney(summary.payable_total ?? summary.total_amount,currency)}/>
+      <MoneyCard label="Já recebido após reembolsos" value={formatMoney(summary.customer_net,currency)}/>
+      <MoneyCard label={summary.balance!==null&&summary.balance<0?"Recebido a mais":"Em falta"} value={formatMoney(summary.balance===null?null:Math.abs(summary.balance),currency)}/>
     </div>
-    <div className="flex flex-wrap gap-2">
-      <button className={secondary} disabled={busy} onClick={()=>setEditor({type:"total"})}>Editar total da reserva</button>
-      <button className={primary} disabled={busy||summary.total_amount===null} onClick={()=>setEditor({type:"receipt"})}>Registar pagamento</button>
-    </div>
-
+    {nextPayment && <p className="text-sm font-semibold">Próxima prestação · {formatFinanceDate(nextPayment.due_on)} · {formatMoney(nextPayment.amount_remaining,currency)}</p>}
+    <button className={primary} disabled={busy||summary.total_amount===null} onClick={()=>setEditor({type:"receipt"})}>Registar pagamento</button>
+    <details className={panel}><summary className="cursor-pointer font-semibold">Ver detalhe do total a cobrar</summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <MoneyCard label="Reserva" value={formatMoney(summary.total_amount,currency)}/>
+        <MoneyCard label="Descontos aplicados" value={formatMoney(summary.applied_discount ?? 0,currency)}/>
+        {insuranceSales > 0 && <MoneyCard label="Seguros adicionais" value={formatMoney(insuranceSales,currency)}/>}
+        <MoneyCard label="Prestações em atraso" value={formatMoney(summary.overdue_amount,currency)} warning={summary.overdue_amount>0}/>
+      </div>
+      <button className={secondary+" mt-3"} disabled={busy} onClick={()=>setEditor({type:"total"})}>Editar total da reserva</button>
+    </details>
+    <details className={panel}><summary className="cursor-pointer font-semibold">Valor devido à agência · {formatMoney(agencyPayable === null || (insuranceSales > 0 && summary.insurance_agency == null) ? null : roundEuro(agencyPayable + (summary.insurance_agency ?? 0)),currency)}</summary>
+      <p className="mt-3 text-sm">Reserva após desconto de participante · {formatMoney(agencyPayable,currency)}</p>
+      {insuranceSales > 0 && <p className="text-sm">Seguros · {formatMoney(summary.insurance_agency ?? null,currency)}</p>}
+    </details>
     {(editor?.type==="total" || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
     <CrmTripDiscounts detail={detail} busy={busy}
       onSave={values => mutate("discount_save", values)}
@@ -294,6 +301,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
           <p className="text-sm text-slate-500">{currency==="EUR"?"Usa a calculadora para guardar a estimativa nesta viagem.":"A calculadora está disponível para viagens em euros."}</p></div>
         {currency==="EUR"&&<button className={primary} disabled={busy} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever cálculo":"Abrir calculadora"}</button>}
       </div>
+      <CrmCommissionReview detail={detail} today={today} busy={busy} onSave={mutate} onServices={onOpenServices}/>
       {detail.commission && <p className="text-sm font-semibold">Preço net da viagem · {formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</p>}
       {suggestEstimate && editor?.type!=="commission" && <div className="rounded-xl border border-slate-200 p-4">
         <p className="font-semibold">Comissão total sugerida · {formatMoney(initialValues.commission,currency)}</p>
@@ -308,7 +316,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       {Boolean(summary.commission_discount) && <p className="text-sm text-slate-600">
         Descontos a clientes deduzidos da comissão prevista · {formatMoney(summary.commission_discount ?? 0,currency)}
       </p>}
-      <CrmCommissionReview detail={detail} today={today} busy={busy} onSave={mutate} onServices={onOpenServices}/>
+
 
       {detail.commission && detail.commission.rules_version !== commissionRulesVersion && <p className="text-sm text-amber-800">A comissão guardada foi calculada com a fórmula anterior. Abre a calculadora e guarda o cálculo revisto para atualizar a estimativa.</p>}
       {detail.commission&&<button className={secondary} disabled={busy} onClick={()=>remove("commission_clear")}>Remover cálculo guardado</button>}
