@@ -1,0 +1,90 @@
+import { useState, type FormEvent } from "react";
+import { officeButton, officeInput, officeSecondary, type AuthorizedFetch } from "@/lib/crm-office-types";
+import { formatMoney } from "@/lib/crm-finance";
+import type { ServiceFinance } from "@/lib/crm-service-finance";
+
+const plans = ["Classic", "Classic Plus", "Silver", "Silver Plus", "Gold", "Gold Plus", "Platinum", "Platinum Plus"];
+type Insurance = Partial<ServiceFinance> & { id: string; title: string; reference: string | null; provider: string | null; details: string | null; starts_on: string | null; ends_on: string | null };
+const cents = (value: string) => Math.round(Number(value) * 100);
+const amount = (value: number) => (value / 100).toFixed(2);
+
+function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { tripId: string; service?: Insurance; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+  const [plan, setPlan] = useState(service?.title ?? "");
+  const [reference, setReference] = useState(service?.reference ?? "");
+  const [net, setNet] = useState(service?.net_cost == null ? "" : String(service.net_cost));
+  const [sale, setSale] = useState(service?.sale_price == null ? "" : String(service.sale_price));
+  const [saved, setSaved] = useState(service);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const cost = cents(net), agency = Math.round(cost * 0.25), gupi = cost + agency;
+  const margin = cents(sale) - gupi;
+  const valid = net !== "" && sale !== "" && Number.isFinite(cost) && Number.isFinite(margin) && cost >= 0 && margin >= 0;
+  async function request(path: string, method: string, body: unknown) {
+    const response = await authorizedFetch(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Não foi possível guardar.");
+    return result;
+  }
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!valid || !plans.includes(plan)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await request("/api/crm/trip-services", saved ? "PATCH" : "POST", {
+        ...(saved ? { id: saved.id } : {}), trip_id: tripId, service_type: "insurance", title: plan,
+        provider: saved?.provider || "Insure", reference, details: saved?.details || "",
+        starts_on: saved?.starts_on || null, ends_on: saved?.ends_on || null,
+      });
+      const current = result.service as Insurance;
+      setSaved(current);
+      await request("/api/crm/service-finance", "POST", {
+        id: current.id, trip_id: tripId, version: current.finance_version ?? 0,
+        service_status: current.service_status === "cancelled" ? "cancelled" : "confirmed",
+        sale_price: amount(cents(sale)), net_cost: amount(cost), service_commission: amount(margin),
+        service_adjustment: null, finance_currency: "EUR", finance_basis: "booking",
+        finance_quantity: 1, commission_method: "markup", finance_source: "Insure · GupiTravel 25% sobre NET",
+      });
+      setNotice("Seguro guardado.");
+      if (!service) { setSaved(undefined); setPlan(""); setReference(""); setNet(""); setSale(""); }
+      await onChanged();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar."); }
+    finally { setBusy(false); }
+  }
+  async function remove() {
+    if (!saved || !window.confirm("Remover este seguro da viagem?")) return;
+    setBusy(true); setError("");
+    try { await request("/api/crm/trip-services", "DELETE", { id: saved.id }); setSaved(undefined); await onChanged(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível remover."); }
+    finally { setBusy(false); }
+  }
+  return <form onSubmit={save} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+    <h4 className="font-semibold sm:col-span-2">{service ? "Seguro registado" : "Adicionar seguro"}</h4>
+    <label className="text-sm">Seguro<select className={officeInput} value={plan} onChange={e => setPlan(e.target.value)} required>
+      <option value="">Selecionar seguro</option>{plan && !plans.includes(plan) && <option value={plan}>{plan} (seleciona o plano)</option>}
+      {plans.map(p => <option key={p}>{p}</option>)}
+    </select></label>
+    <label className="text-sm">Número de apólice<input className={officeInput} value={reference} onChange={e => setReference(e.target.value)} maxLength={100}/></label>
+    <label className="text-sm">Preço NET Insure (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={net} onChange={e => setNet(e.target.value)}/></label>
+    <div className="rounded-lg bg-slate-50 p-3 text-sm">Valor GupiTravel (NET + 25%)<strong className="block text-lg">{net === "" ? "—" : formatMoney(gupi / 100, "EUR")}</strong>Comissão da agência: {net === "" ? "—" : formatMoney(agency / 100, "EUR")}</div>
+    <label className="text-sm">Preço de venda ao cliente (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={sale} onChange={e => setSale(e.target.value)}/></label>
+    <label className="text-sm">A minha comissão (€)<input className={officeInput} type="number" min="0" step="0.01" value={net === "" || sale === "" ? "" : amount(margin)} onChange={e => setSale(e.target.value === "" ? "" : amount(gupi + cents(e.target.value)))} disabled={net === ""}/></label>
+    {net !== "" && sale !== "" && margin < 0 && <p className="text-sm text-red-700 sm:col-span-2">O preço de venda não pode ser inferior ao valor GupiTravel.</p>}
+    <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}</div>
+    {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}{saved && !service ? " O registo pode já existir; tenta guardar novamente." : ""}</p>}
+    {notice && <p role="status" className="text-sm sm:col-span-2">{notice}</p>}
+  </form>;
+}
+
+export function CrmTripInsurance({ tripId, services, authorizedFetch, onChanged }: { tripId: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+  const active = services.filter(s => s.service_status !== "cancelled" && s.finance_currency === "EUR" && s.finance_basis === "booking" && s.finance_source === "Insure · GupiTravel 25% sobre NET");
+  const sum = active.reduce((t, s) => t + Math.round((s.service_commission ?? 0) * 100), 0);
+  return <section className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-semibold">Seguros de viagem</h3><a href="/seguros/" target="_blank" rel="noreferrer" className="text-sm underline">Comparar os oito seguros</a></div>
+    <p className="text-sm">Valores totais por apólice, em euros. A GupiTravel acrescenta 25% ao NET Insure. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
+    <div className="rounded-xl border border-slate-200 p-4">Comissão dos seguros registados: <strong>{formatMoney(sum / 100, "EUR")}</strong></div>
+    {!services.length && <p className="text-sm">Sem seguro registado.</p>}
+    {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
+    <InsuranceEditor key={tripId + "-new"} tripId={tripId} authorizedFetch={authorizedFetch} onChanged={onChanged}/>
+  </section>;
+}
