@@ -15,8 +15,8 @@ async function folder(token: string, entity: string, name: string, parent?: stri
     body: JSON.stringify({ name: name.slice(0, 200), mimeType: "application/vnd.google-apps.folder", appProperties: { tfCrmFolder: entity }, ...(parent ? { parents: [parent] } : {}) }) });
   return created.id as string;
 }
-export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles }: {
-  authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile) => void;
+export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked }: {
+  authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile) => void; onChooseLinked?: (file: StoredFile) => void;
 }) {
   const [proposalFiles, setProposalFiles] = useState<ProposalFile[]>([]);
   const [files, setFiles] = useState<StoredFile[]>([]);
@@ -124,7 +124,7 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     <p className="mt-1 text-xs text-slate-500">Pastas organizadas por ficha no teu Drive. Escolhe um ficheiro já no Drive ou envia um novo do teu dispositivo.</p>
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {message && <p role="status" className="mt-2 text-sm text-emerald-700">{message}</p>}
-    <ul className="mt-3 space-y-2">{files.map((file) => <li key={file.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm"><a className="min-w-0 break-all font-medium text-orange-800 underline" href={`https://drive.google.com/file/d/${file.drive_file_id}/view`} target="_blank" rel="noreferrer">{file.file_name}</a><button type="button" disabled={busy} onClick={() => void unlink(file)} className="shrink-0 text-xs text-slate-600 underline">Retirar ligação</button></li>)}</ul>
+    <ul className="mt-3 space-y-2">{files.map((file) => <li key={file.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm"><a className="min-w-0 break-all font-medium text-orange-800 underline" href={`https://drive.google.com/file/d/${file.drive_file_id}/view`} target="_blank" rel="noreferrer">{file.file_name}</a>{onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="shrink-0 text-xs font-semibold underline">Usar como apólice</button>}<button type="button" disabled={busy} onClick={() => void unlink(file)} className="shrink-0 text-xs text-slate-600 underline">Retirar ligação</button></li>)}</ul>
     {proposalFiles.length > 0 && <section className="mt-4">
       <h5 className="text-sm font-semibold">Documentos das propostas</h5>
       <ul className="mt-2 space-y-2">{proposalFiles.map(file => <li key={file.proposal_id + ":" + file.version}
