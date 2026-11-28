@@ -34,6 +34,7 @@ import CrmTripAlerts from "./crm-trip-alerts";
 import { bookingAlerts, tripContextAlerts, type TripAlert } from "@/lib/crm-trip-alerts";
 import { lisbonDay } from "@/lib/crm-calendar";
 import { CrmServiceFinanceEditor, CrmServiceFinanceSummary } from "./crm-service-finance";
+import { CrmTripInsurance } from "./crm-trip-insurance";
 import type { ServiceFinance } from "@/lib/crm-service-finance";
 import { CrmOperationalServices } from "./crm-operational-services";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
@@ -1402,6 +1403,9 @@ export default function CrmStudioTool() {
               })()}
             </div>
             <CrmEmailPanel onSent={loadFlow} authorizedFetch={authorizedFetch} scope="trip" id={trip.id} recipientRevision={trip.client_ids?.join(",") ?? trip.client_id ?? ""} />
+            </CrmTripPanel>
+            <CrmTripPanel id={trip.id} tab="insurance" active={tripTab}>
+              {tripTab === "insurance" && <CrmTripInsurance key={trip.id} tripId={trip.id} services={trip.services.filter(service => service.service_type === "insurance")} authorizedFetch={authorizedFetch} onChanged={reloadTrips}/>}
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="services" active={tripTab}>
             <CrmExistingTripPdf key={trip.id} tripId={trip.id} tripDates={trip} finance={financeByTrip.get(trip.id)} authorizedFetch={authorizedFetch}
