@@ -15,8 +15,8 @@ async function folder(token: string, entity: string, name: string, parent?: stri
     body: JSON.stringify({ name: name.slice(0, 200), mimeType: "application/vnd.google-apps.folder", appProperties: { tfCrmFolder: entity }, ...(parent ? { parents: [parent] } : {}) }) });
   return created.id as string;
 }
-export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked }: {
-  authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile) => void; onChooseLinked?: (file: StoredFile) => void;
+export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple }: {
+  authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile, original?: File) => void | Promise<void>; onChooseLinked?: (file: StoredFile) => void; multiple?: boolean;
 }) {
   const [proposalFiles, setProposalFiles] = useState<ProposalFile[]>([]);
   const [files, setFiles] = useState<StoredFile[]>([]);
@@ -26,9 +26,9 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
   const pickerRequest = useRef<AbortController | null>(null);
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
-  const [selected, setSelected] = useState<File | null>(null);
+  const [selected, setSelected] = useState<File[]>([]);
   const [pending, setPending] = useState<DriveSelection | null>(null);
-  useEffect(() => { if (initialFile) setSelected(initialFile); }, [initialFile]);
+  useEffect(() => { if (initialFile) setSelected([initialFile]); }, [initialFile]);
   useEffect(() => {
     let cancelled = false;
     const query = new URLSearchParams();
@@ -44,7 +44,7 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     }).catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Não foi possível ligar ao Drive."); });
     return () => { cancelled = true; pickerRequest.current?.abort(); };
   }, [authorizedFetch, tripId, clientId, includeProposalFiles]);
-  async function associate(file: DriveSelection) {
+  async function associate(file: DriveSelection, original?: File) {
     setPending(file);
     const existing = files.find(item => item.drive_file_id === file.id);
     let saved = existing;
@@ -61,25 +61,27 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
       setFiles(current => [linkedFile, ...current.filter(item => item.id !== linkedFile.id)]);
     }
     setPending(null);
-    if (file.source === "upload") setSelected(null);
+    if (original) setSelected(current => current.filter(item => item !== original));
     setMessage(existing ? "Este ficheiro já está nesta ficha." : file.source === "picker" ? "Ficheiro do Drive associado à ficha." : "Ficheiro guardado no Drive e associado à ficha.");
-    onUploaded?.(saved);
+    await onUploaded?.(saved, original);
   }
 
   async function upload() {
-    if ((!selected && !pending) || !googleClientId) return;
-    if (!pending && selected && (!driveDocumentTypes.includes(selected.type) || selected.size > 20 * 1024 * 1024 || selected.size === 0)) {
+    if ((!selected.length && !pending) || !googleClientId) return;
+    if (selected.some(file => !driveDocumentTypes.includes(file.type) || file.size > 20 * 1024 * 1024 || file.size === 0)) {
       setError("Escolhe um PDF, JPG ou PNG até 20 MB."); return;
     }
     setBusy(true); setError(""); setMessage("");
     try {
-      if (pending) await associate(pending);
-      else if (selected) {
+      if (pending) await associate(pending, pending.source === "upload" ? selected[0] : undefined);
+      else {
         const token = await authorizeDrive(googleClientId);
         const root = await folder(token, "root", "Travel Frontiers CRM");
         const destination = await folder(token, (tripId ? "trip-" + tripId : "client-" + clientId), (tripId ? "Viagem · " : "Cliente · ") + title, root);
-        const uploaded = await uploadCrmDriveFile(selected, token, destination);
-        await associate({ ...uploaded, source: "upload" });
+        for (const file of selected) {
+          const uploaded = await uploadCrmDriveFile(file, token, destination);
+          await associate({ ...uploaded, source: "upload" }, file);
+        }
       }
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar o ficheiro."); }
     finally { setBusy(false); }
@@ -138,8 +140,8 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     {picker && <button type="button" className={"mt-3 " + officeSecondary} disabled={!ready || busy || Boolean(pending)} onClick={() => void pick()}>Escolher do Google Drive</button>}
     {picking && <button type="button" className={"ml-2 mt-3 " + officeSecondary} onClick={() => pickerRequest.current?.abort()}>Cancelar seleção</button>}
     {pending && <p className="mt-2 text-xs text-slate-600">Por associar: {pending.name} <button type="button" disabled={busy} className="underline" onClick={() => { setPending(null); setError(""); }}>Cancelar associação</button></p>}
-    {selected && <p className="mt-2 text-xs text-slate-600">Pronto a guardar: {selected.name}</p>}
+    {selected.length > 0 && <p className="mt-2 text-xs text-slate-600">Por guardar: {selected.map(file => file.name).join(", ")}</p>}
     {!googleClientId ? <p className="mt-3 text-xs text-amber-800">A ligação ao Google Drive precisa de ser concluída na configuração do CRM.</p> :
-      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">PDF, JPG ou PNG · até 20 MB<input aria-label="Ficheiro para guardar no Drive" key={files.length} type="file" accept="application/pdf,image/jpeg,image/png" disabled={busy || Boolean(pending)} onChange={(event) => setSelected(event.target.files?.[0] || null)} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected && !pending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending ? "Concluir associação" : "Guardar no Drive"}</button></div>}
+      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">PDF, JPG ou PNG · até 20 MB<input aria-label="Ficheiro para guardar no Drive" key={files.length} type="file" multiple={multiple} accept="application/pdf,image/jpeg,image/png" disabled={busy || Boolean(pending)} onChange={(event) => setSelected(Array.from(event.target.files ?? []))} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending ? "Concluir associação" : "Guardar no Drive"}</button></div>}
   </section>;
 }
