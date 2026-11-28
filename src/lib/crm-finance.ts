@@ -27,6 +27,7 @@ export type FinanceSummary = {
   scheduled_total:number;unscheduled_amount:number|null;overdue_amount:number;overdue_count:number;
   due_soon_amount:number;next_due_on:string|null;commission_expected:number|null;commission_net:number;
   commission_balance:number|null;version:number;
+  insurance_sales?:number;
   payable_total?:number|null;participant_discount?:number;customer_discount?:number;applied_discount?:number;commission_discount?:number;
   operator?:string|null;departure_date?:string|null;return_date?:string|null;traveler_id?:string|null;traveler_ids?:string[];
   commission_confirmed?:number|null;commission_confirmed_on?:string|null;

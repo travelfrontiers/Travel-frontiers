@@ -1,5 +1,6 @@
 import {NextRequest} from "next/server";
-import {calculateCommission, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
+import {additionalInsuranceSales} from "@/lib/crm-insurance";
+import {calculateCommission, roundEuro, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
 import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, dateOnly, CrmError} from "@/lib/crm-office-api";
 import {lisbonDay} from "@/lib/crm-calendar";
 import {receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary} from "@/lib/crm-finance";
@@ -37,15 +38,41 @@ function commissionInputs(raw:unknown):CommissionInputs {
     cedeCommission:input.cedeCommission,requestedCession:money(input.requestedCession,0,1e8),
   };
 }
+type InsuranceSale = Parameters<typeof additionalInsuranceSales>[0][number] & { trip_id: string };
+
+async function loadInsuranceSales(config: Awaited<ReturnType<typeof crmConfig>>, tripId?: string) {
+  const params = new URLSearchParams({
+    select: "id,trip_id,service_type,details,finance_source,service_status,sale_price,service_adjustment,finance_currency,finance_basis,finance_quantity",
+    service_type: "eq.insurance", service_status: "neq.cancelled", sale_price: "not.is.null", order: "id",
+  });
+  if (tripId) params.set("trip_id", "eq." + tripId);
+  return rows<InsuranceSale>(config, "crm_trip_services", params);
+}
+
+function includeInsurance(summary: FinanceSummary, sales: readonly InsuranceSale[]) {
+  const insuranceSales = (additionalInsuranceSales(sales).get(summary.currency.toUpperCase()) ?? 0) / 100;
+  if (!insuranceSales || summary.total_amount == null) return summary;
+  return {
+    ...summary,
+    insurance_sales: insuranceSales,
+    payable_total: roundEuro((summary.payable_total ?? summary.total_amount) + insuranceSales),
+    balance: summary.balance == null ? null : roundEuro(summary.balance + insuranceSales),
+    unscheduled_amount: summary.unscheduled_amount == null ? null : roundEuro(summary.unscheduled_amount + insuranceSales),
+  };
+}
+
 export async function GET(request:NextRequest) {
   try {
     const config=await crmConfig(request);
     const tripId=request.nextUrl.searchParams.get("trip_id");
     if(tripId) {
       if(!uuid(tripId)) throw new CrmError("Viagem inválida.");
-      const detail=await rpc<FinanceDetail|null>(config,"crm_finance_reconciled_detail",{p_trip_id:tripId});
+      const [detail, sales] = await Promise.all([
+        rpc<FinanceDetail|null>(config,"crm_finance_reconciled_detail",{p_trip_id:tripId}),
+        loadInsuranceSales(config, tripId),
+      ]);
       if(!detail) throw new CrmError("A viagem já não existe.",404);
-      return privateJson(detail);
+      return privateJson({ ...detail, summary: includeInsurance(detail.summary, sales) });
     }
     const params=new URLSearchParams({select:"*",order:"next_due_on.asc.nullslast,trip_id"});
     if(request.nextUrl.searchParams.get("alerts")==="true") {
@@ -53,7 +80,17 @@ export async function GET(request:NextRequest) {
       params.set("archived_at","is.null");
       params.set("or","(overdue_amount.gt.0,due_soon_amount.gt.0)");
     }
-    return privateJson({trips:await rows<FinanceSummary>(config,"crm_commission_overview",params)});
+    const [trips, sales] = await Promise.all([
+      rows<FinanceSummary>(config,"crm_commission_overview",params),
+      loadInsuranceSales(config),
+    ]);
+    const salesByTrip = new Map<string, InsuranceSale[]>();
+    for (const sale of sales) {
+      const tripSales = salesByTrip.get(sale.trip_id) ?? [];
+      tripSales.push(sale);
+      salesByTrip.set(sale.trip_id, tripSales);
+    }
+    return privateJson({trips: trips.map(trip => includeInsurance(trip, salesByTrip.get(trip.trip_id) ?? []))});
   } catch(cause) { return failure(cause); }
 }
 
