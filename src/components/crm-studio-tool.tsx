@@ -908,7 +908,7 @@ export default function CrmStudioTool() {
     { label: "Seguimentos vencidos", value: overdueFollowups, note: "Pedidos com contacto por fazer", icon: Inbox, tone: "sky", action: () => {
       setShowArchivedLeads(false); setSearch(""); setLeadFilter(""); setFollowupFilter("overdue"); goToView("pipeline");
     } },
-    { label: "Comissões por regularizar", value: financeListStatus === "ready" ? financeSummaries.filter(item=>!item.archived_at && item.status!=="cancelled" && hasOpenCommission(item)).length : "—", note: "Saldo confirmado ou divergência em aberto", icon: ListTodo, tone: "amber", action: () => {
+    { label: "Viagens com comissão por receber", value: financeListStatus === "ready" ? financeSummaries.filter(item=>!item.archived_at && item.status!=="cancelled" && hasOpenCommission(item)).length : "—", note: "Com saldo de comissão por receber", icon: ListTodo, tone: "amber", action: () => {
       setShowArchivedTrips(false); setTripState(""); setTripType(""); setTripPerson(""); setTripQuery(""); setTripFrom(""); setTripTo("");
       setTripBalance(""); setTripCommission(""); setCommissionPeriod(""); setCommissionView("pending"); goToView("commissions");
     } },
@@ -978,7 +978,7 @@ export default function CrmStudioTool() {
               <option value="discrepancy">Com divergência</option>
               {Object.entries(commissionStates).map(([value,label])=><option key={value} value={value}>{label}</option>)}
             </select></label>}
-            {view==="commissions" && <label className="text-sm">Mês da confirmação da agência
+            {view==="commissions" && <label className="text-sm">Mês da confirmação da reserva
               <input type="month" className={inputClass} value={commissionPeriod} onChange={event=>setCommissionPeriod(event.target.value)}/>
             </label>}
           </div>;
@@ -1423,7 +1423,7 @@ export default function CrmStudioTool() {
               {!trip.archived_at && trip.status!=="cancelled" && (() => {
                 const finance=financeByTrip.get(trip.id);
                 return finance && hasOpenCommission(finance) && <button type="button" className={archiveButton+" text-amber-800"}
-                  onClick={()=>{setVisitedFinance(true);setTripTab("commission");}}>Ver comissão por regularizar</button>;
+                  onClick={()=>{setVisitedFinance(true);setTripTab("commission");}}>Ver comissão por receber</button>;
               })()}
             </div>
             <CrmEmailPanel onSent={loadFlow} authorizedFetch={authorizedFetch} scope="trip" id={trip.id} recipientRevision={trip.client_ids?.join(",") ?? trip.client_id ?? ""} />
