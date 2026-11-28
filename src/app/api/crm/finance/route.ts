@@ -1,5 +1,5 @@
 import {NextRequest} from "next/server";
-import {additionalInsuranceSales, insurancePricing, isAdditionalInsurance, legacyInsuranceFinanceSource} from "@/lib/crm-insurance";
+import {additionalInsuranceSales, insuranceCommission, insurancePricing, isAdditionalInsurance, legacyInsuranceFinanceSource} from "@/lib/crm-insurance";
 import {calculateCommission, roundEuro, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
 import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, dateOnly, CrmError} from "@/lib/crm-office-api";
 import {lisbonDay} from "@/lib/crm-calendar";
@@ -38,11 +38,11 @@ function commissionInputs(raw:unknown):CommissionInputs {
     cedeCommission:input.cedeCommission,requestedCession:money(input.requestedCession,0,1e8),
   };
 }
-type InsuranceSale = Parameters<typeof additionalInsuranceSales>[0][number] & { trip_id: string };
+type InsuranceSale = Parameters<typeof additionalInsuranceSales>[0][number] & { trip_id: string; id: string; title: string };
 
 async function loadInsuranceSales(config: Awaited<ReturnType<typeof crmConfig>>, tripId?: string) {
   const params = new URLSearchParams({
-    select: "id,trip_id,service_type,details,finance_source,service_status,sale_price,net_cost,service_commission,service_adjustment,finance_currency,finance_basis,finance_quantity",
+    select: "id,title,trip_id,service_type,details,finance_source,service_status,sale_price,net_cost,service_commission,service_adjustment,finance_currency,finance_basis,finance_quantity",
     service_type: "eq.insurance", service_status: "neq.cancelled", sale_price: "not.is.null", order: "id",
   });
   if (tripId) params.set("trip_id", "eq." + tripId);
@@ -51,7 +51,13 @@ async function loadInsuranceSales(config: Awaited<ReturnType<typeof crmConfig>>,
 
 function includeInsurance(summary: FinanceSummary, sales: readonly InsuranceSale[]) {
   const insuranceSales = (additionalInsuranceSales(sales).get(summary.currency.toUpperCase()) ?? 0) / 100;
-  if (!insuranceSales || summary.total_amount == null) return summary;
+  const additional_commissions = sales.filter(s => isAdditionalInsurance(s) && s.service_commission != null && s.finance_currency).map(s => {
+    const quantity = s.finance_basis === "person" ? s.finance_quantity ?? 1 : 1;
+    const amount = Math.round(insuranceCommission(s) * 100) * quantity / 100;
+    return { id: s.id, label: s.title || "Seguro", currency: s.finance_currency!.toUpperCase(), amount,
+      received: s.service_status === "completed" ? amount : 0 };
+  });
+  if (!insuranceSales || summary.total_amount == null) return { ...summary, additional_commissions };
   const eligible = sales.filter(s => isAdditionalInsurance(s) && s.service_status !== "cancelled" && s.sale_price != null && s.finance_currency?.toUpperCase() === summary.currency.toUpperCase());
   const agency = eligible.every(s => s.net_cost != null) ? eligible.reduce((total, s) => {
     const cents = s.service_status === "completed" && s.finance_source === legacyInsuranceFinanceSource && s.service_commission != null
@@ -61,6 +67,7 @@ function includeInsurance(summary: FinanceSummary, sales: readonly InsuranceSale
   }, 0) / 100 : null;
   return {
     ...summary,
+    additional_commissions,
     insurance_agency: agency,
     insurance_sales: insuranceSales,
     payable_total: roundEuro((summary.payable_total ?? summary.total_amount) + insuranceSales),

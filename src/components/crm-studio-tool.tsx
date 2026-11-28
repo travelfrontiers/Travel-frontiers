@@ -35,7 +35,7 @@ import { bookingAlerts, tripContextAlerts, type TripAlert } from "@/lib/crm-trip
 import { lisbonDay } from "@/lib/crm-calendar";
 import { CrmServiceFinanceEditor, CrmServiceFinanceSummary } from "./crm-service-finance";
 import { CrmTripInsurance } from "./crm-trip-insurance";
-import { insuranceCommission, isAdditionalInsurance } from "@/lib/crm-insurance";
+import { isAdditionalInsurance } from "@/lib/crm-insurance";
 import type { ServiceFinance } from "@/lib/crm-service-finance";
 import { CrmOperationalServices } from "./crm-operational-services";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
@@ -349,10 +349,10 @@ export default function CrmStudioTool() {
   const visibleTrips = trips.filter(t => {
     const finance = financeByTrip.get(t.id);
     const travelerIds = t.client_ids ?? [];
-    const text = [t.destination,t.reference,t.operator,tripClientName(t,clients,leads),
+    const text = [t.destination,t.reference,t.operator,...(view === "commissions" ? (finance?.additional_commissions ?? []).map(product => product.label) : []),tripClientName(t,clients,leads),
       ...clients.filter(client => travelerIds.includes(client.id)).map(client => client.full_name)].filter(Boolean).join(" ");
     const matchesPayments = !tripBalance || Number(tripBalance === "overdue" ? finance?.overdue_amount : finance?.balance) > 0;
-    const matchesCommission = !tripCommission || (finance && (tripCommission === "pending" ? t.status !== "cancelled" && hasOpenCommission(finance) :
+    const matchesCommission = view === "commissions" || !tripCommission || (finance && (tripCommission === "pending" ? t.status !== "cancelled" && hasOpenCommission(finance) :
       tripCommission === "collectible" ? Number(finance.commission_to_receive)>0 :
       tripCommission === "discrepancy" ? finance.commission_has_discrepancy : finance.commission_state === tripCommission));
     const matchesPeriod = view !== "commissions" || !commissionPeriod || finance?.commission_confirmed_on?.slice(0, 7) === commissionPeriod;
@@ -908,7 +908,7 @@ export default function CrmStudioTool() {
     { label: "Seguimentos vencidos", value: overdueFollowups, note: "Pedidos com contacto por fazer", icon: Inbox, tone: "sky", action: () => {
       setShowArchivedLeads(false); setSearch(""); setLeadFilter(""); setFollowupFilter("overdue"); goToView("pipeline");
     } },
-    { label: "Comissões por regularizar", value: financeListStatus === "ready" ? financeSummaries.filter(item=>!item.archived_at && item.status!=="cancelled" && hasOpenCommission(item)).length : "—", note: "Saldo confirmado ou divergência em aberto", icon: ListTodo, tone: "amber", action: () => {
+    { label: "Viagens com comissão por receber", value: financeListStatus === "ready" ? financeSummaries.filter(item=>!item.archived_at && item.status!=="cancelled" && hasOpenCommission(item)).length : "—", note: "Com saldo de comissão por receber", icon: ListTodo, tone: "amber", action: () => {
       setShowArchivedTrips(false); setTripState(""); setTripType(""); setTripPerson(""); setTripQuery(""); setTripFrom(""); setTripTo("");
       setTripBalance(""); setTripCommission(""); setCommissionPeriod(""); setCommissionView("pending"); goToView("commissions");
     } },
@@ -973,12 +973,12 @@ export default function CrmStudioTool() {
             <label className="text-sm">Pagamentos<select className={inputClass} value={tripBalance} onChange={e=>setTripBalance(e.target.value)} disabled={financeListStatus!=="ready"}>
               <option value="">Todos</option><option value="pending">Com saldo em falta</option><option value="overdue">Com prestações em atraso</option>
             </select></label>
-            <label className="text-sm">Comissão<select className={inputClass} value={tripCommission} onChange={e=>setTripCommission(e.target.value)} disabled={financeListStatus!=="ready"}>
+            {view !== "commissions" && <label className="text-sm">Comissão<select className={inputClass} value={tripCommission} onChange={e=>setTripCommission(e.target.value)} disabled={financeListStatus!=="ready"}>
               <option value="">Todas</option><option value="pending">Por regularizar</option><option value="collectible">Confirmadas por receber</option>
               <option value="discrepancy">Com divergência</option>
               {Object.entries(commissionStates).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-            </select></label>
-            {view==="commissions" && <label className="text-sm">Mês da confirmação da agência
+            </select></label>}
+            {view==="commissions" && <label className="text-sm">Mês da confirmação da reserva
               <input type="month" className={inputClass} value={commissionPeriod} onChange={event=>setCommissionPeriod(event.target.value)}/>
             </label>}
           </div>;
@@ -1219,7 +1219,7 @@ export default function CrmStudioTool() {
 
         {!loading && (view === "trips" || view === "commissions") && <>
           {focused?.type !== "trip" && (view === "commissions" ?
-            <CrmCommissionWorkspace items={tripItems} insuranceItems={trips.filter(trip => !trip.archived_at && trip.status !== "cancelled").flatMap(trip => trip.services.filter(service => isAdditionalInsurance(service) && service.service_status !== "cancelled" && service.service_commission != null).map(service => ({ id: service.id, tripId: trip.id, destination: trip.destination || "Viagem", client: tripClientName(trip, clients, leads), plan: service.title, amount: insuranceCommission(service), settled: service.service_status === "completed" })))} onOpenInsurance={id=>openTrip(id,"insurance",undefined,"commissions")} tab={commissionView} onTab={setCommissionView}
+            <CrmCommissionWorkspace items={tripItems} onOpenInsurance={id=>openTrip(id,"insurance",undefined,"commissions")} tab={commissionView} onTab={setCommissionView}
               sort={commissionSort} onSort={setCommissionSort} query={tripQuery} onQuery={setTripQuery} filters={<>{tripFilters}{financeFilters}</>}
               status={financeListStatus} onRetry={()=>void refreshFinance()}
               onOpen={id=>openTrip(id,"commission",undefined,"commissions")} /> : <>
@@ -1423,7 +1423,7 @@ export default function CrmStudioTool() {
               {!trip.archived_at && trip.status!=="cancelled" && (() => {
                 const finance=financeByTrip.get(trip.id);
                 return finance && hasOpenCommission(finance) && <button type="button" className={archiveButton+" text-amber-800"}
-                  onClick={()=>{setVisitedFinance(true);setTripTab("commission");}}>Ver comissão por regularizar</button>;
+                  onClick={()=>{setVisitedFinance(true);setTripTab("commission");}}>Ver comissão por receber</button>;
               })()}
             </div>
             <CrmEmailPanel onSent={loadFlow} authorizedFetch={authorizedFetch} scope="trip" id={trip.id} recipientRevision={trip.client_ids?.join(",") ?? trip.client_id ?? ""} />
