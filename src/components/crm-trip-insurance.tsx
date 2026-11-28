@@ -98,7 +98,13 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
     <label className="text-sm">Preço de venda ao cliente (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={sale} onChange={e => setSale(e.target.value)}/></label>
     <label className="text-sm">A minha comissão (€)<input className={officeInput} type="number" min="0" step="0.01" value={net === "" || sale === "" ? "" : amount(margin)} onChange={e => setSale(e.target.value === "" ? "" : amount(pricing.gupi + cents(e.target.value)))} disabled={net === "" || preserveSettlement}/></label>
     {net !== "" && sale !== "" && margin < 0 && <p className="text-sm text-red-700 sm:col-span-2">O preço de venda não pode ser inferior ao valor GupiTravel.</p>}
-    <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={settled} onChange={e => setSettled(e.target.checked)}/> Comissão regularizada (recebida na íntegra)</label>
+    <label className="text-sm sm:col-span-2">
+      Estado da tua comissão
+      <select className={officeInput} value={settled ? "received" : "pending"} onChange={e => setSettled(e.target.value === "received")}>
+        <option value="pending">Por receber</option>
+        <option value="received">Recebida na íntegra</option>
+      </select>
+    </label>
     <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}</div>
     {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}{saved && !service ? " O registo pode já existir; tenta guardar novamente." : ""}</p>}
     {notice && <p role="status" className="text-sm sm:col-span-2">{notice}</p>}
