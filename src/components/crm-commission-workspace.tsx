@@ -10,8 +10,7 @@ export type CommissionView = typeof tabs[number][0];
 export type CommissionSort = "confirmation" | "departure" | "destination";
 
 export function hasOpenCommission(finance: FinanceSummary) {
-  return Number(finance.commission_to_receive) > 0 ||
-    (finance.commission_has_discrepancy === true && finance.commission_state !== "settled");
+  return commissionProducts(finance).some(product => Number(outstanding(product)) > 0);
 }
 
 export default function CrmCommissionWorkspace({ items, onOpenInsurance, tab, onTab, sort, onSort, query, onQuery, filters, status, onRetry, onOpen }: {
