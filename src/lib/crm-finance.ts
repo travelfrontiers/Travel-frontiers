@@ -27,6 +27,7 @@ export type FinanceSummary = {
   scheduled_total:number;unscheduled_amount:number|null;overdue_amount:number;overdue_count:number;
   due_soon_amount:number;next_due_on:string|null;commission_expected:number|null;commission_net:number;
   commission_balance:number|null;version:number;
+  additional_commissions?: CommissionProduct[];
   insurance_sales?:number;
   insurance_agency?:number|null;
   payable_total?:number|null;participant_discount?:number;customer_discount?:number;applied_discount?:number;commission_discount?:number;
@@ -57,3 +58,28 @@ export function formatMoney(value:number|null,currency:string) {
   catch {return value.toFixed(2)+" "+currency;}
 }
 export const formatFinanceDate=(value:string)=>value.split("-").reverse().join("/");
+
+export type CommissionProduct = {
+  id: string; label: string; currency: string; amount: number | null; received: number;
+};
+export function commissionProducts(summary: FinanceSummary): CommissionProduct[] {
+  return [{ id: "reservation", label: "Reserva", currency: summary.currency,
+    amount: summary.commission_confirmed ?? summary.commission_expected, received: summary.commission_net },
+    ...(summary.additional_commissions ?? [])];
+}
+export function outstanding(product: CommissionProduct) {
+  return product.amount == null ? null : Math.max(0, Math.round(product.amount * 100) - Math.round(product.received * 100)) / 100;
+}
+export function commissionTotals(products: CommissionProduct[]) {
+  const totals = new Map<string, {amount: number | null; received: number; remaining: number | null}>();
+  for (const product of products) {
+    const total = totals.get(product.currency) ?? {amount: null, received: 0, remaining: null};
+    if (product.amount != null) {
+      total.amount = (total.amount ?? 0) + Math.round(product.amount * 100);
+      total.remaining = (total.remaining ?? 0) + Math.round(outstanding(product)! * 100);
+    }
+    total.received += Math.round(product.received * 100);
+    totals.set(product.currency, total);
+  }
+  return totals;
+}
