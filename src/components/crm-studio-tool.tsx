@@ -23,7 +23,7 @@ import CrmDuplicates from "./crm-duplicates";
 import CrmChecklistTemplates, { CrmTripTemplatePicker } from "./crm-checklist-templates";
 import { travelTypeLabels, type EntityContext, type OpenTarget, type TripBoardActivity } from "@/lib/crm-office-types";
 import CrmWorkspaceNavigation, { type CrmView as View } from "./crm-workspace-navigation";
-import { TripPrices } from "./crm-trip-prices";
+import { TripInsurancePrices, TripPrices } from "./crm-trip-prices";
 import CrmTripList from "./crm-trip-list";
 import CrmTripBoard from "./crm-trip-board";
 import CrmHeaderShortcuts from "./crm-header-shortcuts";
@@ -1298,10 +1298,12 @@ export default function CrmStudioTool() {
               <div><dt className="text-slate-600">Datas</dt><dd>{[trip.departure_date, trip.return_date].filter((value): value is string => Boolean(value)).map(dateLabel).join(" – ") || "Por definir"}</dd></div>
               <div><dt className="text-slate-600">Operador</dt><dd>{trip.operator || "Por definir"}</dd></div>
 
-              {financeByTrip.get(trip.id) && <div><dt className="text-slate-600">Saldo do cliente</dt><dd>{formatMoney(financeByTrip.get(trip.id)!.balance, trip.currency)}</dd></div>}
+              {financeByTrip.get(trip.id) && <div><dt className="text-slate-600">Saldo da reserva</dt><dd>{formatMoney(financeByTrip.get(trip.id)!.balance, trip.currency)}</dd></div>}
               <div><dt className="text-slate-600">Estado</dt><dd>{tripStatuses.find(status => status.id === trip.status)?.label}</dd></div>
               <div><dt className="text-slate-600">Total da reserva</dt><dd><button type="button" className="min-h-11 font-semibold underline"
                 onClick={() => { setTripTab("payments"); setVisitedFinance(true); }}>{formatMoney(financeByTrip.get(trip.id)?.total_amount ?? trip.total_amount, trip.currency)}</button></dd></div>
+              <TripInsurancePrices services={trip.services} reservation={financeByTrip.get(trip.id)?.total_amount ?? trip.total_amount}
+                currency={trip.currency} onInsurance={() => setTripTab("insurance")} />
             </dl>
             <details key={trip.id + ":" + trip.reference} open={!trip.reference} className="mb-4 rounded-xl border border-slate-200 p-4">
               <summary className="cursor-pointer font-semibold">{trip.reference ? "Referência da reserva · " + trip.reference + " · Editar" : "Adicionar referência da reserva (GBN)"}</summary>

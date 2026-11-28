@@ -25,3 +25,16 @@ export function insuranceCommission(service: Partial<ServiceFinance>) {
   }
   return service.service_commission ?? 0;
 }
+
+export function additionalInsuranceSales(services: readonly (Partial<ServiceFinance> & Parameters<typeof isAdditionalInsurance>[0])[]) {
+  const sales = new Map<string, number>();
+  for (const service of services) {
+    if (!isAdditionalInsurance(service) || service.service_status === "cancelled" ||
+        service.sale_price == null || !service.finance_currency) continue;
+    const currency = service.finance_currency.toUpperCase();
+    const cents = Math.round(service.sale_price * 100) + Math.round((service.service_adjustment ?? 0) * 100);
+    const quantity = service.finance_basis === "person" ? service.finance_quantity ?? 1 : 1;
+    sales.set(currency, (sales.get(currency) ?? 0) + cents * quantity);
+  }
+  return sales;
+}
