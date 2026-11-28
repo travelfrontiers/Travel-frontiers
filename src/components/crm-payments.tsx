@@ -207,7 +207,11 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const hasOutstandingBalance=(summary.balance??0)>0;
   const isSettled=summary.balance!==null&&!hasOutstandingBalance;
   const scheduledBalance=detail.schedule.reduce((total,item)=>total+item.amount_remaining,0);
+  const insuranceSales = summary.insurance_sales ?? 0;
   const unscheduledBalance=Math.max(0,roundEuro((summary.balance??0)-scheduledBalance));
+  const reservationBalance = roundEuro((summary.balance ?? 0) - insuranceSales);
+  const canSchedule = summary.total_amount != null && summary.total_amount > 0 &&
+    (insuranceSales ? reservationBalance > 0 && summary.scheduled_total < summary.total_amount : hasOutstandingBalance);
   const participantDeduction=(detail.discounts ?? []).reduce((total,discount) =>
     discount.kind==="participant" && !discount.included_in_total ? total+discount.amount : total,0);
   const agencyPayable=summary.total_amount===null ? null : roundEuro(summary.total_amount-participantDeduction);
@@ -235,7 +239,9 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {section!=="commission"&&<>
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
       <MoneyCard label="Total da reserva" value={formatMoney(summary.total_amount,currency)}/>
-      <MoneyCard label="Total a pagar à agência" value={formatMoney(agencyPayable,currency)}/>
+      {insuranceSales > 0 && <MoneyCard label="Seguros adicionais" value={formatMoney(insuranceSales,currency)}/>}
+      {insuranceSales > 0 && <MoneyCard label="Total a cobrar ao cliente" value={formatMoney(summary.payable_total ?? null,currency)}/>}
+      <MoneyCard label={insuranceSales > 0 ? "Reserva a pagar à agência" : "Total a pagar à agência"} value={formatMoney(agencyPayable,currency)}/>
       <MoneyCard label="Recebido após reembolsos" value={formatMoney(summary.customer_net,currency)}/>
       <MoneyCard label={summary.balance!==null&&summary.balance<0?"Valor recebido a mais":"Saldo em falta"} value={formatMoney(summary.balance===null?null:Math.abs(summary.balance),currency)}/>
       <MoneyCard label="Prestações em atraso" value={formatMoney(summary.overdue_amount,currency)} warning={summary.overdue_amount>0}/>
@@ -257,9 +263,10 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     <section className={panel}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="text-lg font-bold">Plano de prestações</h3>
-          <p className="text-sm text-slate-500">{isSettled?"Reserva liquidada.":"Os pagamentos abatem às prestações por ordem de vencimento."}</p>
-          {unscheduledBalance>0&&<p className="mt-1 text-sm text-orange-800">Saldo em falta: {formatMoney(summary.balance,currency)}. Com prestação marcada: {formatMoney(scheduledBalance,currency)}. Falta agendar {formatMoney(unscheduledBalance,currency)}.</p>}</div>
-        {hasOutstandingBalance&&summary.total_amount!==null&&summary.total_amount>0&&<div className="flex flex-wrap gap-2">
+          <p className="text-sm text-slate-500">{isSettled?"Pagamentos liquidados.":"Os pagamentos abatem às prestações por ordem de vencimento."}</p>
+          {unscheduledBalance>0&&<p className="mt-1 text-sm text-orange-800">Saldo em falta: {formatMoney(summary.balance,currency)}. Com prestação marcada: {formatMoney(scheduledBalance,currency)}. Sem prestação: {formatMoney(unscheduledBalance,currency)}.</p>}
+          {insuranceSales > 0 && <p className="mt-1 text-sm text-slate-500">Os seguros entram no saldo do cliente. O plano de prestações aplica-se à reserva.</p>}</div>
+        {canSchedule&&<div className="flex flex-wrap gap-2">
           {detail.schedule.length===0&&<button className={secondary} disabled={busy} onClick={()=>setEditor({type:"plan"})}>Criar sinal e restante valor</button>}
           <button className={secondary} disabled={busy} onClick={()=>setEditor({type:"schedule"})}>Adicionar prestação</button>
         </div>}

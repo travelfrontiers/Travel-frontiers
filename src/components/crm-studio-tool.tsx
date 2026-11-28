@@ -1298,7 +1298,7 @@ export default function CrmStudioTool() {
               <div><dt className="text-slate-600">Datas</dt><dd>{[trip.departure_date, trip.return_date].filter((value): value is string => Boolean(value)).map(dateLabel).join(" – ") || "Por definir"}</dd></div>
               <div><dt className="text-slate-600">Operador</dt><dd>{trip.operator || "Por definir"}</dd></div>
 
-              {financeByTrip.get(trip.id) && <div><dt className="text-slate-600">Saldo da reserva</dt><dd>{formatMoney(financeByTrip.get(trip.id)!.balance, trip.currency)}</dd></div>}
+              {financeByTrip.get(trip.id) && <div><dt className="text-slate-600">Saldo do cliente</dt><dd>{formatMoney(financeByTrip.get(trip.id)!.balance, trip.currency)}</dd></div>}
               <div><dt className="text-slate-600">Estado</dt><dd>{tripStatuses.find(status => status.id === trip.status)?.label}</dd></div>
               <div><dt className="text-slate-600">Total da reserva</dt><dd><button type="button" className="min-h-11 font-semibold underline"
                 onClick={() => { setTripTab("payments"); setVisitedFinance(true); }}>{formatMoney(financeByTrip.get(trip.id)?.total_amount ?? trip.total_amount, trip.currency)}</button></dd></div>
