@@ -1218,7 +1218,7 @@ export default function CrmStudioTool() {
 
         {!loading && (view === "trips" || view === "commissions") && <>
           {focused?.type !== "trip" && (view === "commissions" ?
-            <CrmCommissionWorkspace items={tripItems} tab={commissionView} onTab={setCommissionView}
+            <CrmCommissionWorkspace items={tripItems} insuranceItems={trips.filter(trip => !trip.archived_at && trip.status !== "cancelled").flatMap(trip => trip.services.filter(service => isAdditionalInsurance(service) && service.service_status !== "cancelled" && service.service_commission != null).map(service => ({ id: service.id, tripId: trip.id, destination: trip.destination || "Viagem", client: tripClientName(trip, clients, leads), plan: service.title, amount: service.service_commission ?? 0, settled: service.service_status === "completed" })))} onOpenInsurance={id=>openTrip(id,"insurance",undefined,"commissions")} tab={commissionView} onTab={setCommissionView}
               sort={commissionSort} onSort={setCommissionSort} query={tripQuery} onQuery={setTripQuery} filters={<>{tripFilters}{financeFilters}</>}
               status={financeListStatus} onRetry={()=>void refreshFinance()}
               onOpen={id=>openTrip(id,"commission",undefined,"commissions")} /> : <>
