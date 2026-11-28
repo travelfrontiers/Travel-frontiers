@@ -34,7 +34,8 @@ import CrmTripAlerts from "./crm-trip-alerts";
 import { bookingAlerts, tripContextAlerts, type TripAlert } from "@/lib/crm-trip-alerts";
 import { lisbonDay } from "@/lib/crm-calendar";
 import { CrmServiceFinanceEditor, CrmServiceFinanceSummary } from "./crm-service-finance";
-import { CrmTripInsurance, isAdditionalInsurance } from "./crm-trip-insurance";
+import { CrmTripInsurance } from "./crm-trip-insurance";
+import { insuranceCommission, isAdditionalInsurance } from "@/lib/crm-insurance";
 import type { ServiceFinance } from "@/lib/crm-service-finance";
 import { CrmOperationalServices } from "./crm-operational-services";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
@@ -1218,7 +1219,7 @@ export default function CrmStudioTool() {
 
         {!loading && (view === "trips" || view === "commissions") && <>
           {focused?.type !== "trip" && (view === "commissions" ?
-            <CrmCommissionWorkspace items={tripItems} insuranceItems={trips.filter(trip => !trip.archived_at && trip.status !== "cancelled").flatMap(trip => trip.services.filter(service => isAdditionalInsurance(service) && service.service_status !== "cancelled" && service.service_commission != null).map(service => ({ id: service.id, tripId: trip.id, destination: trip.destination || "Viagem", client: tripClientName(trip, clients, leads), plan: service.title, amount: service.service_commission ?? 0, settled: service.service_status === "completed" })))} onOpenInsurance={id=>openTrip(id,"insurance",undefined,"commissions")} tab={commissionView} onTab={setCommissionView}
+            <CrmCommissionWorkspace items={tripItems} insuranceItems={trips.filter(trip => !trip.archived_at && trip.status !== "cancelled").flatMap(trip => trip.services.filter(service => isAdditionalInsurance(service) && service.service_status !== "cancelled" && service.service_commission != null).map(service => ({ id: service.id, tripId: trip.id, destination: trip.destination || "Viagem", client: tripClientName(trip, clients, leads), plan: service.title, amount: insuranceCommission(service), settled: service.service_status === "completed" })))} onOpenInsurance={id=>openTrip(id,"insurance",undefined,"commissions")} tab={commissionView} onTab={setCommissionView}
               sort={commissionSort} onSort={setCommissionSort} query={tripQuery} onQuery={setTripQuery} filters={<>{tripFilters}{financeFilters}</>}
               status={financeListStatus} onRetry={()=>void refreshFinance()}
               onOpen={id=>openTrip(id,"commission",undefined,"commissions")} /> : <>

@@ -1,3 +1,5 @@
+import { insuranceCommission } from "./crm-insurance";
+
 export const serviceStatusLabels = { unspecified: "Por definir", quoted: "Orçamentado", confirmed: "Confirmado", completed: "Concluído", cancelled: "Cancelado" } as const;
 export const commissionMethodLabels = { included: "Comissão incluída", markup: "Markup sobre o custo", fixed: "Montante fixo", unknown: "Por confirmar" } as const;
 export type ServiceFinance = {
@@ -32,7 +34,7 @@ export function summarizeServices(services: Partial<ServiceFinance>[]) {
       total.priced++;
     }
     if (service.net_cost != null) { total.costs += Math.round(service.net_cost * 100) * quantity; total.costsKnown++; }
-    if (service.service_commission != null) { total.commissions += Math.round(service.service_commission * 100) * quantity; total.commissionsKnown++; }
+    if (service.service_commission != null) { total.commissions += Math.round(insuranceCommission(service) * 100) * quantity; total.commissionsKnown++; }
   }
   return { totals, active };
 }
