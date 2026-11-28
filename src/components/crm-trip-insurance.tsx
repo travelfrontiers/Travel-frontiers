@@ -1,10 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { officeButton, officeInput, officeSecondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { formatMoney } from "@/lib/crm-finance";
+import CrmDriveDocuments from "./crm-drive-documents";
+import type { BookingDetails } from "@/lib/crm-booking-details";
 import type { ServiceFinance } from "@/lib/crm-service-finance";
 
 const plans = ["Classic", "Classic Plus", "Silver", "Silver Plus", "Gold", "Gold Plus", "Platinum", "Platinum Plus"];
-type Insurance = Partial<ServiceFinance> & { id: string; title: string; reference: string | null; provider: string | null; details: string | null; starts_on: string | null; ends_on: string | null };
+export const additionalInsuranceMarker = "Seguro adicional Travel Frontiers";
+export function isAdditionalInsurance(service: { service_type: string; details: string | null; finance_source?: string | null }) {
+  return service.service_type === "insurance" && (service.details === additionalInsuranceMarker || service.finance_source === "Insure · GupiTravel 25% sobre NET");
+}
+type Insurance = Partial<ServiceFinance> & { booking?: BookingDetails; id: string; title: string; reference: string | null; provider: string | null; details: string | null; starts_on: string | null; ends_on: string | null };
 const cents = (value: string) => Math.round(Number(value) * 100);
 const amount = (value: number) => (value / 100).toFixed(2);
 
@@ -14,6 +20,7 @@ function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { trip
   const [net, setNet] = useState(service?.net_cost == null ? "" : String(service.net_cost));
   const [sale, setSale] = useState(service?.sale_price == null ? "" : String(service.sale_price));
   const [saved, setSaved] = useState(service);
+  const [showDrive, setShowDrive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -33,7 +40,7 @@ function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { trip
     try {
       const result = await request("/api/crm/trip-services", saved ? "PATCH" : "POST", {
         ...(saved ? { id: saved.id } : {}), trip_id: tripId, service_type: "insurance", title: plan,
-        provider: saved?.provider || "Insure", reference, details: saved?.details || "",
+        provider: saved?.provider || "Insure", reference, details: additionalInsuranceMarker, booking: saved?.booking ?? {},
         starts_on: saved?.starts_on || null, ends_on: saved?.ends_on || null,
       });
       const current = result.service as Insurance;
@@ -45,10 +52,25 @@ function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { trip
         service_adjustment: null, finance_currency: "EUR", finance_basis: "booking",
         finance_quantity: 1, commission_method: "markup", finance_source: "Insure · GupiTravel 25% sobre NET",
       });
+      setSaved({ ...current, sale_price: cents(sale)/100, net_cost: cost/100, service_commission: margin/100 });
       setNotice("Seguro guardado.");
       if (!service) { setSaved(undefined); setPlan(""); setReference(""); setNet(""); setSale(""); }
       await onChanged();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar."); }
+    finally { setBusy(false); }
+  }
+  async function linkPolicy(file: { drive_file_id: string }) {
+    if (!saved) return;
+    setBusy(true); setError("");
+    try {
+      const drive_url = "https://drive.google.com/file/d/" + encodeURIComponent(file.drive_file_id) + "/view";
+      const result = await request("/api/crm/trip-services", "PATCH", {
+        id: saved.id, trip_id: tripId, service_type: "insurance", title: saved.title, provider: saved.provider || "Insure",
+        reference: saved.reference, details: additionalInsuranceMarker, starts_on: saved.starts_on, ends_on: saved.ends_on,
+        booking: { ...saved.booking, drive_url },
+      });
+      setSaved(result.service); setShowDrive(false); setNotice("Apólice associada."); await onChanged();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível associar a apólice."); }
     finally { setBusy(false); }
   }
   async function remove() {
@@ -58,7 +80,7 @@ function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { trip
     catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível remover."); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={save} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+  return <div className="space-y-2"><form onSubmit={save} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
     <h4 className="font-semibold sm:col-span-2">{service ? "Seguro registado" : "Adicionar seguro"}</h4>
     <label className="text-sm">Seguro<select className={officeInput} value={plan} onChange={e => setPlan(e.target.value)} required>
       <option value="">Selecionar seguro</option>{plan && !plans.includes(plan) && <option value={plan}>{plan} (seleciona o plano)</option>}
@@ -73,7 +95,15 @@ function InsuranceEditor({ tripId, service, authorizedFetch, onChanged }: { trip
     <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}</div>
     {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}{saved && !service ? " O registo pode já existir; tenta guardar novamente." : ""}</p>}
     {notice && <p role="status" className="text-sm sm:col-span-2">{notice}</p>}
-  </form>;
+  </form>
+  {service && saved && <div className="rounded-xl border border-slate-200 p-3">
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={officeSecondary} disabled={busy} onClick={() => setShowDrive(v => !v)}>{showDrive ? "Fechar documentos" : saved.booking?.drive_url ? "Substituir apólice" : "Adicionar apólice"}</button>
+      {saved.booking?.drive_url && <a className={officeSecondary} href={saved.booking.drive_url} target="_blank" rel="noreferrer">Abrir apólice</a>}
+    </div>
+    {showDrive && <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={tripId} onUploaded={file => { void linkPolicy(file); }} onChooseLinked={file => { void linkPolicy(file); }}/>}
+  </div>}
+  </div>;
 }
 
 export function CrmTripInsurance({ tripId, services, authorizedFetch, onChanged }: { tripId: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
@@ -81,7 +111,7 @@ export function CrmTripInsurance({ tripId, services, authorizedFetch, onChanged 
   const sum = active.reduce((t, s) => t + Math.round((s.service_commission ?? 0) * 100), 0);
   return <section className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-semibold">Seguros de viagem</h3><a href="/seguros/" target="_blank" rel="noreferrer" className="text-sm underline">Comparar os oito seguros</a></div>
-    <p className="text-sm">Valores totais por apólice, em euros. A GupiTravel acrescenta 25% ao NET Insure. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
+    <p className="text-sm">Apenas seguros adicionais, vendidos separadamente da reserva original. Valores totais por apólice, em euros. A GupiTravel acrescenta 25% ao NET Insure. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
     <div className="rounded-xl border border-slate-200 p-4">Comissão dos seguros registados: <strong>{formatMoney(sum / 100, "EUR")}</strong></div>
     {!services.length && <p className="text-sm">Sem seguro registado.</p>}
     {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
