@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { officeButton, officeInput, officeSecondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { formatMoney } from "@/lib/crm-finance";
 import CrmDriveDocuments from "./crm-drive-documents";
+import { authorizeDrive, downloadDriveFile, loadGoogle } from "@/lib/crm-drive-client";
+import { driveDocumentTypes } from "@/lib/crm-drive-picker";
 import type { BookingDetails } from "@/lib/crm-booking-details";
 import { additionalInsuranceMarker, insuranceCommission, insuranceFinanceSource, insurancePricing, legacyInsuranceFinanceSource } from "@/lib/crm-insurance";
 import type { ServiceFinance } from "@/lib/crm-service-finance";
@@ -13,6 +15,35 @@ const policyUrl = (id: string) => "https://drive.google.com/file/d/" + encodeURI
 type Insurance = Partial<ServiceFinance> & { booking?: BookingDetails; id: string; title: string; reference: string | null; provider: string | null; details: string | null; starts_on: string | null; ends_on: string | null };
 const cents = (value: string) => Math.round(Number(value) * 100);
 const amount = (value: number) => (value / 100).toFixed(2);
+
+async function readPolicyFile(file: File, onProgress: (message: string) => void) {
+  const { readBookingPdfText, scanBookingDocument } = await import("@/lib/crm-document-scan");
+  const signal = AbortSignal.timeout(120_000);
+  const embedded = file.type === "application/pdf"
+    ? readInsuranceCertificate(await readBookingPdfText(file, signal).catch(() => ""))
+    : { plan: "", reference: "" };
+  if (embedded.plan && embedded.reference.includes(" / ")) return embedded;
+  try {
+    const scanned = readInsuranceCertificate(await scanBookingDocument(file, signal, onProgress));
+    return {
+      plan: embedded.plan || scanned.plan,
+      reference: scanned.reference.includes(" / ") ? scanned.reference : embedded.reference || scanned.reference,
+    };
+  } catch (cause) {
+    if (embedded.plan || embedded.reference) return embedded;
+    throw cause;
+  }
+}
+
+async function getPolicyFile(authorizedFetch: AuthorizedFetch, id: string) {
+  const response = await authorizedFetch("/api/crm/drive?picker=1");
+  const { clientId } = await response.json();
+  if (!response.ok || typeof clientId !== "string") throw new Error("A ligação ao Google Drive não está disponível.");
+  await loadGoogle();
+  const signal = AbortSignal.timeout(90_000);
+  const token = await authorizeDrive(clientId, signal);
+  return downloadDriveFile(token, id, driveDocumentTypes, 15 * 1024 * 1024, signal);
+}
 
 function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscard, authorizedFetch, onChanged }: { tripId: string; title: string; service?: Insurance; draft?: InsuranceDraft; onDraftSaved?: () => void; onDiscard?: () => void; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
   const [plan, setPlan] = useState(service?.title ?? draft?.plan ?? "");
@@ -69,17 +100,37 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar."); }
     finally { setBusy(false); }
   }
-  async function linkPolicy(file: { drive_file_id: string }) {
+  async function readLinkedPolicy() {
+    const linkedId = /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view(?:[?#].*)?$/.exec(saved?.booking?.drive_url ?? "")?.[1];
+    if (!linkedId) return;
+    setBusy(true); setError(""); setNotice("A ler apólice…");
+    try {
+      const fields = await readPolicyFile(await getPolicyFile(authorizedFetch, linkedId), setNotice);
+      if (!fields.reference) throw new Error("Não foi possível identificar o número da apólice ou do certificado.");
+      setReference(fields.reference);
+      setNotice("Apólice lida. Confirma a referência e carrega em Guardar seguro.");
+    } catch (cause) {
+      setNotice("");
+      setError(cause instanceof Error ? cause.message : "Não foi possível ler a apólice.");
+    } finally { setBusy(false); }
+  }
+  async function linkPolicy(file: { drive_file_id: string }, original?: File) {
     if (!saved) return;
     setBusy(true); setError("");
     try {
       const drive_url = policyUrl(file.drive_file_id);
+      setNotice("A ler apólice…");
+      const fields = await (original ? Promise.resolve(original) : getPolicyFile(authorizedFetch, file.drive_file_id))
+        .then(document => readPolicyFile(document, setNotice)).catch(() => null);
+      const nextReference = fields?.reference || reference;
       const result = await request("/api/crm/trip-services", "PATCH", {
         id: saved.id, trip_id: tripId, service_type: "insurance", title: saved.title, provider: saved.provider || "Insure",
-        reference: saved.reference, details: additionalInsuranceMarker, starts_on: saved.starts_on, ends_on: saved.ends_on,
+        reference: nextReference, details: additionalInsuranceMarker, starts_on: saved.starts_on, ends_on: saved.ends_on,
         booking: { ...saved.booking, drive_url },
       });
-      setSaved(result.service); setShowDrive(false); setNotice("Apólice associada."); await onChanged();
+      setSaved(result.service); setShowDrive(false); setReference(nextReference);
+      setNotice(fields?.reference ? "Apólice associada e referência preenchida." : "Apólice associada. Podes tentar ler a referência através de «Ler apólice».");
+      await onChanged();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível associar a apólice."); }
     finally { setBusy(false); }
   }
@@ -117,9 +168,10 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
   {service && saved && <div className="rounded-xl border border-slate-200 p-3">
     <div className="flex flex-wrap gap-2">
       <button type="button" className={officeSecondary} disabled={busy} onClick={() => setShowDrive(v => !v)}>{showDrive ? "Fechar documentos" : saved.booking?.drive_url ? "Substituir apólice" : "Adicionar apólice"}</button>
+      {saved.booking?.drive_url && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void readLinkedPolicy()}>Ler apólice</button>}
       {saved.booking?.drive_url && <a className={officeSecondary} href={saved.booking.drive_url} target="_blank" rel="noreferrer">Abrir apólice</a>}
     </div>
-    {showDrive && <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={title} onUploaded={file => { void linkPolicy(file); }} onChooseLinked={file => { void linkPolicy(file); }}/>}
+    {showDrive && <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={title} onUploaded={linkPolicy} onChooseLinked={file => { void linkPolicy(file); }}/>}
   </div>}
   </div>;
 }
@@ -135,15 +187,7 @@ export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onC
     if (original) {
       setReading("A ler " + file.file_name + "…");
       try {
-        const { readBookingPdfText, scanBookingDocument } = await import("@/lib/crm-document-scan");
-        const { signal } = new AbortController();
-        if (original.type === "application/pdf") {
-          fields = readInsuranceCertificate(await readBookingPdfText(original, signal).catch(() => ""));
-        }
-        if (!fields.plan || !fields.reference.includes(" / ")) {
-          const scanned = readInsuranceCertificate(await scanBookingDocument(original, signal, setReading));
-          fields = { plan: fields.plan || scanned.plan, reference: scanned.reference.includes(" / ") ? scanned.reference : fields.reference || scanned.reference };
-        }
+        fields = await readPolicyFile(original, setReading);
       } catch {
         // Keep any partial PDF fields so the remaining values can be entered in the draft.
       } finally {
@@ -161,11 +205,11 @@ export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onC
     <p className="text-sm">Apenas seguros adicionais, vendidos separadamente da reserva original. Valores totais por apólice, em euros. O NET Insure corresponde a 75% do valor GupiTravel. A comissão da agência corresponde aos restantes 25%. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
     <div className="rounded-xl border border-slate-200 p-4">Comissão dos seguros registados: <strong>{formatMoney(sum / 100, "EUR")}</strong> · Recebida: {formatMoney(received / 100, "EUR")} · Por receber: {formatMoney((sum - received) / 100, "EUR")}</div>
     {!services.length && <p className="text-sm">Sem seguro registado.</p>}
-    {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
-    <button type="button" className={officeSecondary} disabled={Boolean(reading)} onClick={() => setShowImport(value => !value)}>{showImport ? "Fechar importação" : "Carregar apólices"}</button>
+    <button type="button" className={officeButton} disabled={Boolean(reading)} onClick={() => setShowImport(value => !value)}>{showImport ? "Fechar importação" : "Carregar apólices"}</button>
     {showImport && <CrmDriveDocuments tripId={tripId} title={title} authorizedFetch={authorizedFetch} multiple onUploaded={preparePolicy} onChooseLinked={file => { void preparePolicy(file); }}/>}
     {reading && <p role="status" className="text-sm">{reading}</p>}
     {drafts.map(draft => <InsuranceEditor key={draft.id} tripId={tripId} title={title} draft={draft} authorizedFetch={authorizedFetch} onChanged={onChanged} onDraftSaved={() => dismiss(draft.id)} onDiscard={() => dismiss(draft.id)}/>)}
+    {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
     <InsuranceEditor key={tripId + "-new"} tripId={tripId} title={title} authorizedFetch={authorizedFetch} onChanged={onChanged}/>
   </section>;
 }
