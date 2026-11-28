@@ -6,14 +6,17 @@ import type { BookingDetails } from "@/lib/crm-booking-details";
 import { additionalInsuranceMarker, insuranceCommission, insuranceFinanceSource, insurancePricing, legacyInsuranceFinanceSource } from "@/lib/crm-insurance";
 import type { ServiceFinance } from "@/lib/crm-service-finance";
 
-const plans = ["Classic", "Classic Plus", "Silver", "Silver Plus", "Gold", "Gold Plus", "Platinum", "Platinum Plus"];
+import { insurancePlans as plans, readInsuranceCertificate } from "@/lib/crm-insurance-certificate";
+
+type InsuranceDraft = { id: string; name: string; plan: string; reference: string };
+const policyUrl = (id: string) => "https://drive.google.com/file/d/" + encodeURIComponent(id) + "/view";
 type Insurance = Partial<ServiceFinance> & { booking?: BookingDetails; id: string; title: string; reference: string | null; provider: string | null; details: string | null; starts_on: string | null; ends_on: string | null };
 const cents = (value: string) => Math.round(Number(value) * 100);
 const amount = (value: number) => (value / 100).toFixed(2);
 
-function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }: { tripId: string; title: string; service?: Insurance; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
-  const [plan, setPlan] = useState(service?.title ?? "");
-  const [reference, setReference] = useState(service?.reference ?? "");
+function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscard, authorizedFetch, onChanged }: { tripId: string; title: string; service?: Insurance; draft?: InsuranceDraft; onDraftSaved?: () => void; onDiscard?: () => void; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+  const [plan, setPlan] = useState(service?.title ?? draft?.plan ?? "");
+  const [reference, setReference] = useState(service?.reference ?? draft?.reference ?? "");
   const [net, setNet] = useState(service?.net_cost == null ? "" : String(service.net_cost));
   const [sale, setSale] = useState(service?.sale_price == null ? "" : String(service.sale_price));
   const [saved, setSaved] = useState(service);
@@ -46,7 +49,7 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
     try {
       const result = await request("/api/crm/trip-services", saved ? "PATCH" : "POST", {
         ...(saved ? { id: saved.id } : {}), trip_id: tripId, service_type: "insurance", title: plan,
-        provider: saved?.provider || "Insure", reference, details: additionalInsuranceMarker, booking: saved?.booking ?? {},
+        provider: saved?.provider || "Insure", reference, details: additionalInsuranceMarker, booking: draft ? { ...saved?.booking, drive_url: policyUrl(draft.id) } : saved?.booking ?? {},
         starts_on: saved?.starts_on || null, ends_on: saved?.ends_on || null,
       });
       const current = result.service as Insurance;
@@ -61,6 +64,7 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
       setSaved({ ...current, finance_version: (current.finance_version ?? 0) + 1, finance_source: financeSource, service_status: settled ? "completed" : "confirmed", sale_price: salePrice / 100, net_cost: cost / 100, service_commission: margin / 100 });
       setNotice("Seguro guardado.");
       if (!service) { setSaved(undefined); setPlan(""); setReference(""); setNet(""); setSale(""); setSettled(false); }
+      onDraftSaved?.();
       await onChanged();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar."); }
     finally { setBusy(false); }
@@ -69,7 +73,7 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
     if (!saved) return;
     setBusy(true); setError("");
     try {
-      const drive_url = "https://drive.google.com/file/d/" + encodeURIComponent(file.drive_file_id) + "/view";
+      const drive_url = policyUrl(file.drive_file_id);
       const result = await request("/api/crm/trip-services", "PATCH", {
         id: saved.id, trip_id: tripId, service_type: "insurance", title: saved.title, provider: saved.provider || "Insure",
         reference: saved.reference, details: additionalInsuranceMarker, starts_on: saved.starts_on, ends_on: saved.ends_on,
@@ -87,12 +91,13 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
     finally { setBusy(false); }
   }
   return <div className="space-y-2"><form onSubmit={save} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
-    <h4 className="font-semibold sm:col-span-2">{service ? "Seguro registado" : "Adicionar seguro"}</h4>
+    <h4 className="font-semibold sm:col-span-2">{service ? "Seguro registado" : draft ? "Rever dados da apólice" : "Adicionar seguro"}</h4>
+    {draft && <p className="text-sm sm:col-span-2"><a className="underline" href={policyUrl(draft.id)} target="_blank" rel="noreferrer">{draft.name}</a> · Confirma o NET Insure e o preço de venda.</p>}
     <label className="text-sm">Seguro<select className={officeInput} value={plan} onChange={e => setPlan(e.target.value)} required>
       <option value="">Selecionar seguro</option>{plan && !plans.includes(plan) && <option value={plan}>{plan} (seleciona o plano)</option>}
       {plans.map(p => <option key={p}>{p}</option>)}
     </select></label>
-    <label className="text-sm">Número de apólice<input className={officeInput} value={reference} onChange={e => setReference(e.target.value)} maxLength={100}/></label>
+    <label className="text-sm">Apólice / certificado<input className={officeInput} value={reference} onChange={e => setReference(e.target.value)} maxLength={100}/></label>
     <label className="text-sm">Preço NET Insure (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={net} onChange={e => setNet(e.target.value)}/></label>
     <div className="rounded-lg bg-slate-50 p-3 text-sm">{preserveSettlement ? "Valor GupiTravel registado" : "Valor GupiTravel"}<strong className="block text-lg">{net === "" ? "—" : formatMoney(gupi / 100, "EUR")}</strong>Comissão da agência: {net === "" ? "—" : formatMoney(agency / 100, "EUR")}</div>
     <label className="text-sm">Preço de venda ao cliente (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={sale} onChange={e => setSale(e.target.value)}/></label>
@@ -105,7 +110,7 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
         <option value="received">Recebida na íntegra</option>
       </select>
     </label>
-    <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}</div>
+    <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}{draft && !saved && <button type="button" className={officeSecondary} disabled={busy} onClick={onDiscard}>Dispensar revisão</button>}</div>
     {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}{saved && !service ? " O registo pode já existir; tenta guardar novamente." : ""}</p>}
     {notice && <p role="status" className="text-sm sm:col-span-2">{notice}</p>}
   </form>
@@ -120,6 +125,34 @@ function InsuranceEditor({ tripId, title, service, authorizedFetch, onChanged }:
 }
 
 export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onChanged }: { tripId: string; title: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+  const [showImport, setShowImport] = useState(false);
+  const [drafts, setDrafts] = useState<InsuranceDraft[]>([]);
+  const [reading, setReading] = useState("");
+  async function preparePolicy(file: { drive_file_id: string; file_name: string }, original?: File) {
+    const id = file.drive_file_id;
+    if (services.some(service => service.booking?.drive_url === policyUrl(id))) return;
+    let fields = { plan: "", reference: "" };
+    if (original) {
+      setReading("A ler " + file.file_name + "…");
+      try {
+        const { readBookingPdfText, scanBookingDocument } = await import("@/lib/crm-document-scan");
+        const { signal } = new AbortController();
+        if (original.type === "application/pdf") {
+          fields = readInsuranceCertificate(await readBookingPdfText(original, signal).catch(() => ""));
+        }
+        if (!fields.plan || !fields.reference.includes(" / ")) {
+          const scanned = readInsuranceCertificate(await scanBookingDocument(original, signal, setReading));
+          fields = { plan: fields.plan || scanned.plan, reference: scanned.reference.includes(" / ") ? scanned.reference : fields.reference || scanned.reference };
+        }
+      } catch {
+        // Keep any partial PDF fields so the remaining values can be entered in the draft.
+      } finally {
+        setReading("");
+      }
+    }
+    setDrafts(current => current.some(draft => draft.id === id) ? current : [...current, { id, name: file.file_name, ...fields }]);
+  }
+  const dismiss = (id: string) => setDrafts(current => current.filter(draft => draft.id !== id));
   const active = services.filter(s => s.service_status !== "cancelled" && s.finance_currency === "EUR" && s.finance_basis === "booking" && s.service_commission != null);
   const sum = active.reduce((t, s) => t + Math.round(insuranceCommission(s) * 100), 0);
   const received = active.filter(s => s.service_status === "completed").reduce((t, s) => t + Math.round(insuranceCommission(s) * 100), 0);
@@ -129,6 +162,10 @@ export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onC
     <div className="rounded-xl border border-slate-200 p-4">Comissão dos seguros registados: <strong>{formatMoney(sum / 100, "EUR")}</strong> · Recebida: {formatMoney(received / 100, "EUR")} · Por receber: {formatMoney((sum - received) / 100, "EUR")}</div>
     {!services.length && <p className="text-sm">Sem seguro registado.</p>}
     {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
+    <button type="button" className={officeSecondary} disabled={Boolean(reading)} onClick={() => setShowImport(value => !value)}>{showImport ? "Fechar importação" : "Carregar apólices"}</button>
+    {showImport && <CrmDriveDocuments tripId={tripId} title={title} authorizedFetch={authorizedFetch} multiple onUploaded={preparePolicy} onChooseLinked={file => { void preparePolicy(file); }}/>}
+    {reading && <p role="status" className="text-sm">{reading}</p>}
+    {drafts.map(draft => <InsuranceEditor key={draft.id} tripId={tripId} title={title} draft={draft} authorizedFetch={authorizedFetch} onChanged={onChanged} onDraftSaved={() => dismiss(draft.id)} onDiscard={() => dismiss(draft.id)}/>)}
     <InsuranceEditor key={tripId + "-new"} tripId={tripId} title={title} authorizedFetch={authorizedFetch} onChanged={onChanged}/>
   </section>;
 }

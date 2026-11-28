@@ -177,14 +177,47 @@ async function imagePage(file:File) {
 
 type ScanPage = { image: HTMLCanvasElement; text: string };
 
-async function* pdfPages(file: File, available: number, limitMessage: string, signal: AbortSignal) {
+async function openPdf(file: File) {
   const {getDocument,GlobalWorkerOptions}=await import("pdfjs-dist");
   GlobalWorkerOptions.workerSrc=assets+"/pdf/pdf.worker.min.mjs";
-  const task=getDocument({
+  return getDocument({
     data:new Uint8Array(await file.arrayBuffer()),enableXfa:false,
     wasmUrl:assets+"/pdf/wasm/",cMapUrl:assets+"/pdf/cmaps/",cMapPacked:true,
     standardFontDataUrl:assets+"/pdf/standard_fonts/",iccUrl:assets+"/pdf/iccs/",
   });
+}
+
+export async function readBookingPdfText(file: File, signal: AbortSignal) {
+  if (!file.size || file.size > identityFileLimit) throw new Error("Seleciona um PDF com até 15 MB.");
+  const task = await openPdf(file);
+  try {
+    const pdf = await task.promise;
+    const pages: string[] = [];
+    for (let number = 1; number <= Math.min(pdf.numPages, 2); number++) {
+      signal.throwIfAborted();
+      const page = await pdf.getPage(number);
+      const content = await page.getTextContent();
+      const lines = new Map<number, { x: number; text: string }[]>();
+      for (const item of content.items) {
+        if (!("str" in item) || !item.str.trim()) continue;
+        const [x, y] = item.transform.slice(4);
+        const lineY = Math.round(y);
+        const line = lines.get(lineY) ?? [];
+        line.push({ x, text: item.str });
+        lines.set(lineY, line);
+      }
+      pages.push([...lines.entries()].sort(([a], [b]) => b - a)
+        .map(([, line]) => line.sort((a, b) => a.x - b.x).map(item => item.text).join(" ")).join("\n"));
+      page.cleanup();
+    }
+    return pages.join("\n");
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function* pdfPages(file: File, available: number, limitMessage: string, signal: AbortSignal) {
+  const task = await openPdf(file);
   try {
     const pdf=await task.promise;
     if(pdf.numPages>available) throw new Error(limitMessage);
