@@ -31,7 +31,7 @@ import CrmCommissionWorkspace, { hasOpenCommission, type CommissionSort, type Co
 import { CrmTripTabs, CrmTripPanel, type TripTab } from "./crm-trip-tabs";
 import { commissionStates, formatMoney, type FinanceSummary } from "@/lib/crm-finance";
 import CrmTripAlerts from "./crm-trip-alerts";
-import { bookingAlerts, tripContextAlerts, type TripAlert } from "@/lib/crm-trip-alerts";
+import { bookingAlerts, passportReviewLimit, tripContextAlerts, type TripAlert } from "@/lib/crm-trip-alerts";
 import { lisbonDay } from "@/lib/crm-calendar";
 import { CrmServiceFinanceEditor, CrmServiceFinanceSummary } from "./crm-service-finance";
 import { CrmTripInsurance } from "./crm-trip-insurance";
@@ -880,6 +880,9 @@ export default function CrmStudioTool() {
   const tripStageCounts = tripStatuses.map((status) => ({ ...status, count: currentTrips.filter((trip) => trip.status === status.id).length }));
   const maxTripStageCount = Math.max(1, ...tripStageCounts.map((status) => status.count));
   const today = tripClock ? lisbonDay(new Date(tripClock).toISOString()) : localToday();
+  const passportWarnings = view === "dashboard" ? trips.filter(trip => trip.return_date && trip.return_date >= today && !trip.archived_at && !["completed","cancelled"].includes(trip.status))
+    .flatMap(trip => expiryAlertsForTrip(trip, clients, documents, today).filter(alert => alert.kind === "Passaporte")
+      .map(alert => ({trip,alert}))) : [];
   const monthKey = today.slice(0, 7);
   const leadsThisMonth = currentLeads.filter((lead) => lead.created_at.slice(0, 7) === monthKey).length;
   const upcomingDepartures = activeTrips
@@ -961,7 +964,7 @@ export default function CrmStudioTool() {
     const active = trip.status !== "cancelled" && trip.status !== "completed";
     const alerts = active ? [
       ...bookingAlerts(trip, today, tripClock),
-      ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents), followUpForTrip(trip, leads))
+      ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents, today), followUpForTrip(trip, leads))
         .filter(alert => alert.kind !== "Partida" && alert.kind !== "Regresso"),
     ].sort((first, second) => first.date.localeCompare(second.date)) : [];
     const flights = trip.services.filter(service => service.service_type === "flight").length;
@@ -1090,7 +1093,11 @@ export default function CrmStudioTool() {
 
             <section className={`rounded-3xl border p-5 shadow-sm sm:p-6 xl:col-span-1 ${expiryAlerts.length ? "border-amber-300 bg-gradient-to-br from-amber-50 to-white" : "border-slate-200 bg-white"}`}>
               <div className="mb-4 flex items-center justify-between gap-3"><div><p className={`text-xs font-bold uppercase tracking-[0.16em] ${expiryAlerts.length ? "text-amber-800" : "text-emerald-800"}`}>Proteção dos viajantes</p><h3 className="mt-1 text-lg font-bold">Documentação</h3></div><span className={`flex size-10 items-center justify-center rounded-xl ${expiryAlerts.length ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{expiryAlerts.length ? <FileWarning className="size-5" /> : <ShieldCheck className="size-5" />}</span></div>
-              {expiryAlerts.length === 0 ? <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 p-4"><p className="font-semibold text-emerald-900">Tudo em dia</p><p className="mt-1 text-sm text-emerald-800">Sem documentos vencidos ou a vencer nos próximos 30 dias.</p></div> : <><p className="mb-3 text-sm text-amber-900">{expiryAlerts.length} {expiryAlerts.length === 1 ? "documento requer" : "documentos requerem"} atenção.</p><ul className="space-y-2">{expiryAlerts.slice(0, 5).map(({ document, client: documentClient, days }) => <li key={document.id}><button type="button" onClick={() => openTarget({type:"client",id:document.client_id})} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl bg-white px-3 py-2.5 text-left hover:bg-slate-100"><span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-900">{documentClient?.full_name || "Cliente"}</span><span className="mt-0.5 block text-xs text-slate-500">{documentTypeLabels[document.document_type]} · {dateLabel(document.expires_on)}</span></span><span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${days < 0 ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"}`}>{days < 0 ? `Vencido ${Math.abs(days)}d` : days === 0 ? "Hoje" : `${days}d`}</span></button></li>)}</ul>{expiryAlerts.length > 5 && <p className="mt-3 text-xs text-slate-500">Mais {expiryAlerts.length - 5} documentos na secção Clientes.</p>}</>}
+              {passportWarnings.length > 0 && <ul className="mb-3 space-y-2">{passportWarnings.map(({trip,alert}) => <li key={trip.id + alert.id}>
+                <button type="button" className="w-full rounded-xl border border-amber-300 p-3 text-left text-sm" onClick={() => openTrip(trip.id)}>
+                  <strong>Rever passaporte · {trip.reference || trip.destination}</strong><span className="block">{alert.title}</span>
+                </button></li>)}</ul>}
+              {expiryAlerts.length === 0 ? !passportWarnings.length && <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/60 p-4"><p className="font-semibold text-emerald-900">Tudo em dia</p><p className="mt-1 text-sm text-emerald-800">Sem documentos vencidos ou a vencer nos próximos 30 dias.</p></div> : <><p className="mb-3 text-sm text-amber-900">{expiryAlerts.length} {expiryAlerts.length === 1 ? "documento requer" : "documentos requerem"} atenção.</p><ul className="space-y-2">{expiryAlerts.slice(0, 5).map(({ document, client: documentClient, days }) => <li key={document.id}><button type="button" onClick={() => openTarget({type:"client",id:document.client_id})} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl bg-white px-3 py-2.5 text-left hover:bg-slate-100"><span className="min-w-0"><span className="block truncate text-sm font-semibold text-slate-900">{documentClient?.full_name || "Cliente"}</span><span className="mt-0.5 block text-xs text-slate-500">{documentTypeLabels[document.document_type]} · {dateLabel(document.expires_on)}</span></span><span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${days < 0 ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"}`}>{days < 0 ? `Vencido ${Math.abs(days)}d` : days === 0 ? "Hoje" : `${days}d`}</span></button></li>)}</ul>{expiryAlerts.length > 5 && <p className="mt-3 text-xs text-slate-500">Mais {expiryAlerts.length - 5} documentos na secção Clientes.</p>}</>}
               <p className="mt-3 text-xs text-slate-500">Os números/IDs dos documentos não aparecem no dashboard.</p><button type="button" onClick={() => goToView("clients")} className="mt-3 w-full rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-orange-700 hover:text-orange-800">Ver clientes</button>
             </section>
           </div>
@@ -1327,7 +1334,7 @@ export default function CrmStudioTool() {
                 : Number(financeByTrip.get(trip.id)?.customer_received) > 0 && !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "booking" && m.state === "sent") ? "Rever email pós-contratual"
                 : Number(financeByTrip.get(trip.id)?.customer_received) > 0 && !trip.tasks.some(t => t.id === deliveryTaskId(trip.id) && t.completed) ? "Preparar ou entregar roteiro"
                 : "Consultar acompanhamento da reserva"} returned={trip.status === "completed" || Boolean(trip.return_date && trip.return_date < today)} onFollowUp={() => setTripTab("communications")} onReview={() => document.getElementById("reservation-flow-" + trip.id)?.scrollIntoView({block:"start"})} active={tripTab === "summary"} tripId={trip.id} today={today} authorizedFetch={authorizedFetch} onOpen={openTarget}
-                localAlerts={[...bookingAlerts(trip, today, tripClock), ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents), followUpForTrip(trip, leads))]}/>}
+                localAlerts={[...bookingAlerts(trip, today, tripClock), ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents, today), followUpForTrip(trip, leads))]}/>}
             <dl className="mb-4 grid gap-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-3">
               {([["Total a cobrar", financeByTrip.get(trip.id)?.payable_total], ["Já recebido", financeByTrip.get(trip.id)?.customer_net], ["Saldo do cliente", financeByTrip.get(trip.id)?.balance]] as const).map(([label, value]) =>
                 <div key={label}><dt>{label}</dt><dd><button type="button" className="min-h-11 font-semibold underline" onClick={() => {setTripTab("payments");setVisitedFinance(true);}}>{formatMoney(value ?? null, trip.currency)}</button></dd></div>)}
@@ -1511,13 +1518,17 @@ function leadName(leadId: string | null, leads: Lead[]) {
   return leadId ? leads.find((lead) => lead.id === leadId)?.full_name || "Cliente" : "Cliente";
 }
 
-function expiryAlertsForTrip(trip: Trip, clients: Client[], documents: ClientDocument[]): TripAlert[] {
+function expiryAlertsForTrip(trip: Trip, clients: Client[], documents: ClientDocument[], today: string): TripAlert[] {
   const travelers = new Set([trip.client_id, ...(trip.client_ids || [])]);
-  return documents.filter(document => travelers.has(document.client_id)).map(document => ({
-    id: document.id, date: document.expires_on, kind: "Documento",
-    title: (clients.find(client => client.id === document.client_id)?.full_name ?? "Viajante") + " · " + documentTypeLabels[document.document_type],
-    target: { type: "client", id: document.client_id },
-  }));
+  const limit = trip.return_date && trip.return_date >= today && !trip.archived_at &&
+    !["completed","cancelled"].includes(trip.status) ? passportReviewLimit(trip.return_date) : null;
+  return documents.filter(doc => travelers.has(doc.client_id)).map(doc => {
+    const name = clients.find(client => client.id === doc.client_id)?.full_name ?? "Viajante";
+    const review = doc.document_type === "passport" && limit && doc.expires_on < limit;
+    return { id: doc.id, date: doc.expires_on, kind: review ? "Passaporte" : "Documento",
+      title: review ? name + " · expira em " + dateLabel(doc.expires_on) + " · validade até " + dateLabel(limit!) + " para cumprir a margem de 6 meses" : name + " · " + documentTypeLabels[doc.document_type],
+      target: { type: "client", id: doc.client_id } };
+  });
 }
 
 function followUpForTrip(trip: Trip, leads: Lead[]): TripAlert | null {
