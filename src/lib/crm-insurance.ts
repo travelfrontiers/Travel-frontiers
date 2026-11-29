@@ -1,7 +1,7 @@
 import type { ServiceFinance } from "./crm-service-finance";
 
-export const insuranceFinanceSource = "Insure · GupiTravel 25% sobre o valor GupiTravel";
-export const legacyInsuranceFinanceSource = "Insure · GupiTravel 25% sobre NET";
+export const insuranceFinanceSource = "Insure · GupiTravel 25% sobre NET";
+export const legacyInsuranceFinanceSource = "Insure · GupiTravel 25% sobre o valor GupiTravel";
 export const additionalInsuranceMarker = "Seguro adicional Travel Frontiers";
 
 export function isAdditionalInsurance(service: { service_type: string; details: string | null; finance_source?: string | null }) {
@@ -13,7 +13,7 @@ export function isAdditionalInsurance(service: { service_type: string; details: 
 }
 
 export function insurancePricing(netCents: number, saleCents: number) {
-  const gupi = Math.round(netCents * 4 / 3);
+  const gupi = Math.round(netCents * 1.25);
   return { gupi, agency: gupi - netCents, margin: saleCents - gupi };
 }
 
