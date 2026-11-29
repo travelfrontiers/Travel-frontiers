@@ -201,7 +201,7 @@ export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onC
   const sum = active.reduce((t, s) => t + Math.round(insuranceCommission(s) * 100), 0);
   const received = active.filter(s => s.service_status === "completed").reduce((t, s) => t + Math.round(insuranceCommission(s) * 100), 0);
   return <section className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-semibold">Seguros de viagem</h3><a href="/seguros/" target="_blank" rel="noreferrer" className="text-sm underline">Comparar os oito seguros</a></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-lg font-semibold">Seguros de viagem</h3><a href="https://www.travelfrontiers.pt/seguros/" target="_blank" rel="noreferrer" className="text-sm underline">Comparar os oito seguros</a></div>
     <p className="text-sm">Apenas seguros adicionais, vendidos separadamente da reserva original. Valores totais por apólice, em euros. O NET Insure corresponde a 75% do valor GupiTravel. A comissão da agência corresponde aos restantes 25%. A tua comissão é a diferença entre a venda e o valor GupiTravel.</p>
     <div className="rounded-xl border border-slate-200 p-4">Comissão dos seguros registados: <strong>{formatMoney(sum / 100, "EUR")}</strong> · Recebida: {formatMoney(received / 100, "EUR")} · Por receber: {formatMoney((sum - received) / 100, "EUR")}</div>
     {!services.length && <p className="text-sm">Sem seguro registado.</p>}
