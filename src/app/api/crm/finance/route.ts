@@ -1,5 +1,5 @@
 import {NextRequest} from "next/server";
-import {additionalInsuranceSales, insuranceCommission, insurancePricing, isAdditionalInsurance, legacyInsuranceFinanceSource} from "@/lib/crm-insurance";
+import {additionalInsuranceSales, insuranceCommission, insurancePricing, isAdditionalInsurance} from "@/lib/crm-insurance";
 import {calculateCommission, roundEuro, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
 import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, dateOnly, CrmError} from "@/lib/crm-office-api";
 import {lisbonDay} from "@/lib/crm-calendar";
@@ -60,7 +60,7 @@ function includeInsurance(summary: FinanceSummary, sales: readonly InsuranceSale
   if (!insuranceSales || summary.total_amount == null) return { ...summary, additional_commissions };
   const eligible = sales.filter(s => isAdditionalInsurance(s) && s.service_status !== "cancelled" && s.sale_price != null && s.finance_currency?.toUpperCase() === summary.currency.toUpperCase());
   const agency = eligible.every(s => s.net_cost != null) ? eligible.reduce((total, s) => {
-    const cents = s.service_status === "completed" && s.finance_source === legacyInsuranceFinanceSource && s.service_commission != null
+    const cents = s.service_status === "completed" && s.service_commission != null
       ? Math.round(s.sale_price! * 100) - Math.round(s.service_commission * 100)
       : insurancePricing(Math.round(s.net_cost! * 100), 0).gupi;
     return total + cents * (s.finance_basis === "person" ? s.finance_quantity ?? 1 : 1);
