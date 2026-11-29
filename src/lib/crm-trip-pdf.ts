@@ -516,7 +516,7 @@ function ticketTable(page: TicketTextItem[]) {
   function columnFor(x: number) {
     return starts.findLastIndex(start => x >= start - 2);
   }
-  const rows = items.filter(item => item.y < header.y && columnFor(item.x) === 2 && /^[A-Z0-9]{2}\s?\d{1,4}$/i.test(item.text))
+  const rows = items.filter(item => item.y < header.y && columnFor(item.x) === 2 && (item.text === "Voo por confirmar" || /^[A-Z0-9]{2}\s?\d{1,4}$/i.test(item.text)))
     .sort((a, b) => b.y - a.y);
   return rows.flatMap((row, index) => {
     const date = cellAt(row.y, 4);
@@ -540,11 +540,11 @@ function ticketTable(page: TicketTextItem[]) {
       .sort((a, b) => a.x - b.x)[0]?.text : undefined;
     const offset = block.map(item => /^Arrival\s+Day\s*\+\s*([1-2])$/i.exec(item.text)?.[1]).find(Boolean);
     return [{ date, departure, arrival, provider: provider?.slice(0, 160) || "", offset: Number(offset ?? 0),
-      flight: row.text.toUpperCase().replace(/\s+/g, ""), from: airport(0), to: airport(1), confirmed: block.some(item => Math.abs(item.y - row.y) < 2 && columnFor(item.x) === 7 && /^ok$/i.test(item.text)) }];
+      flight: row.text === "Voo por confirmar" ? "" : row.text.toUpperCase().replace(/\s+/g, ""), from: airport(0), to: airport(1), confirmed: block.some(item => Math.abs(item.y - row.y) < 2 && columnFor(item.x) === 7 && /^ok$/i.test(item.text)) }];
   });
 }
 
-function extractTicketFlights(pages: TicketTextItem[][], text: string): TripPdfService[] {
+function extractTicketFlights(pages: TicketTextItem[][], text: string, trip: TripDates): TripPdfService[] {
   const issueLine = /(?:Issuing\s+Airline\s+and\s+date|Date\s+of\s+issue|Issue\s+date)[^\r\n]*(?:\r?\n[^\r\n]*)?/i.exec(text)?.[0] ?? "";
   const issued = issueLine.match(new RegExp(`\\b\\d{1,2}\\s*(?:${monthExpression})\\s*(?:\\d{4}|\\d{2})\\b`, "i"))?.[0];
   let anchor = ticketDateOnOrAfter(issued ?? "", "");
@@ -557,7 +557,12 @@ function extractTicketFlights(pages: TicketTextItem[][], text: string): TripPdfS
   })[0];
   const pnr = positionedReference ?? /(?:^|\n)\s*_?\s*Booking\s+Reference\s*[:#-]\s*([A-Z0-9]{5,8})\b/i.exec(text)?.[1]?.toUpperCase();
   return pages.flatMap(ticketTable).map(segment => {
-    const starts = ticketDateOnOrAfter(segment.date, anchor);
+    // A positioning flight can leave a day before the dates saved on the trip.
+    const tripStart = trip.departure_date || trip.return_date;
+    const nearby = !anchor && tripStart ? [-1,0,1].map(offset =>
+      ticketDateOnOrAfter(segment.date, (Number(tripStart.slice(0,4)) + offset) + "-01-01"))
+      .filter(Boolean).sort((a,b) => Math.abs(Date.parse(a)-Date.parse(tripStart)) - Math.abs(Date.parse(b)-Date.parse(tripStart))) : [];
+    const starts = nearby[0] || ticketDateOnOrAfter(segment.date, anchor);
     const ends = addTicketDays(starts, segment.offset);
     if (ends) anchor = ends;
     const route = segment.from && segment.to ? segment.from + " → " + segment.to : "";
@@ -568,7 +573,7 @@ function extractTicketFlights(pages: TicketTextItem[][], text: string): TripPdfS
     if (pnr) booking.pnr = pnr;
     return {
       service_type: "flight", title: [segment.flight, route].filter(Boolean).join(" · ").slice(0, 240),
-      provider: segment.provider, reference: segment.flight, starts_on: starts, ends_on: ends, details: "", booking,
+      provider: segment.provider, reference: segment.flight, starts_on: starts, ends_on: ends, details: [!segment.flight && "Confirmar o número do voo.", !starts && "Confirmar a data do voo."].filter(Boolean).join(" "), booking,
     };
   });
 }
@@ -618,7 +623,7 @@ export function extractTripFieldsFromPdfText(text: string, ticketPages: TicketTe
   const adults = extractPassengerCount(cleanText, "adults");
   const children = extractPassengerCount(cleanText, "children");
   const dates = extractDateRange(cleanText);
-  const ticketFlights = extractTicketFlights(ticketPages, cleanText);
+  const ticketFlights = extractTicketFlights(ticketPages, cleanText, trip);
   const extracted = extractTravelServices(cleanText);
   const summaries = ticketFlights.length ? [] : extractFlightSummaries(cleanText, trip);
   const services = summaries.length ? [...summaries, ...extracted.filter(service => service.service_type !== "flight")].slice(0, 40) : ticketFlights.length
