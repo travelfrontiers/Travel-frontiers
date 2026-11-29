@@ -22,22 +22,26 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     try { return await setArchived(config, "crm_trips", id, body.archived); }
     catch (cause) { return failure(cause); }
   }
-  if (body.action === "booking_reference") {
-    const reference = typeof body.reference === "string" ? body.reference.trim() : "";
-    const previous = body.previous_reference;
-    if (!reference || reference.length > 80 || !(previous === null || typeof previous === "string" && previous.length <= 80)) {
-      return NextResponse.json({ error: "Indica uma referência de reserva com até 80 caracteres." }, { status: 400 });
+  if (body.action === "booking_reference" || body.action === "rename") {
+    const rename = body.action === "rename";
+    const field = rename ? "destination" : "reference";
+    const limit = rename ? 240 : 80;
+    const raw = body[field];
+    const value = typeof raw === "string" ? raw.trim() : "";
+    const previous = body["previous_" + field];
+    if (!value || value.length > limit || !(previous === null || typeof previous === "string" && previous.length <= limit)) {
+      return NextResponse.json({ error: rename ? "Indica um nome com até 240 caracteres." : "Indica uma referência de reserva com até 80 caracteres." }, { status: 400 });
     }
-    const query = new URLSearchParams({ id: "eq." + id, select: "id,reference",
-      reference: previous === null ? "is.null" : "eq." + previous });
+    const query = new URLSearchParams({ id: "eq." + id, select: "id," + field,
+      [field]: previous === null ? "is.null" : "eq." + previous });
     try {
       const response = await fetch(config.url + "/rest/v1/crm_trips?" + query, {
         method: "PATCH", headers: { ...config.headers, Prefer: "return=representation" }, cache: "no-store",
-        body: JSON.stringify({ reference, updated_at: new Date().toISOString() }),
+        body: JSON.stringify({ [field]: value, updated_at: new Date().toISOString() }),
       });
-      if (!response.ok) return NextResponse.json({ error: "Não foi possível guardar a referência." }, { status: 502 });
+      if (!response.ok) return NextResponse.json({ error: rename ? "Não foi possível guardar o nome." : "Não foi possível guardar a referência." }, { status: 502 });
       const [trip] = await response.json();
-      if (!trip) return NextResponse.json({ error: "A referência mudou. Atualiza a ficha para rever o valor." }, { status: 409 });
+      if (!trip) return NextResponse.json({ error: rename ? "O nome mudou. Revê a ficha antes de voltar a guardar." : "A referência mudou. Atualiza a ficha para rever o valor." }, { status: 409 });
       return NextResponse.json({ trip }, { headers: { "Cache-Control": "private, no-store" } });
     } catch (cause) { return failure(cause); }
   }

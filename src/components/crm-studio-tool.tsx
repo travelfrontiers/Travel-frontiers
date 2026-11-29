@@ -650,23 +650,28 @@ export default function CrmStudioTool() {
     if (pdfPreview) document.getElementById("crm-pdf-trip-clients")?.scrollIntoView({ block: "start" });
   }, [pdfPreview]);
 
-  async function saveBookingReference(event: FormEvent<HTMLFormElement>, trip: Trip) {
+  async function saveTripLabel(event: FormEvent<HTMLFormElement>, trip: Trip, field: "reference" | "destination") {
     event.preventDefault();
-    const reference = String(new FormData(event.currentTarget).get("reference") || "").trim();
-    if (saving || !reference) return;
+    const form = event.currentTarget;
+    const value = String(new FormData(form).get(field) || "").trim();
+    if (saving || !value) return;
     setSaving(true); setError("");
     try {
       const response = await authorizedFetch("/api/crm/trips/" + trip.id, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "booking_reference", reference, previous_reference: trip.reference }),
+        body: JSON.stringify({ action: field === "reference" ? "booking_reference" : "rename", [field]: value, ["previous_" + field]: trip[field] }),
       });
       const result = await response.json();
       if (!response.ok) {
         if (response.status === 409) await reloadTrips();
-        throw new Error(result.error || "Não foi possível guardar a referência.");
+        throw new Error(result.error || "Não foi possível guardar a alteração.");
       }
-      setTrips(current => current.map(item => item.id === trip.id ? { ...item, reference: result.trip.reference } : item));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar a referência."); }
+      setTrips(current => current.map(item => item.id === trip.id ? { ...item, [field]: result.trip[field] } : item));
+      if (field === "destination") {
+        form.closest("details")?.removeAttribute("open");
+        void refreshFinance();
+      }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar a alteração."); }
     finally { setSaving(false); }
   }
 
@@ -1270,7 +1275,16 @@ export default function CrmStudioTool() {
             <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="break-words text-sm font-semibold text-orange-800">{tripClientName(trip, clients, leads)}{trip.reference ? ` · Reserva ${trip.reference}` : ""}</p>
-                <h3 className="mt-1 break-words text-xl font-bold">{trip.destination || "Destino por definir"}</h3>
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
+                  <h3 className="mt-1 break-words text-xl font-bold">{trip.destination || "Destino por definir"}</h3>
+                  <details key={trip.id + ":" + trip.destination} className="text-sm">
+                    <summary className="cursor-pointer font-semibold text-orange-800 underline">Editar nome</summary>
+                    <form className="my-2 flex flex-wrap items-end gap-2" onSubmit={event=>saveTripLabel(event, trip, "destination")}>
+                      <label>Nome da viagem<input name="destination" defaultValue={trip.destination || ""} required pattern=".*\S.*" maxLength={240} className={inputClass} /></label>
+                      <button type="submit" disabled={saving} className={archiveButton}>Guardar nome</button>
+                    </form>
+                  </details>
+                </div>
                 <p className="text-sm text-slate-600">{[trip.departure_date, trip.return_date].filter((d): d is string => Boolean(d)).map(dateLabel).join(" – ")} · {tripStatuses.find(status => status.id === trip.status)?.label}</p>
                 {trip.reference && <CopyClientField value={trip.reference} label="localizador" />}
                 {flightLocatorSummary(trip.services) && <button type="button" onClick={() => setTripTab("flights")} className="mt-1 text-left text-sm font-semibold underline">Localizador dos voos (PNR) · {flightLocatorSummary(trip.services)}</button>}
@@ -1322,7 +1336,7 @@ export default function CrmStudioTool() {
             </details>
             <details key={trip.id + ":" + trip.reference} open={!trip.reference} className="mb-4 rounded-xl border border-slate-200 p-4">
               <summary className="cursor-pointer font-semibold">{trip.reference ? "Referência da reserva · " + trip.reference + " · Editar" : "Adicionar referência da reserva (GBN)"}</summary>
-              <form onSubmit={event => saveBookingReference(event, trip)} className="mt-3 flex flex-wrap items-end gap-3">
+              <form onSubmit={event => saveTripLabel(event, trip, "reference")} className="mt-3 flex flex-wrap items-end gap-3">
                 <label className="min-w-0 flex-1 text-sm">Referência da reserva (GBN ou outra)
                   <input name="reference" required pattern=".*\S.*" maxLength={80} defaultValue={trip.reference || ""} placeholder="Ex. GBN-123456" className={inputClass} />
                 </label>
