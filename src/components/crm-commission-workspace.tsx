@@ -13,7 +13,7 @@ export function hasOpenCommission(finance: FinanceSummary) {
   return commissionProducts(finance).some(product => Number(outstanding(product)) > 0);
 }
 
-export default function CrmCommissionWorkspace({ items, onOpenInsurance, tab, onTab, sort, onSort, query, onQuery, filters, status, onRetry, onOpen }: {
+export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort, query, onQuery, filters, status, onRetry, onOpen }: {
   items: TripListItem[]; onOpenInsurance?: (id: string) => void; tab: CommissionView; onTab: (tab: CommissionView) => void;
   sort: CommissionSort; onSort: (sort: CommissionSort) => void;
   query: string; onQuery: (query: string) => void; filters: ReactNode;
@@ -23,11 +23,16 @@ export default function CrmCommissionWorkspace({ items, onOpenInsurance, tab, on
     (sort === "confirmation" ? (second.finance?.commission_confirmed_on ?? "").localeCompare(first.finance?.commission_confirmed_on ?? "") :
       sort === "departure" ? (first.finance?.departure_date ?? "9999").localeCompare(second.finance?.departure_date ?? "9999") : 0) ||
     first.destination.localeCompare(second.destination, "pt-PT"));
-  const rows = ordered.flatMap(item => item.finance && item.finance.status !== "cancelled"
-    ? commissionProducts(item.finance).map(product => ({item,product})) : []);
-  const totals = commissionTotals(rows.map(row => row.product));
-  const visible = rows.filter(({product}) => tab === "all" ||
-    (tab === "pending" ? Number(outstanding(product)) > 0 : product.received > 0));
+  const trips = ordered.flatMap(item => {
+    if (!item.finance || item.finance.status === "cancelled") return [];
+    const products = commissionProducts(item.finance);
+    return [{ item, products, amounts: [...commissionTotals(products)] }];
+  });
+  const totals = commissionTotals(trips.flatMap(trip => trip.products));
+  const visible = trips.filter(({ amounts }) => tab === "all" || amounts.some(([, total]) =>
+    tab === "pending" ? Number(total.remaining) > 0 : total.received > 0));
+  const columns = ["Comissão total", "Recebida", "Por receber"] as const;
+  const layout = "md:grid md:grid-cols-[minmax(0,1fr)_repeat(3,7.5rem)_5.5rem] md:items-center md:gap-3";
   return <section aria-labelledby="crm-commissions-heading" className="min-w-0 space-y-5">
     <header>
       <h2 id="crm-commissions-heading" className="text-2xl font-bold">Comissões</h2>
@@ -73,13 +78,23 @@ export default function CrmCommissionWorkspace({ items, onOpenInsurance, tab, on
     {status === "loading" && <p role="status" className="text-sm text-slate-600">A carregar comissões…</p>}
     {status === "error" && <div role="alert" className="text-sm text-slate-600">Dados financeiros indisponíveis.{" "}
       <button type="button" className={officeSecondary} onClick={onRetry}>Tentar novamente</button></div>}
-    {status === "ready" && (visible.length ? <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200">
-      {visible.map(({item,product}) => <li key={item.id + ":" + product.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
-        <div><strong>{item.destination} · {product.label}</strong><p className="text-sm">{item.client} · {item.reference}</p></div>
-        <dl className="flex flex-wrap gap-5 text-sm">{([["Comissão",product.amount],["Recebida",product.received],["Por receber",outstanding(product)]] as const).map(([label,value]) =>
-          <div key={label}><dt>{label}</dt><dd className="font-semibold">{value == null ? "—" : formatMoney(value,product.currency)}</dd></div>)}</dl>
-        <button type="button" className={officeSecondary} onClick={() => product.id === "reservation" ? onOpen(item.id) : (onOpenInsurance ?? onOpen)(item.id)}>Abrir</button>
-      </li>)}
-    </ul> : <p className="text-sm">Sem comissões nesta vista.</p>)}
+    {status === "ready" && (visible.length ? <div className="overflow-hidden rounded-xl border border-slate-200">
+      <div aria-hidden="true" className={layout + " hidden px-4 py-3 text-sm font-semibold"}>
+        <span>Viagem</span>{columns.map(label => <span key={label} className="text-right">{label}</span>)}
+      </div>
+      <ul className="divide-y divide-slate-200">
+        {visible.map(({item,amounts}) => <li key={item.id} className={layout + " border-t border-slate-200 p-4"}>
+          <div className="min-w-0 break-words"><strong>{item.destination}</strong><p className="text-sm">{[item.reference, item.client].filter(Boolean).join(" · ")}</p></div>
+          <div className="my-3 grid grid-cols-3 gap-2 md:contents">
+            {(["amount", "received", "remaining"] as const).map((key, index) => <div key={key} className="text-right">
+              <span className="block text-xs md:sr-only">{columns[index]}</span>
+              {amounts.map(([currency,total]) => <div key={currency} className="whitespace-nowrap text-sm font-semibold tabular-nums">{total[key] == null ? "—" : formatMoney(total[key] / 100,currency)}</div>)}
+            </div>)}
+          </div>
+          <button type="button" className={officeSecondary + " justify-self-end"} onClick={() => onOpen(item.id)}
+            aria-label={`Abrir comissões da viagem ${item.reference || item.destination}`}>Abrir</button>
+        </li>)}
+      </ul>
+    </div> : <p className="text-sm">Sem comissões nesta vista.</p>)}
   </section>;
 }
