@@ -5,7 +5,7 @@ import type { OpenTarget } from "./crm-office-types";
 export type TripAlert = {
   id: string;
   date: string;
-  kind: "Hotel" | "Voo" | "Prestação" | "Validade de proposta" | "Check-in" | "Tarefa" | "Documento" | "Seguimento" | "Partida" | "Regresso";
+  kind: "Hotel" | "Voo" | "Prestação" | "Validade de proposta" | "Check-in" | "Tarefa" | "Documento" | "Passaporte" | "Seguimento" | "Partida" | "Regresso";
   title: string;
   target: OpenTarget;
 };
@@ -15,12 +15,19 @@ type TripDates = {
   tasks: { id: string; title: string; due_at: string | null; completed: boolean; source_service_id?: string | null }[];
 };
 
+export function passportReviewLimit(returnDate: string) {
+  const [year, month, day] = returnDate.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month + 6, 0));
+  lastDay.setUTCDate(Math.min(day, lastDay.getUTCDate()));
+  return lastDay.toISOString().slice(0, 10);
+}
+
 export function tripContextAlerts(trip: TripDates, today: string, documents: TripAlert[], followUp: TripAlert | null) {
   if (trip.archived_at || trip.status === "cancelled") return [];
   const deadline = addDays(today, 14);
   const upcomingExpiry = addDays(today, 30);
   const documentDeadline = trip.return_date && trip.return_date > upcomingExpiry ? trip.return_date : upcomingExpiry;
-  const alerts = documents.filter(item => item.date <= documentDeadline);
+  const alerts = documents.filter(item => item.kind === "Passaporte" || item.date <= documentDeadline);
   if (followUp && followUp.date <= deadline) alerts.push(followUp);
   for (const task of trip.tasks) {
     if (!task.due_at || task.completed || task.source_service_id) continue;
