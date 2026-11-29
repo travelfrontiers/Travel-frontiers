@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { TripPdfFields } from "@/lib/crm-trip-pdf";
+import type { TicketTextItem, TripPdfFields } from "@/lib/crm-trip-pdf";
 import { officeButton, officeInput, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { formatMoney, type FinanceSummary } from "@/lib/crm-finance";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
@@ -44,7 +44,9 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
             import("@/lib/crm-document-scan"), import("@/lib/crm-trip-pdf"),
           ]);
           signal.throwIfAborted();
-          const scanned = extractTripFieldsFromPdfText(await scanBookingDocument(file, signal, setProgress), [], tripDates);
+          const pages: TicketTextItem[][] = [];
+          const text = await scanBookingDocument(file, signal, setProgress, pages);
+          const scanned = extractTripFieldsFromPdfText(text, pages, tripDates);
           fields = fields?.total_amount ? {
             ...scanned, total_amount: fields.total_amount, currency: fields.currency,
           } : scanned;

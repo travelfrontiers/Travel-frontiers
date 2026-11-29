@@ -1,3 +1,4 @@
+import type { TicketTextItem } from "./crm-trip-pdf";
 import {lisbonDay} from "./crm-calendar";
 import {combineIdentityPages, missingIdentityFields, readIdentityPage, readPortuguesePassportCover, type DocumentReading} from "./crm-document-ocr";
 import type {PSM as OcrPageMode, Worker as OcrWorker} from "tesseract.js";
@@ -268,7 +269,73 @@ async function createDocumentWorker(signal: AbortSignal) {
   return abortable(initialization, signal);
 }
 
-export async function scanBookingDocument(file: File, signal: AbortSignal, onProgress: (message: string) => void) {
+type TicketLine = RecognizedLine & { words: RecognizedLine[] };
+
+// Use the printed headings as column boundaries. Tesseract's plain text loses
+// the distinction between airport continuations, check-in and arrival times.
+async function scanTicketTable(worker: OcrWorker, page: HTMLCanvasElement, signal: AbortSignal) {
+  const {PSM} = await import("tesseract.js");
+  const zoom = Math.min(3, 2400 / Math.max(page.width, page.height));
+  const sample = cropRegion(page, 0, 0, page.width, page.height, zoom);
+  if (!sample) return [];
+  try {
+    await worker.setParameters({tessedit_pageseg_mode: PSM.SINGLE_BLOCK});
+    const reading = await abortable(worker.recognize(sample, {}, {blocks:true}), signal);
+    const lines: TicketLine[] = (reading.data.blocks ?? []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
+    const header = lines.findIndex(line => /\bFrom\s+To\s+Flight\s+Class\s+Date\b/i.test(line.text));
+    if (header < 0) return [];
+    const names = ["From","To","Flight","Class","Date","Departure","Arrival","Resa"];
+    const starts = names.map(name => lines[header].words.find(w => w.text.toLowerCase().replace(/[^a-z].*$/, "") === name.toLowerCase())?.bbox.x0 ?? -1);
+    if (starts.some((x,i) => x < 0 || i > 0 && x <= starts[i-1])) return [];
+    const items: TicketTextItem[] = [];
+    function add(str: string, col: number, row: number) {
+      items.push({str, transform: [1,0,0,1,col*40,-row*10]});
+    }
+    names.forEach((name,i) => add(name,i,0));
+    for (const [index,line] of lines.slice(header+1).entries()) {
+      const offset = /\bArrival\s+Day\s*\+\s*([12])\b/i.exec(line.text);
+      if (offset) {
+        add("Arrival Day+" + offset[1],6,index+1);
+        continue;
+      }
+      const cells = names.map(() => [] as RecognizedLine[]);
+      for (const word of line.words) {
+        const column = starts.findLastIndex(x => word.bbox.x0 >= x - sample.width * .004);
+        if (column >= 0) cells[column].push(word);
+      }
+      const values = cells.map(words => words.map(w => w.text).join(" ").trim());
+      if (/^\d{2}[:.]\d{2}/.test(values[5]) && /^\d{2}[:.]\d{2}/.test(values[6])) {
+        for (const col of [5,6]) values[col] = values[col].slice(0,5).replace(".",":");
+        values[4] = values[4].replace(/^O(?=\d)/i,"0");
+        const normalize = (v: string) => v.toUpperCase().replace(/[\s.,]+/g,"").replace(/^([A-Z0-9]{2})([0-9O]{1,4})$/, (_,prefix:string,digits:string) => prefix + digits.replace(/O/g,"0"));
+        let flight = normalize(values[2]);
+        if (!/^[A-Z0-9]{2}\d{1,4}$/.test(flight) && cells[2].length) {
+          const words = cells[2], first = words[0].bbox, last = words[words.length-1].bbox;
+          const pad = Math.ceil((first.y1-first.y0)*.35);
+          const crop = cropRegion(sample, first.x0-pad,first.y0-pad,last.x1+pad,last.y1+pad);
+          if (crop) {
+            const {result: padded, context} = canvas(crop.width+24,crop.height+24);
+            context.drawImage(crop,12,12);
+            try {
+              await worker.setParameters({tessedit_pageseg_mode:PSM.SINGLE_WORD,tessedit_char_whitelist:"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"});
+              flight = normalize((await abortable(worker.recognize(padded),signal)).data.text);
+            } finally { crop.width=crop.height=padded.width=padded.height=0; }
+          }
+        }
+        values[2] = /^[A-Z0-9]{2}\d{1,4}$/.test(flight) ? flight : "Voo por confirmar";
+        values[7] = values[7].split(/\s/)[0];
+      }
+      for (const col of [0,1]) values[col] = values[col].replace(/[!.|]+$/,"");
+      values.forEach((value,col) => { if (value) add(value,col,index+1); });
+    }
+    return items;
+  } finally {
+    sample.width=sample.height=0;
+    if (!signal.aborted) await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO,tessedit_char_whitelist:""});
+  }
+}
+
+export async function scanBookingDocument(file: File, signal: AbortSignal, onProgress: (message: string) => void, ticketPages?: TicketTextItem[][]) {
   if (!file.size || file.size > identityFileLimit || !identityFileTypes.includes(file.type)) {
     throw new Error("Seleciona um PDF, JPG, PNG ou WebP com até 15 MB.");
   }
@@ -291,6 +358,9 @@ export async function scanBookingDocument(file: File, signal: AbortSignal, onPro
         onProgress(`A ler página ${page.number} de ${page.count}…`);
         const reading = await abortable(worker.recognize(page.image, {}, { text: true, blocks: true }), signal);
         let pageText = reading.data.text;
+        if (ticketPages && /Electronic\s+Ticket|\bFrom\s+To\s+Flight\b/i.test(pageText)) {
+          ticketPages.push(await scanTicketTable(worker, page.image, signal));
+        }
         if (/Departure\s+\d{1,2}\s*[A-Za-z]{3}/i.test(pageText) && reading.data.blocks) {
           const lines = reading.data.blocks.flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
           for (const line of lines) {
