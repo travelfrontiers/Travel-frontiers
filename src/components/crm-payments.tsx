@@ -224,6 +224,8 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     ((detail.adults??0)+(detail.children_count??0)>0 || detail.traveler_count>0);
   const previous=detail.commission?.source;
   const stale=Boolean(previous&&(previous.total_amount!==summary.total_amount||previous.adults!==detail.adults||previous.children_count!==detail.children_count));
+  const calculator = editor?.type==="commission"&&<TripCommissionCalculator initialValues={initialValues} theme={theme}
+        onSave={(inputs,apply_to_total)=>mutate("commission_save",{inputs,apply_to_total})}/>;
   const inlineEditor = editor && editor.type !== "commission" ? <div className="w-full">
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     <PaymentEditor key={editor.type + ("item" in editor ? editor.item?.id || "new" : "")} editor={editor}
@@ -244,7 +246,14 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       <MoneyCard label={summary.balance!==null&&summary.balance<0?"Recebido a mais":"Em falta"} value={formatMoney(summary.balance===null?null:Math.abs(summary.balance),currency)}/>
     </div>
     {nextPayment && <p className="text-sm font-semibold">Próxima prestação · {formatFinanceDate(nextPayment.due_on)} · {formatMoney(nextPayment.amount_remaining,currency)}</p>}
-    <button className={primary} disabled={busy||summary.total_amount===null} onClick={()=>setEditor({type:"receipt"})}>Registar pagamento</button>
+    <div className="flex flex-wrap gap-2">
+      {currency==="EUR" && section==="payments" && !summary.archived_at && <button type="button" className={detail.commission ? secondary : primary} disabled={busy} aria-expanded={editor?.type==="commission"} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever custo e comissão":"Definir custo e comissão"}</button>}
+      <button className={summary.total_amount===null && currency!=="EUR" ? primary : secondary} disabled={busy} onClick={()=>setEditor({type:"total"})}>{summary.total_amount===null?"Definir total da reserva":"Editar total da reserva"}</button>
+      <button className={primary} disabled={busy||summary.total_amount===null} onClick={()=>setEditor({type:"receipt"})}>Registar pagamento</button>
+    </div>
+    {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
+    {section==="payments" && calculator}
+    {(editor?.type==="total" || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
     <details className={panel}><summary className="cursor-pointer font-semibold">Ver detalhe do total a cobrar</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <MoneyCard label="Reserva" value={formatMoney(summary.total_amount,currency)}/>
@@ -252,13 +261,11 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
         {insuranceSales > 0 && <MoneyCard label="Seguros adicionais" value={formatMoney(insuranceSales,currency)}/>}
         <MoneyCard label="Prestações em atraso" value={formatMoney(summary.overdue_amount,currency)} warning={summary.overdue_amount>0}/>
       </div>
-      <button className={secondary+" mt-3"} disabled={busy} onClick={()=>setEditor({type:"total"})}>Editar total da reserva</button>
     </details>
     <details className={panel}><summary className="cursor-pointer font-semibold">Valor devido à agência · {formatMoney(agencyPayable === null || (insuranceSales > 0 && summary.insurance_agency == null) ? null : roundEuro(agencyPayable + (summary.insurance_agency ?? 0)),currency)}</summary>
       <p className="mt-3 text-sm">Reserva após desconto de participante · {formatMoney(agencyPayable,currency)}</p>
       {insuranceSales > 0 && <p className="text-sm">Seguros · {formatMoney(summary.insurance_agency ?? null,currency)}</p>}
     </details>
-    {(editor?.type==="total" || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
     <CrmTripDiscounts detail={detail} busy={busy}
       onSave={values => mutate("discount_save", values)}
       onReverse={id => {
@@ -309,8 +316,8 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
         <p className="mb-3 text-sm text-slate-600">Se também viajas ou queres ceder comissão, abre a calculadora antes de guardar.</p>
         <button type="button" className={secondary} disabled={busy} onClick={()=>void mutate("commission_save",{inputs:initialValues,apply_to_total:false}).catch(()=>{})}>Guardar estimativa</button>
       </div>}
-      {editor?.type==="commission"&&<TripCommissionCalculator initialValues={initialValues} theme={theme}
-        onSave={(inputs,apply_to_total)=>mutate("commission_save",{inputs,apply_to_total})}/>}
+      {section!=="payments" && calculator}
+
       {stale&&<p role="status" className="text-sm text-orange-800">O total ou o número de viajantes mudou depois do cálculo. Revê os dados da comissão.</p>}
       <p className="text-sm text-slate-600">Último recebimento · {lastCommissionReceipt ? formatFinanceDate(lastCommissionReceipt) : "Sem recebimentos registados"}</p>
       {Boolean(summary.commission_discount) && <p className="text-sm text-slate-600">
