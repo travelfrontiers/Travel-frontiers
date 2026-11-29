@@ -28,7 +28,7 @@ export default function CrmCommissionReview({detail,today,busy,onSave,onServices
         <dt className="text-sm text-slate-600">{label}</dt><dd className="mt-1 break-words font-semibold">{value==null?"—":formatMoney(value / 100,currency)}</dd>
       </div>)}
     </dl>)}
-    <details className="rounded-xl border border-slate-200 p-3 text-sm">
+    <details open className="rounded-xl border border-slate-200 p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Detalhe por produto</summary>
       <ul className="divide-y">{products.map(product => <li key={product.id} className="flex justify-between gap-3 py-2"><span>{product.label}</span><strong>{formatMoney(product.amount,product.currency)}</strong></li>)}</ul>
       <p>Reserva · {commissionStates[state]} · Prevista {formatMoney(summary.commission_expected,summary.currency)} · Confirmada {formatMoney(summary.commission_confirmed ?? null,summary.currency)}</p>
