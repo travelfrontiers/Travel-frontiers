@@ -9,6 +9,7 @@ import {TripCommissionCalculator} from "./commission-calculator";
 import type {TripFinanceTab} from "./crm-trip-tabs";
 import CrmDriveDocuments from "./crm-drive-documents";
 import { CrmTripDiscounts } from "./crm-trip-discounts";
+import { PaymentSplit } from "./crm-payment-split";
 import CrmCommissionReview from "./crm-commission-review";
 
 const panel="rounded-2xl border border-slate-200 bg-white p-5";
@@ -254,6 +255,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
     {(editor?.type==="total" || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
+    <PaymentSplit detail={detail} authorizedFetch={authorizedFetch}/>
     <details className={panel}><summary className="cursor-pointer font-semibold">Ver detalhe do total a cobrar</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <MoneyCard label="Reserva" value={formatMoney(summary.total_amount,currency)}/>
