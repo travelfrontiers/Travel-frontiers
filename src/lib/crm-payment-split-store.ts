@@ -12,7 +12,7 @@ async function storageError(response: Response) {
 export async function readSplit(config: Config, trip: string, currency: string): Promise<SplitSettings> {
   const empty = {revision: 0, currency, quotas: null, receipts: {}};
   const list = await fetch(storage(config) + "/object/list/" + bucket, {method:"POST",headers:config.headers,cache:"no-store",
-    body:JSON.stringify({prefix:trip + "/",limit:1,sortBy:{column:"name",order:"desc"}})});
+    body:JSON.stringify({prefix:trip,limit:1,sortBy:{column:"name",order:"desc"}})});
   if (!list.ok) {
     if (/bucket.*not found|NoSuchBucket/i.test(await storageError(list))) return empty;
     throw new CrmError("Não foi possível consultar a divisão dos pagamentos.",502);
