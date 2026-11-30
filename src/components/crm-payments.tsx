@@ -188,7 +188,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       const result=await response.json();
       if(!response.ok) throw new Error(result.error||"Não foi possível guardar.");
       setEditor(null);
-      setMessage("Alterações guardadas.");
+      setMessage(action==="commission_save" ? (data.apply_to_total ? "Cálculo aplicado ao total da reserva." : "Estimativa guardada. O total da reserva mantém o valor anterior.") : "Alterações guardadas.");
       await Promise.all([getDetail(),onChanged()]);
     } catch(cause) {
       setError(cause instanceof Error?cause.message:"Não foi possível guardar.");
@@ -226,7 +226,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     ((detail.adults??0)+(detail.children_count??0)>0 || detail.traveler_count>0);
   const previous=detail.commission?.source;
   const stale=Boolean(previous&&(previous.total_amount!==summary.total_amount||previous.adults!==detail.adults||previous.children_count!==detail.children_count));
-  const calculator = editor?.type==="commission"&&<TripCommissionCalculator initialValues={initialValues} theme={theme}
+  const calculator = editor?.type==="commission"&&<TripCommissionCalculator initialValues={initialValues} theme={theme} financial={{base:summary.total_amount, discount:summary.applied_discount ?? 0, extras:insuranceSales}}
         onSave={(inputs,apply_to_total)=>mutate("commission_save",{inputs,apply_to_total})}/>;
   const inlineEditor = editor && editor.type !== "commission" ? <div className="w-full">
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
