@@ -18,7 +18,7 @@ const field="block space-y-1 text-sm font-medium";
 const todayInLisbon=()=>lisbonDay(new Date().toISOString());
 const tripLabel=(trip:FinanceSummary)=>[trip.destination||"Destino por definir",trip.client_name,trip.reference].filter(Boolean).join(" · ");
 type Mutation=(action:string,data?:Record<string,unknown>)=>Promise<void>;
-type Editor={type:"total"}|{type:"plan"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;payerId?:string;commission?:boolean};
+type Editor={type:"total"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;payerId?:string;commission?:boolean};
 
 function useFinanceList(authorizedFetch:AuthorizedFetch,alerts=false) {
   const [trips,setTrips]=useState<FinanceSummary[]>([]);
@@ -118,13 +118,13 @@ function MoneyCard({label,value,warning=false}:{label:string;value:string;warnin
 
 function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Editor,{type:"commission"}>;detail:FinanceDetail;busy:boolean;onSubmit:Mutation;onClose:()=>void}) {
   const total=detail.summary.total_amount??0;
-  const [deposit,setDeposit]=useState("0");
+  const available=roundEuro(total-detail.summary.scheduled_total);
   const [kind,setKind]=useState<Receipt["kind"]>(editor.type==="receipt"?editor.item?.kind||(editor.commission?"commission_payment":"customer_payment"):"customer_payment");
   const currency=detail.summary.currency;
   const commissionMovement=editor.type==="receipt" && Boolean(editor.commission || editor.item?.kind.startsWith("commission_"));
   const today=todayInLisbon();
-  const titles={total:"Valor total da reserva",plan:"Criar plano de pagamento",schedule:editor.type==="schedule"&&editor.item?"Editar prestação":"Adicionar prestação",receipt:editor.type==="receipt"&&editor.item?"Editar movimento":"Registar movimento"};
-  const actions={total:"total_save",plan:"build_plan",schedule:"schedule_save",receipt:"receipt_save"};
+  const titles={total:"Valor total da reserva",schedule:editor.type==="schedule"&&editor.item?"Editar prazo de pagamento":"Agendar pagamento",receipt:editor.type==="receipt"&&editor.item?"Editar movimento":"Registar movimento"};
+  const actions={total:"total_save",schedule:"schedule_save",receipt:"receipt_save"};
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values=Object.fromEntries(new FormData(event.currentTarget).entries());
@@ -134,15 +134,11 @@ function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Edi
   return <form id={editor.type==="receipt" && !editor.item ? "receipt-"+detail.summary.trip_id : undefined} onSubmit={submit} className={panel+" space-y-4"}>
     <h3 className="text-lg font-semibold">{titles[editor.type]}</h3>
     {editor.type==="total"&&<label className={field}>Total ({currency})<input name="amount" type="number" min="0" max="9999999999.99" step="0.01" required defaultValue={detail.summary.total_amount??""} className={input}/></label>}
-    {editor.type==="plan"&&<div className="grid gap-3 sm:grid-cols-3">
-      <label className={field}>Sinal ({currency})<input name="deposit_amount" type="number" required min="0" max={total} step="0.01" value={deposit} onChange={event=>setDeposit(event.target.value)} className={input}/></label>
-      {Number(deposit)>0&&<label className={field}>Prazo do sinal<input name="deposit_due_on" type="date" required className={input}/></label>}
-      {Number(deposit)<total&&<label className={field}>Prazo de {formatMoney(roundEuro(total-Number(deposit)),currency)}<input name="balance_due_on" type="date" required className={input}/></label>}
-    </div>}
-    {editor.type==="schedule"&&<div className="grid gap-3 sm:grid-cols-3">
-      <label className={field}>Designação<input name="label" required maxLength={160} defaultValue={editor.item?.label||""} placeholder="Ex.: segunda prestação" className={input}/></label>
-      <label className={field}>Valor ({currency})<input name="amount" required type="number" min="0.01" step="0.01" max={total} defaultValue={editor.item?.amount??""} className={input}/></label>
-      <label className={field}>Prazo<input name="due_on" type="date" required defaultValue={editor.item?.due_on||""} className={input}/></label>
+    {editor.type==="schedule"&&<div className="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="label" value={editor.item?.label || "Pagamento"}/>
+      <label className={field}>Montante previsto ({currency})<input name="amount" required type="number" min="0.01" step="0.01" max={roundEuro(available+(editor.item?.amount??0))} defaultValue={editor.item?.amount??available} className={input}/></label>
+      <label className={field}>Data prevista de pagamento<input name="due_on" type="date" required defaultValue={editor.item?.due_on||""} className={input}/></label>
+      {detail.summary.customer_net>0 && <p className="text-sm text-slate-600 sm:col-span-2">Os pagamentos já recebidos abatem aos montantes previstos por ordem de data.</p>}
     </div>}
     {editor.type==="receipt"&&<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <label className={field}>Tipo<select name="kind" value={kind} onChange={event=>setKind(event.target.value as Receipt["kind"])} className={input}>
@@ -218,7 +214,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const unscheduledBalance=Math.max(0,roundEuro((summary.balance??0)-scheduledBalance));
   const reservationBalance = roundEuro((summary.balance ?? 0) - insuranceSales);
   const canSchedule = summary.total_amount != null && summary.total_amount > 0 &&
-    (insuranceSales ? reservationBalance > 0 && summary.scheduled_total < summary.total_amount : hasOutstandingBalance);
+    summary.scheduled_total < summary.total_amount && (insuranceSales ? reservationBalance > 0 : hasOutstandingBalance);
   const participantDeduction=(detail.discounts ?? []).reduce((total,discount) =>
     discount.kind==="participant" && !discount.included_in_total ? total+discount.amount : total,0);
   const agencyPayable=summary.total_amount===null ? null : roundEuro(summary.total_amount-participantDeduction);
@@ -251,15 +247,16 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       <MoneyCard label="Já recebido após reembolsos" value={formatMoney(summary.customer_net,currency)}/>
       <MoneyCard label={summary.balance!==null&&summary.balance<0?"Recebido a mais":"Em falta"} value={formatMoney(summary.balance===null?null:Math.abs(summary.balance),currency)}/>
     </div>
-    {nextPayment && <p className="text-sm font-semibold">Próxima prestação · {formatFinanceDate(nextPayment.due_on)} · {formatMoney(nextPayment.amount_remaining,currency)}</p>}
+    {nextPayment && <p className="text-sm font-semibold">Próximo pagamento previsto · {formatFinanceDate(nextPayment.due_on)} · {formatMoney(nextPayment.amount_remaining,currency)}</p>}
     <div className="flex flex-wrap gap-2">
       {currency==="EUR" && section==="payments" && !summary.archived_at && <button type="button" className={detail.commission ? secondary : primary} disabled={busy} aria-expanded={editor?.type==="commission"} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever custo e comissão":"Definir custo e comissão"}</button>}
       <button className={summary.total_amount===null && currency!=="EUR" ? primary : secondary} disabled={busy} onClick={()=>setEditor({type:"total"})}>{summary.total_amount===null?"Definir total da reserva":"Editar total da reserva"}</button>
       <button className={primary} disabled={busy||summary.total_amount===null} onClick={()=>setEditor({type:"receipt"})}>Registar pagamento</button>
+      {canSchedule && <button type="button" className={secondary} disabled={busy} onClick={()=>setEditor({type:"schedule"})}>Agendar pagamento</button>}
     </div>
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
-    {(editor?.type==="total" || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
+    {(editor?.type==="total" || (editor?.type==="schedule" && !editor.item) || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
     <PaymentSplit detail={detail} authorizedFetch={authorizedFetch} onPay={payerId=>{
       setEditor({type:"receipt",payerId});
       requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#receipt-"+tripId+" input[name=amount]")?.focus());
@@ -284,19 +281,14 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
         }
       }}/>
 
-    <section className={panel}>
+    {detail.schedule.length>0 && <section className={panel}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h3 className="text-lg font-bold">Plano de prestações</h3>
+        <div><h3 className="text-lg font-bold">Pagamentos agendados</h3>
           <p className="text-sm text-slate-500">{isSettled?"Pagamentos liquidados.":"Os pagamentos abatem às prestações por ordem de vencimento."}</p>
           {unscheduledBalance>0&&<p className="mt-1 text-sm text-orange-800">Saldo em falta: {formatMoney(summary.balance,currency)}. Com prestação marcada: {formatMoney(scheduledBalance,currency)}. Sem prestação: {formatMoney(unscheduledBalance,currency)}.</p>}
           {insuranceSales > 0 && <p className="mt-1 text-sm text-slate-500">Os seguros entram no saldo do cliente. O plano de prestações aplica-se à reserva.</p>}</div>
-        {canSchedule&&<div className="flex flex-wrap gap-2">
-          {detail.schedule.length===0&&<button className={secondary} disabled={busy} onClick={()=>setEditor({type:"plan"})}>Criar sinal e restante valor</button>}
-          <button className={secondary} disabled={busy} onClick={()=>setEditor({type:"schedule"})}>Adicionar prestação</button>
-        </div>}
       </div>
-      {(editor?.type==="plan" || (editor?.type==="schedule" && !editor.item)) && inlineEditor}
-      {detail.schedule.length===0?(!isSettled&&<p className="mt-4 text-sm text-slate-500">Ainda não há prestações.</p>):<ul className="mt-4 divide-y divide-slate-200">
+      <ul className="mt-4 divide-y divide-slate-200">
         {detail.schedule.map(item=>{
           const payable=item.amount_after_discount ?? item.amount;
           const settled=item.amount_remaining===0;
@@ -309,8 +301,8 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
             {editor?.type==="schedule" && editor.item?.id===item.id && inlineEditor}
           </li>;
         })}
-      </ul>}
-    </section>
+      </ul>
+    </section>}
     </>}
     <section hidden={section==="payments"} className={panel+" space-y-4"+(section==="payments"?" hidden":"")}>
       <div className="flex flex-wrap justify-between gap-3">

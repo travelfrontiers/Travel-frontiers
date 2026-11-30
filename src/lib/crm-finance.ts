@@ -85,3 +85,7 @@ export function commissionTotals(products: CommissionProduct[]) {
   }
   return totals;
 }
+
+export function paymentScheduleLabel(label:string) {
+  return ["sinal","restante valor","pagamento total"].includes(label.trim().toLowerCase()) ? "Pagamento" : label;
+}

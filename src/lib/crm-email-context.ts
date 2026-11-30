@@ -1,3 +1,4 @@
+import { paymentScheduleLabel } from "./crm-finance";
 import { CrmError, type crmConfig } from "./crm-office-api";
 import { emailScopes, type EmailLanguage, type EmailScope } from "./crm-email-templates";
 import { emailAddress } from "./crm-email-recipients";
@@ -89,7 +90,7 @@ export async function loadEmailContext(config: EmailConfig, scope: EmailScope, i
       trip_id: "eq." + tripId, select: "label,due_on,amount_remaining", amount_remaining: "gt.0",
       order: "due_on.asc,sort_order.asc,id.asc", limit: "50",
     }).catch(() => []) : [];
-  const payable = plan.map(item => `• ${item.label}: ${money(item.amount_remaining)}, até ${dates(item.due_on)}.`);
+  const payable = plan.map(item => `• ${paymentScheduleLabel(item.label)}: ${money(item.amount_remaining)}, até ${dates(item.due_on)}.`);
   const cents = (value: number) => Math.round(value * 100);
   const unplanned = finance?.balance == null ? 0 : cents(finance.balance) - plan.reduce((sum, item) => sum + cents(item.amount_remaining), 0);
   if (payable.length && unplanned > 0) payable.push(`• ${money(unplanned / 100)} sem prazo registado: {{prazo_restante}}.`);
