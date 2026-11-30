@@ -37,5 +37,7 @@ export function customerReceipt(r: Receipt) {
 }
 export function attributed(r: Receipt, settings: SplitSettings, ids: string[]) {
   const allocation = settings.receipts[r.id];
+  if (!allocation && customerReceipt(r) && r.payer_id && ids.includes(r.payer_id))
+    return {[r.payer_id]:Math.round(r.amount*100)};
   return allocation?.kind === r.kind && validShares(allocation.shares, ids, Math.round(r.amount * 100)) ? allocation.shares : null;
 }

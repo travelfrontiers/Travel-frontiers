@@ -3,7 +3,7 @@ import {additionalInsuranceSales, insuranceCommission, insurancePricing, isAddit
 import {calculateCommission, roundEuro, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
 import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, dateOnly, CrmError} from "@/lib/crm-office-api";
 import {lisbonDay} from "@/lib/crm-calendar";
-import {receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary} from "@/lib/crm-finance";
+import {receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary,type Receipt} from "@/lib/crm-finance";
 
 import {customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
 import {readSplit, writeSplit} from "@/lib/crm-payment-split-store";
@@ -79,12 +79,19 @@ function includeInsurance(summary: FinanceSummary, sales: readonly InsuranceSale
   };
 }
 
+// Keep the payer and receipt in the same version-checked database write.
+const payerHeader = /^\[tf-payer-v1:([a-f0-9-]{36}|guest-\d+|plain)\](?:\n|$)/;
+function decodeReceipt(receipt: Receipt): Receipt {
+  const match = receipt.notes?.match(payerHeader);
+  if (!match) return receipt;
+  return {...receipt,payer_id:match[1] === "plain" ? null : match[1],notes:receipt.notes!.slice(match[0].length) || null};
+}
 async function loadDetail(config: Awaited<ReturnType<typeof crmConfig>>, tripId: string) {
   const [detail, sales] = await Promise.all([
     rpc<FinanceDetail|null>(config,"crm_finance_reconciled_detail",{p_trip_id:tripId}), loadInsuranceSales(config,tripId),
   ]);
   if (!detail) throw new CrmError("A viagem já não existe.",404);
-  return {...detail, summary:includeInsurance(detail.summary,sales)};
+  return {...detail, receipts:detail.receipts.map(decodeReceipt), summary:includeInsurance(detail.summary,sales)};
 }
 
 export async function GET(request:NextRequest) {
@@ -94,15 +101,14 @@ export async function GET(request:NextRequest) {
     if(tripId) {
       if(!uuid(tripId)) throw new CrmError("Viagem inválida.");
       const detail = await loadDetail(config, tripId);
+      const ids = travelers(detail).filter(uuid);
+      const clients = ids.length ? await rows<{id:string;full_name:string}>(config,"crm_clients",new URLSearchParams({select:"id,full_name",id:"in.("+ids.join(",")+")"})) : [];
+      const names = Object.fromEntries(clients.map(c=>[c.id,c.full_name]));
       if (request.nextUrl.searchParams.get("split") === "1") {
-        const ids = travelers(detail).filter(uuid);
-        const [settings, clients] = await Promise.all([
-          readSplit(config, tripId, detail.summary.currency),
-          ids.length ? rows<{id:string;full_name:string}>(config,"crm_clients",new URLSearchParams({select:"id,full_name",id:"in.("+ids.join(",")+")"})) : [],
-        ]);
-        return privateJson({settings,names:Object.fromEntries(clients.map(c=>[c.id,c.full_name])),detail});
+        const settings = await readSplit(config,tripId,detail.summary.currency);
+        return privateJson({settings,names,detail});
       }
-      return privateJson(detail);
+      return privateJson({...detail,traveler_names:names});
     }
     const params=new URLSearchParams({select:"*",order:"next_due_on.asc.nullslast,trip_id"});
     if(request.nextUrl.searchParams.get("alerts")==="true") {
@@ -150,7 +156,7 @@ export async function POST(request:NextRequest) {
         } else {
           const receipt = detail.receipts.find(r=>r.id === id && customerReceipt(r));
           if (!receipt) throw new CrmError("Seleciona um pagamento ou reembolso do cliente.");
-          if (shares === null) delete settings.receipts[receipt.id];
+          if (shares === null) settings.receipts[receipt.id] = {kind:receipt.kind,shares:{}};
           else {
             if (!validShares(shares,ids,Math.round(receipt.amount*100))) throw new CrmError("Distribui o valor integral do movimento pelos viajantes.");
             settings.receipts[receipt.id] = {kind:receipt.kind,shares:Object.fromEntries(Object.entries(shares).filter(([,v])=>v>0))};
@@ -199,7 +205,7 @@ export async function POST(request:NextRequest) {
           deposit_due_on:body.deposit_due_on?date(body.deposit_due_on):null,
           balance_due_on:body.balance_due_on?date(body.balance_due_on):null};
         break;
-      case "receipt_save":
+      case "receipt_save": {
         if(typeof body.kind!=="string" || !Object.hasOwn(receiptKinds,body.kind) ||
            typeof body.method!=="string" || !Object.hasOwn(receiptMethods,body.method) ||
            typeof body.received_by!=="string" || !Object.hasOwn(receiptParties,body.received_by) || !nullableId(body.document_id)) {
@@ -208,7 +214,22 @@ export async function POST(request:NextRequest) {
         if(date(body.paid_on)>lisbonDay(new Date().toISOString())) throw new CrmError("A data do movimento não pode estar no futuro.");
         data={id,kind:body.kind,amount:money(body.amount,0.01),paid_on:body.paid_on,method:body.method,
           received_by:body.received_by,document_id:body.document_id||null,reference:cleanText(body.reference,160),notes:cleanText(body.notes,2000,body.kind==="commission_refund")};
+        let payer = typeof body.payer_id === "string" ? body.payer_id : "";
+        if (payer || id) {
+          const detail = await loadDetail(config,body.trip_id);
+          if (payer && (id || !travelers(detail).includes(payer) || !["customer_payment","customer_refund"].includes(body.kind)))
+            throw new CrmError("Seleciona um viajante desta reserva.");
+          if (id) payer = detail.receipts.find(r=>r.id===id)?.payer_id ?? "";
+        }
+        const notes = String(data.notes ?? "");
+        if (payer || payerHeader.test(notes)) {
+          const prefix = "[tf-payer-v1:" + (payer || "plain") + "]";
+          const stored = notes ? prefix + "\n" + notes : prefix;
+          if (stored.length > 2000) throw new CrmError("Encurta as notas para guardar o pagamento com o viajante.");
+          data.notes = stored;
+        }
         break;
+      }
       case "schedule_delete":
       case "receipt_delete":
         if(!uuid(id)) throw new CrmError("Seleciona o registo a remover.");

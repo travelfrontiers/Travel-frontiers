@@ -9,6 +9,7 @@ import {TripCommissionCalculator} from "./commission-calculator";
 import type {TripFinanceTab} from "./crm-trip-tabs";
 import CrmDriveDocuments from "./crm-drive-documents";
 import { CrmTripDiscounts } from "./crm-trip-discounts";
+import { travelers } from "@/lib/crm-payment-split";
 import { PaymentSplit } from "./crm-payment-split";
 import CrmCommissionReview from "./crm-commission-review";
 
@@ -17,7 +18,7 @@ const field="block space-y-1 text-sm font-medium";
 const todayInLisbon=()=>lisbonDay(new Date().toISOString());
 const tripLabel=(trip:FinanceSummary)=>[trip.destination||"Destino por definir",trip.client_name,trip.reference].filter(Boolean).join(" · ");
 type Mutation=(action:string,data?:Record<string,unknown>)=>Promise<void>;
-type Editor={type:"total"}|{type:"plan"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;commission?:boolean};
+type Editor={type:"total"}|{type:"plan"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;payerId?:string;commission?:boolean};
 
 function useFinanceList(authorizedFetch:AuthorizedFetch,alerts=false) {
   const [trips,setTrips]=useState<FinanceSummary[]>([]);
@@ -130,7 +131,7 @@ function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Edi
     const id=("item" in editor)?editor.item?.id:undefined;
     await onSubmit(actions[editor.type],{...values,id}).catch(()=>{});
   }
-  return <form onSubmit={submit} className={panel+" space-y-4"}>
+  return <form id={editor.type==="receipt" && !editor.item ? "receipt-"+detail.summary.trip_id : undefined} onSubmit={submit} className={panel+" space-y-4"}>
     <h3 className="text-lg font-semibold">{titles[editor.type]}</h3>
     {editor.type==="total"&&<label className={field}>Total ({currency})<input name="amount" type="number" min="0" max="9999999999.99" step="0.01" required defaultValue={detail.summary.total_amount??""} className={input}/></label>}
     {editor.type==="plan"&&<div className="grid gap-3 sm:grid-cols-3">
@@ -146,6 +147,10 @@ function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Edi
     {editor.type==="receipt"&&<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <label className={field}>Tipo<select name="kind" value={kind} onChange={event=>setKind(event.target.value as Receipt["kind"])} className={input}>
         {Object.entries(receiptKinds).filter(([id])=>id.startsWith("commission_")===commissionMovement).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      {!commissionMovement && !editor.item && <label className={field}>Viajante<select key={editor.payerId || "new"} name="payer_id" defaultValue={editor.payerId || ""} className={input}>
+        <option value="">Pagamento da viagem (sem atribuição)</option>
+        {travelers(detail).map(id=><option key={id} value={id}>{detail.traveler_names?.[id] || (id.startsWith("guest-") ? "Viajante sem ficha "+id.slice(6) : "Cliente associado")}</option>)}
+      </select></label>}
       <label className={field}>Valor ({currency})<input name="amount" required type="number" min="0.01" max="9999999999.99" step="0.01" defaultValue={editor.item?.amount??""} className={input}/></label>
       <label className={field}>Data do movimento<input name="paid_on" required type="date" max={today} defaultValue={editor.item?.paid_on||today} className={input}/></label>
       <label className={field}>Confirmado por<select name="received_by" defaultValue={editor.item?.received_by||"agency"} className={input}>{Object.entries(receiptParties).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
@@ -255,7 +260,10 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
     {(editor?.type==="total" || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
-    <PaymentSplit detail={detail} authorizedFetch={authorizedFetch}/>
+    <PaymentSplit detail={detail} authorizedFetch={authorizedFetch} onPay={payerId=>{
+      setEditor({type:"receipt",payerId});
+      requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#receipt-"+tripId+" input[name=amount]")?.focus());
+    }}/>
     <details className={panel}><summary className="cursor-pointer font-semibold">Ver detalhe do total a cobrar</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <MoneyCard label="Reserva" value={formatMoney(summary.total_amount,currency)}/>
@@ -343,6 +351,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
             <div className="min-w-0">
               <p className="font-semibold">{receiptKinds[item.kind]} · {formatMoney(item.amount,currency)}</p>
               <p className="text-sm text-slate-500">{formatFinanceDate(item.paid_on)} · {receiptMethods[item.method]} · Confirmado por {receiptParties[item.received_by]}{item.reference?" · "+item.reference:""}</p>
+              {item.payer_id && <p className="text-sm">{item.kind==="customer_refund"?"Reembolsado a":"Pago por"} · {detail.traveler_names?.[item.payer_id] || (item.payer_id.startsWith("guest-") ? "Viajante sem ficha "+item.payer_id.slice(6) : "Cliente associado")}</p>}
               {item.notes&&<p className="whitespace-pre-wrap text-sm">{item.notes}</p>}
               {file&&<a className="text-sm text-orange-800 underline" href={"https://drive.google.com/file/d/"+encodeURIComponent(file.drive_file_id)+"/view"} target="_blank" rel="noreferrer">Abrir comprovativo ↗</a>}
             </div>
