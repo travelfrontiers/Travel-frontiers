@@ -5,6 +5,9 @@ import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, d
 import {lisbonDay} from "@/lib/crm-calendar";
 import {receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary} from "@/lib/crm-finance";
 
+import {customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
+import {readSplit, writeSplit} from "@/lib/crm-payment-split-store";
+
 export const runtime="nodejs";
 const maxAmount=9999999999.99;
 function money(value:unknown, minimum=0, maximum=maxAmount) {
@@ -76,18 +79,30 @@ function includeInsurance(summary: FinanceSummary, sales: readonly InsuranceSale
   };
 }
 
+async function loadDetail(config: Awaited<ReturnType<typeof crmConfig>>, tripId: string) {
+  const [detail, sales] = await Promise.all([
+    rpc<FinanceDetail|null>(config,"crm_finance_reconciled_detail",{p_trip_id:tripId}), loadInsuranceSales(config,tripId),
+  ]);
+  if (!detail) throw new CrmError("A viagem já não existe.",404);
+  return {...detail, summary:includeInsurance(detail.summary,sales)};
+}
+
 export async function GET(request:NextRequest) {
   try {
     const config=await crmConfig(request);
     const tripId=request.nextUrl.searchParams.get("trip_id");
     if(tripId) {
       if(!uuid(tripId)) throw new CrmError("Viagem inválida.");
-      const [detail, sales] = await Promise.all([
-        rpc<FinanceDetail|null>(config,"crm_finance_reconciled_detail",{p_trip_id:tripId}),
-        loadInsuranceSales(config, tripId),
-      ]);
-      if(!detail) throw new CrmError("A viagem já não existe.",404);
-      return privateJson({ ...detail, summary: includeInsurance(detail.summary, sales) });
+      const detail = await loadDetail(config, tripId);
+      if (request.nextUrl.searchParams.get("split") === "1") {
+        const ids = travelers(detail).filter(uuid);
+        const [settings, clients] = await Promise.all([
+          readSplit(config, tripId, detail.summary.currency),
+          ids.length ? rows<{id:string;full_name:string}>(config,"crm_clients",new URLSearchParams({select:"id,full_name",id:"in.("+ids.join(",")+")"})) : [],
+        ]);
+        return privateJson({settings,names:Object.fromEntries(clients.map(c=>[c.id,c.full_name])),detail});
+      }
+      return privateJson(detail);
     }
     const params=new URLSearchParams({select:"*",order:"next_due_on.asc.nullslast,trip_id"});
     if(request.nextUrl.searchParams.get("alerts")==="true") {
@@ -121,6 +136,30 @@ export async function POST(request:NextRequest) {
     const id=body.id||null;
     let data:Record<string,unknown>;
     switch(body.action) {
+      case "split_quotas":
+      case "split_receipt": {
+        const detail = await loadDetail(config, body.trip_id);
+        const settings = await readSplit(config,body.trip_id,detail.summary.currency);
+        if (detail.summary.version !== body.expected_version || settings.revision !== body.revision)
+          throw new CrmError("Os pagamentos ou a divisão mudaram. Atualiza antes de guardar.",409);
+        const ids = travelers(detail);
+        const shares = body.shares;
+        if (body.action === "split_quotas") {
+          if (shares !== null && !validQuotas(shares,ids,payableCents(detail))) throw new CrmError("A soma das quotas tem de corresponder ao total a cobrar.");
+          settings.quotas = shares;
+        } else {
+          const receipt = detail.receipts.find(r=>r.id === id && customerReceipt(r));
+          if (!receipt) throw new CrmError("Seleciona um pagamento ou reembolso do cliente.");
+          if (shares === null) delete settings.receipts[receipt.id];
+          else {
+            if (!validShares(shares,ids,Math.round(receipt.amount*100))) throw new CrmError("Distribui o valor integral do movimento pelos viajantes.");
+            settings.receipts[receipt.id] = {kind:receipt.kind,shares:Object.fromEntries(Object.entries(shares).filter(([,v])=>v>0))};
+          }
+        }
+        settings.revision++;
+        await writeSplit(config,body.trip_id,settings);
+        return privateJson({settings});
+      }
       case "commission_manual_save":
       case "commission_manual_clear": {
         data=body.action==="commission_manual_save"
