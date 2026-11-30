@@ -61,7 +61,7 @@ A leitura é feita no navegador. O CRM guarda os campos revistos. Para guardar t
 
 1. Abre a viagem em **Viagens** e escolhe **Pagamentos**, ou abre **Pagamentos** no menu e seleciona a viagem.
 2. Confirma o **Total da reserva**. Regista os pagamentos efetivamente confirmados, os reembolsos, a referência e, quando aplicável, o comprovativo já guardado no Drive.
-3. Se houver saldo por pagar, define o sinal e o restante valor ou acrescenta prestações com vencimento. Os pagamentos abatem às prestações por ordem de vencimento.
+3. Para indicar um prazo, seleciona **Agendar pagamento**, confirma o montante e escolhe a data. Para um valor já recebido, usa **Registar pagamento** e escolhe o viajante. Os pagamentos abatem às prestações por ordem de vencimento.
 4. Quando o saldo chega a zero, a secção **Plano de prestações** mostra **Reserva liquidada**. Os botões para criar prestações deixam de aparecer. O histórico de prestações existentes continua consultável.
 5. O aviso **em falta sem prazo definido** refere-se ao saldo ainda por pagar que está fora das prestações. Consulta **Pagamentos a acompanhar** em Início para ver atrasos e prazos nos próximos sete dias.
 

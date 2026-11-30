@@ -3,7 +3,7 @@ import {additionalInsuranceSales, insuranceCommission, insurancePricing, isAddit
 import {calculateCommission, roundEuro, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
 import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, dateOnly, CrmError} from "@/lib/crm-office-api";
 import {lisbonDay} from "@/lib/crm-calendar";
-import {receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary,type Receipt} from "@/lib/crm-finance";
+import {paymentScheduleLabel, receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary,type Receipt} from "@/lib/crm-finance";
 
 import {customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
 import {readSplit, writeSplit} from "@/lib/crm-payment-split-store";
@@ -91,7 +91,7 @@ async function loadDetail(config: Awaited<ReturnType<typeof crmConfig>>, tripId:
     rpc<FinanceDetail|null>(config,"crm_finance_reconciled_detail",{p_trip_id:tripId}), loadInsuranceSales(config,tripId),
   ]);
   if (!detail) throw new CrmError("A viagem já não existe.",404);
-  return {...detail, receipts:detail.receipts.map(decodeReceipt), summary:includeInsurance(detail.summary,sales)};
+  return {...detail, schedule:detail.schedule.map(item=>({...item,label:paymentScheduleLabel(item.label)})), receipts:detail.receipts.map(decodeReceipt), summary:includeInsurance(detail.summary,sales)};
 }
 
 export async function GET(request:NextRequest) {

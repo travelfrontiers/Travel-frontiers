@@ -1,7 +1,7 @@
 import {NextRequest} from "next/server";
 import {crmConfig,failure,privateJson,rows,dateOnly,CrmError} from "@/lib/crm-office-api";
 import {addDays,lisbonDay} from "@/lib/crm-calendar";
-import {formatMoney,type PaymentSchedule} from "@/lib/crm-finance";
+import {formatMoney,paymentScheduleLabel, type PaymentSchedule} from "@/lib/crm-finance";
 import type {CalendarEntry} from "@/lib/crm-office-types";
 export const runtime="nodejs";
 type TripRow={id:string;destination:string|null;client_id:string|null;departure_date:string|null;return_date:string|null;crm_trip_clients:{client_id:string}[]};
@@ -28,7 +28,7 @@ export async function GET(request:NextRequest){try{
  for(const d of docs)entries.push({id:"doc-"+d.id,date:d.expires_on,title:d.crm_clients?.full_name||"Cliente",detail:"Documento a renovar",kind:"document",done:false,target:{type:"client",id:d.client_id},clientIds:[d.client_id]});
  for(const p of proposals)entries.push({id:"proposal-"+p.id,date:p.valid_until,title:p.title,detail:p.client_name||"Proposta",kind:"proposal",done:false,target:{type:"proposal",id:p.id},clientIds:p.client_id?[p.client_id]:[]});
  for(const payment of payments)entries.push({
-  id:"payment-"+payment.id,date:payment.due_on,title:payment.label,
+  id:"payment-"+payment.id,date:payment.due_on,title:paymentScheduleLabel(payment.label),
   detail:(payment.destination||"Viagem")+" · "+formatMoney(payment.amount_remaining,payment.currency)+" em falta",
   kind:"payment",done:false,target:{type:"trip",id:payment.trip_id,finance:true},
   clientIds:Array.from(new Set([...(payment.client_ids||[]),...(payment.client_id?[payment.client_id]:[])]))

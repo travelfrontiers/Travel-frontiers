@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { crmConfig, CrmError, failure, privateJson, rows, uuid } from "@/lib/crm-office-api";
 import { addDays, lisbonDay } from "@/lib/crm-calendar";
-import { formatMoney, type PaymentSchedule } from "@/lib/crm-finance";
+import { formatMoney, paymentScheduleLabel, type PaymentSchedule } from "@/lib/crm-finance";
 import type { TripAlert } from "@/lib/crm-trip-alerts";
 
 export async function GET(request: NextRequest) {
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     ]);
     const alerts: TripAlert[] = [
       ...payments.filter(item => item.due_on <= addDays(today, 7)).map(item => ({ id: item.id, date: item.due_on,
-        title: item.label + " · " + formatMoney(item.amount_remaining, item.currency) + " em falta",
+        title: paymentScheduleLabel(item.label) + " · " + formatMoney(item.amount_remaining, item.currency) + " em falta",
         kind: "Prestação" as const, target: { type: "trip" as const, id, finance: true } })),
       ...proposals.map(item => ({ id: item.id, date: item.valid_until, title: item.title,
         kind: "Validade de proposta" as const, target: { type: "proposal" as const, id: item.id } })),
