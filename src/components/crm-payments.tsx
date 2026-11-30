@@ -215,6 +215,11 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const reservationBalance = roundEuro((summary.balance ?? 0) - insuranceSales);
   const canSchedule = summary.total_amount != null && summary.total_amount > 0 &&
     summary.scheduled_total < summary.total_amount && (insuranceSales ? reservationBalance > 0 : hasOutstandingBalance);
+  const unscheduledReservation = roundEuro(reservationBalance-scheduledBalance);
+  const latestPendingDate = detail.schedule.reduce<string|undefined>((latest,item)=>
+    item.amount_remaining > 0 && (!latest || item.due_on > latest) ? item.due_on : latest,undefined);
+  // The financial plan uses gross installments. Receipts and discounts are applied by the existing ledger.
+  const remainingPlanAmount = roundEuro((summary.total_amount ?? 0)-summary.scheduled_total);
   const participantDeduction=(detail.discounts ?? []).reduce((total,discount) =>
     discount.kind==="participant" && !discount.included_in_total ? total+discount.amount : total,0);
   const agencyPayable=summary.total_amount===null ? null : roundEuro(summary.total_amount-participantDeduction);
@@ -257,7 +262,11 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
     {(editor?.type==="total" || (editor?.type==="schedule" && !editor.item) || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
-    <PaymentSplit detail={detail} authorizedFetch={authorizedFetch} onPay={payerId=>{
+    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy}
+      scheduleRemainder={canSchedule && unscheduledReservation > 0 ? {
+        balance:unscheduledReservation, earliest:latestPendingDate,
+        save:due_on=>mutate("schedule_save",{label:"Pagamento",amount:remainingPlanAmount,due_on}),
+      } : undefined} onPay={payerId=>{
       setEditor({type:"receipt",payerId});
       requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#receipt-"+tripId+" input[name=amount]")?.focus());
     }}/>

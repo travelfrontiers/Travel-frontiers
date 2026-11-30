@@ -7,17 +7,14 @@ type Loaded = SplitView & {detail:FinanceDetail};
 type Edit = {receipt:Receipt|null; target:number; fields:Record<string,string>};
 const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).map(([id,cents])=>[id,(cents/100).toFixed(2)]));
 
-export function PaymentSplit({detail:parent,authorizedFetch,onPay}:{detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void}) {
+type ScheduleRemainder = {balance:number; earliest?:string; save:(date:string)=>Promise<void>};
+export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy}:{
+  detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void;
+  scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;
+}) {
   const [open,setOpen]=useState(false);
-  return <section>
-    <button type="button" className={officeSecondary} aria-expanded={open} onClick={()=>setOpen(!open)}>
-      {open ? "Fechar divisão por viajante" : "Dividir por viajante"}
-    </button>
-    {open && <SplitPanel parent={parent} authorizedFetch={authorizedFetch} onPay={onPay}/>}
-  </section>;
-}
-
-function SplitPanel({parent,authorizedFetch,onPay}:{parent:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void}) {
+  const [deadline,setDeadline]=useState("");
+  const [scheduleError,setScheduleError]=useState("");
   const [loaded,setLoaded]=useState<Loaded|null>(null);
   const [edit,setEdit]=useState<Edit|null>(null);
   const [busy,setBusy]=useState(false);
@@ -25,7 +22,7 @@ function SplitPanel({parent,authorizedFetch,onPay}:{parent:FinanceDetail;authori
   const [attempt,setAttempt]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
-    setLoaded(null);setError("");setEdit(null);
+    setError("");setEdit(null);
     async function read() {
       const response=await authorizedFetch("/api/crm/finance?split=1&trip_id="+encodeURIComponent(parent.summary.trip_id),{signal:controller.signal});
       const data=await response.json();
@@ -37,10 +34,10 @@ function SplitPanel({parent,authorizedFetch,onPay}:{parent:FinanceDetail;authori
   },[parent,authorizedFetch,attempt]);
 
   const feedback=error && <p role="alert" className="text-sm text-red-700">{error} <button className="underline" type="button" disabled={busy} onClick={()=>setAttempt(n=>n+1)}>Atualizar divisão</button></p>;
-  if(!loaded) return <div className="mt-3">{feedback || <p role="status">A carregar divisão…</p>}</div>;
+  if(!loaded) return <div className="mt-3">{feedback || (open && <p role="status">A carregar divisão…</p>)}</div>;
   const {detail,settings,names}=loaded;
   const ids=travelers(detail), total=payableCents(detail);
-  if (!ids.length || total===null) return <p className="mt-3 text-sm">{!ids.length ? "Adiciona os viajantes à reserva para dividir os pagamentos." : "Define o total da reserva para dividir os pagamentos."}</p>;
+  if (!ids.length || total===null) return open ? <p className="mt-3 text-sm">{!ids.length ? "Adiciona os viajantes à reserva para dividir os pagamentos." : "Define o total da reserva para dividir os pagamentos."}</p> : null;
   const money=(cents:number)=>formatMoney(cents/100,detail.summary.currency);
   const name=(id:string)=>names[id] || (id.startsWith("guest-") ? "Viajante sem ficha "+id.slice(6) : "Cliente associado");
   const custom=validQuotas(settings.quotas,ids,total);
@@ -73,7 +70,21 @@ function SplitPanel({parent,authorizedFetch,onPay}:{parent:FinanceDetail;authori
     void save(shares,edit.receipt);
   }
   const paidTotal=Object.values(paid).reduce((sum,v)=>sum+v,0);
+  const pinned = custom || pending < receipts.length;
+  if (!open && !pinned) return <button type="button" className={officeSecondary} onClick={()=>setOpen(true)}>Dividir por viajante</button>;
+
+  async function saveDeadline(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!deadline || !scheduleRemainder || financeBusy) return;
+    setScheduleError("");
+    try { await scheduleRemainder.save(deadline); setDeadline(""); }
+    catch (cause) { setScheduleError(cause instanceof Error ? cause.message : "Não foi possível guardar o prazo."); }
+  }
+
   return <div className="mt-3 space-y-3 rounded-xl border border-slate-200 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Pagamentos por viajante</h4>
+      {!pinned && <button type="button" className={officeSecondary} onClick={()=>setOpen(false)}>Fechar divisão por viajante</button>}
+    </div>
     {feedback}
     {settings.quotas && !custom && <p role="status">A reserva mudou. Revê a nova divisão igual antes de ajustar as quotas.</p>}
     {pending>0 && <p className="text-sm font-semibold">{pending} {pending===1?"movimento por atribuir":"movimentos por atribuir"}. A coluna «Já pago» inclui os valores atribuídos.</p>}
@@ -83,6 +94,14 @@ function SplitPanel({parent,authorizedFetch,onPay}:{parent:FinanceDetail;authori
         {[quotas[id] ?? 0,paid[id],(quotas[id] ?? 0)-paid[id]].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{money(v)}</td>)}</tr>)}</tbody>
       <tfoot><tr className="border-t border-slate-200 font-bold"><th>Total</th>{[total,paidTotal,total-paidTotal].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{money(v)}</td>)}</tr></tfoot>
     </table></div>
+    {nextPayment && <p className="text-sm">Próximo pagamento previsto · {formatFinanceDate(nextPayment.due_on)} · {money(Math.round(nextPayment.amount_remaining*100))}</p>}
+    {scheduleRemainder && <form onSubmit={saveDeadline} className="flex flex-wrap items-end gap-3">
+      <label className="text-sm">Prazo para o restante da reserva ({money(Math.round(scheduleRemainder.balance*100))})
+        <input type="date" className={officeInput} required min={scheduleRemainder.earliest} value={deadline} onChange={event=>setDeadline(event.target.value)}/>
+      </label>
+      <button type="submit" className={officeSecondary} disabled={financeBusy}>Guardar prazo</button>
+    </form>}
+    {scheduleError && <p role="alert" className="text-sm text-red-700">{scheduleError}</p>}
     <button className={officeSecondary} type="button" disabled={busy} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Ajustar quotas</button>
     {custom && <button className={officeSecondary} type="button" disabled={busy} onClick={()=>void save(null,null)}>Repor divisão igual</button>}
     {receipts.length>0 && <div><h4 className="font-semibold">Pagamentos e reembolsos</h4>
