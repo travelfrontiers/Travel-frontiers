@@ -41,10 +41,12 @@ export type PaymentSchedule = {
   currency:string;destination:string|null;client_ids:string[];client_id:string|null;
 };
 export type Receipt = {
+  payer_id?:string|null;
   id:string;kind:keyof typeof receiptKinds;amount:number;paid_on:string;method:keyof typeof receiptMethods;
   received_by:keyof typeof receiptParties;reference:string|null;notes:string|null;document_id:string|null;
 };
 export type FinanceDetail = {
+  traveler_names?:Record<string,string>;
   summary:FinanceSummary;adults:number|null;children_count:number|null;traveler_count:number;
   commission:{inputs:CommissionInputs;result:ReturnType<typeof calculateCommission>;rules_version:string;saved_at:string;
     source:{total_amount:number|null;currency:string;adults:number|null;children_count:number|null}}|null;

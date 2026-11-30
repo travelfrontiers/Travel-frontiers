@@ -7,17 +7,17 @@ type Loaded = SplitView & {detail:FinanceDetail};
 type Edit = {receipt:Receipt|null; target:number; fields:Record<string,string>};
 const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).map(([id,cents])=>[id,(cents/100).toFixed(2)]));
 
-export function PaymentSplit({detail:parent,authorizedFetch}:{detail:FinanceDetail;authorizedFetch:AuthorizedFetch}) {
+export function PaymentSplit({detail:parent,authorizedFetch,onPay}:{detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void}) {
   const [open,setOpen]=useState(false);
   return <section>
     <button type="button" className={officeSecondary} aria-expanded={open} onClick={()=>setOpen(!open)}>
       {open ? "Fechar divisão por viajante" : "Dividir por viajante"}
     </button>
-    {open && <SplitPanel parent={parent} authorizedFetch={authorizedFetch}/>}
+    {open && <SplitPanel parent={parent} authorizedFetch={authorizedFetch} onPay={onPay}/>}
   </section>;
 }
 
-function SplitPanel({parent,authorizedFetch}:{parent:FinanceDetail;authorizedFetch:AuthorizedFetch}) {
+function SplitPanel({parent,authorizedFetch,onPay}:{parent:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void}) {
   const [loaded,setLoaded]=useState<Loaded|null>(null);
   const [edit,setEdit]=useState<Edit|null>(null);
   const [busy,setBusy]=useState(false);
@@ -79,7 +79,7 @@ function SplitPanel({parent,authorizedFetch}:{parent:FinanceDetail;authorizedFet
     {pending>0 && <p className="text-sm font-semibold">{pending} {pending===1?"movimento por atribuir":"movimentos por atribuir"}. A coluna «Já pago» inclui os valores atribuídos.</p>}
     <div className="overflow-x-auto"><table className="w-full text-left text-sm tabular-nums">
       <thead><tr><th scope="col">Viajante</th>{["Quota","Já pago","Por pagar"].map(label=><th scope="col" key={label} className="p-2 text-right">{label}</th>)}</tr></thead>
-      <tbody>{ids.map(id=><tr key={id} className="border-t border-slate-200"><th scope="row" className="py-2">{name(id)}</th>
+      <tbody>{ids.map(id=><tr key={id} className="border-t border-slate-200"><th scope="row" className="py-2">{name(id)}<button type="button" className="block text-sm font-semibold text-orange-800 underline" onClick={()=>onPay(id)}>Registar pagamento</button></th>
         {[quotas[id] ?? 0,paid[id],(quotas[id] ?? 0)-paid[id]].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{money(v)}</td>)}</tr>)}</tbody>
       <tfoot><tr className="border-t border-slate-200 font-bold"><th>Total</th>{[total,paidTotal,total-paidTotal].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{money(v)}</td>)}</tr></tfoot>
     </table></div>
