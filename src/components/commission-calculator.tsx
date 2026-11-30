@@ -9,8 +9,8 @@ function amount(value: string) {
   return Math.max(0, Number(value) || 0);
 }
 
-export function TripCommissionCalculator({initialValues,onSave,theme}:{initialValues?:CommissionInputs;onSave?:(inputs:CommissionInputs,applyToTotal:boolean)=>Promise<void>;theme?:"light"|"dark"}) {
-  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState(""),[applyToTotal,setApplyToTotal]=useState(false);
+export function TripCommissionCalculator({initialValues,onSave,theme,financial}:{financial?:{base:number|null;discount:number;extras:number};initialValues?:CommissionInputs;onSave?:(inputs:CommissionInputs,applyToTotal:boolean)=>Promise<void>;theme?:"light"|"dark"}) {
+  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState("");
   const [darkMode, setDarkMode] = useState(false);
   const [themeReady, setThemeReady] = useState(false);
   const [commission, setCommission] = useState(String(initialValues?.commission ?? 617.49));
@@ -41,6 +41,16 @@ export function TripCommissionCalculator({initialValues,onSave,theme}:{initialVa
   const cessionVisible = result.cessionActive;
   const sharingVisible = result.sharing;
   const travelerCountValid = Number.isInteger(Number(travelerCount)) && Number(travelerCount) >= 1 && Number(travelerCount) <= 50;
+
+  async function save(applyToTotal:boolean) {
+    if (!onSave || saving || !travelerCountValid) return;
+    setSaving(true); setSaveError("");
+    try {
+      await onSave({bookingGross,commission:amount(commission),travelerCount:Number(travelerCount),travelerPrice:amount(travelerPrice),selfTravels,shareSaving,cedeCommission,requestedCession:amount(requestedCession)},applyToTotal);
+    } catch(cause) { setSaveError(cause instanceof Error ? cause.message : "Não foi possível guardar o cálculo."); }
+    finally { setSaving(false); }
+  }
+  const payable = result.totalCollected - (financial?.discount ?? 0) + (financial?.extras ?? 0);
 
   return (
     <div className={`tf-calc ${darkMode ? "tf-calc-dark" : ""} ${onSave ? "tf-calc-embedded" : ""}`}>
@@ -102,7 +112,16 @@ export function TripCommissionCalculator({initialValues,onSave,theme}:{initialVa
             : "Sem auto-consumo, a comissão antes da cedência corresponde a 80% da comissão total. O montante escolhido é repartido igualmente pelos passageiros."}</p>
         </aside>
       </div>
-      {onSave ? <div className="tf-calc-card" style={{marginTop:20}}><label className="tf-calc-toggle"><input type="checkbox" checked={applyToTotal} onChange={e=>setApplyToTotal(e.target.checked)}/><span><strong>Atualizar também o valor total da reserva para {formatEuro(result.totalCollected)}</strong><small>Confirma o preço final antes de ativar. O plano de prestações não é reescrito.</small></span></label>{saveError&&<p role="alert" className="tf-calc-warning">{saveError}</p>}<button type="button" className="tf-calc-theme" style={{marginTop:16}} disabled={saving || !travelerCountValid} onClick={async()=>{setSaving(true);setSaveError("");try{await onSave({bookingGross,commission:Number(commission),travelerCount:Number(travelerCount),travelerPrice:Number(travelerPrice),selfTravels,shareSaving,cedeCommission,requestedCession:Number(requestedCession)},applyToTotal);}catch(c){setSaveError(c instanceof Error?c.message:"Não foi possível guardar o cálculo.");}finally{setSaving(false);}}}>{saving?"A guardar…":"Guardar cálculo nesta viagem"}</button><p className="tf-calc-note">O cálculo só é enviado para o CRM quando carregas em Guardar. Não regista pagamentos nem envia dinheiro.</p></div> : <p className="tf-calc-device-note">Os valores são calculados neste dispositivo e não são enviados para nenhum serviço.</p>}
+      {onSave ? <div className="tf-calc-card" style={{marginTop:20}}>
+        {financial && <p>Reserva guardada: {financial.base == null ? "Por definir" : formatEuro(financial.base)} · Reserva calculada: {formatEuro(result.totalCollected)}</p>}
+        {financial && (financial.discount !== 0 || financial.extras !== 0) && <p>Descontos a deduzir: {formatEuro(financial.discount)} · Seguros adicionais: {formatEuro(financial.extras)}</p>}
+        <strong>Total a cobrar se aplicares o cálculo: {formatEuro(payable)}</strong>
+        {saveError && <p role="alert" className="tf-calc-warning">{saveError}</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className="tf-calc-theme" disabled={saving || !travelerCountValid} onClick={()=>void save(true)}>Guardar e aplicar ao total da reserva</button>
+          <button type="button" className="tf-calc-theme" disabled={saving || !travelerCountValid} onClick={()=>void save(false)}>Guardar só a estimativa</button>
+        </div>
+      </div> : <p className="tf-calc-device-note">Os valores são calculados neste dispositivo e não são enviados para nenhum serviço.</p>}
       <style jsx>{`
         .tf-calc{max-width:1120px;margin:0 auto;padding:26px 20px 64px;color:#374151}
         .tf-calc-intro{margin-bottom:26px}.tf-calc-eyebrow{margin:0;color:#ea580c;font-size:12px;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
