@@ -456,7 +456,7 @@ export default function CrmStudioTool() {
     if(!type||!valid(id)||!["trip","lead","proposal"].includes(type))return;
     if(type==="trip"){
       if(!trips.some(t=>t.id===id)){setError("Esta viagem já não está disponível.");return;}
-      const targetTab:TripTab=tab==="payments"?"payments":tab==="flights"?"flights":tab==="tasks"?"tasks":"summary";
+      const targetTab:TripTab=tab==="payments"?"payments":tab==="flights"?"flights":tab==="hotels"?"hotels":tab==="tasks"?"tasks":tab==="communications"?"communications":tab==="commission"?"commission":"summary";
       openTrip(id,targetTab,valid(task)&&targetTab==="tasks"?task:undefined);
     }else if(type==="lead"){
       if(!leads.some(l=>l.id===id)){setError("Este pedido já não está disponível.");return;}
