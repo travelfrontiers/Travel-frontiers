@@ -47,6 +47,7 @@ export type Receipt = {
 };
 export type FinanceDetail = {
   traveler_names?:Record<string,string>;
+  split_settings?:import("./crm-payment-split").SplitSettings|null;
   summary:FinanceSummary;adults:number|null;children_count:number|null;traveler_count:number;
   commission:{inputs:CommissionInputs;result:ReturnType<typeof calculateCommission>;rules_version:string;saved_at:string;
     source:{total_amount:number|null;currency:string;adults:number|null;children_count:number|null}}|null;

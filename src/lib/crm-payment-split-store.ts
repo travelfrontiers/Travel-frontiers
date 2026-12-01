@@ -9,22 +9,27 @@ async function storageError(response: Response) {
   const data = await response.json().catch(() => ({}));
   return String(data.error ?? "") + " " + String(data.message ?? "");
 }
-export async function readSplit(config: Config, trip: string, currency: string): Promise<SplitSettings> {
-  const empty = {revision: 0, currency, quotas: null, receipts: {}};
+export async function readSplitRevision(config: Config, trip: string): Promise<SplitSettings|null> {
   const list = await fetch(storage(config) + "/object/list/" + bucket, {method:"POST",headers:config.headers,cache:"no-store",
     body:JSON.stringify({prefix:trip,limit:1,sortBy:{column:"name",order:"desc"}})});
   if (!list.ok) {
-    if (/bucket.*not found|NoSuchBucket/i.test(await storageError(list))) return empty;
+    if (/bucket.*not found|NoSuchBucket/i.test(await storageError(list))) return null;
     throw new CrmError("Não foi possível consultar a divisão dos pagamentos.",502);
   }
   const [latest] = await list.json() as {name:string}[];
-  if (!latest) return empty;
+  if (!latest) return null;
   if (!/^\d{12}\.json$/.test(latest.name)) throw new CrmError("Registo de divisão inválido.",502);
   const result = await fetch(storage(config) + "/object/authenticated/" + bucket + "/" + trip + "/" + latest.name,
     {headers:config.headers,cache:"no-store"});
   if (!result.ok) throw new CrmError("Não foi possível ler a divisão dos pagamentos.",502);
-  const settings: SplitSettings = await result.json();
-  return settings.currency === currency ? settings : {...empty, revision:settings.revision};
+  return await result.json() as SplitSettings;
+}
+export function splitForCurrency(settings:SplitSettings|null,currency:string):SplitSettings {
+  const empty={revision:0,currency,quotas:null,receipts:{}};
+  return settings===null?empty:settings.currency===currency?settings:{...empty,revision:settings.revision};
+}
+export async function readSplit(config: Config, trip: string, currency: string): Promise<SplitSettings> {
+  return splitForCurrency(await readSplitRevision(config,trip),currency);
 }
 export async function writeSplit(config: Config, trip: string, settings: SplitSettings) {
   if (settings.revision === 1) {

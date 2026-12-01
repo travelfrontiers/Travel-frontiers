@@ -1,51 +1,37 @@
 import {Fragment, useEffect, useState, type FormEvent, type ReactNode} from "react";
 import {formatFinanceDate, formatMoney, receiptKinds, type FinanceDetail, type Receipt} from "@/lib/crm-finance";
-import {attributed, customerReceipt, equalShares, payableCents, travelers, validQuotas, validShares, type Shares, type SplitView} from "@/lib/crm-payment-split";
+import {attributed, customerReceipt, equalShares, payableCents, travelers, validQuotas, validShares, type Shares, type SplitSettings} from "@/lib/crm-payment-split";
 import {officeInput, officeSecondary, type AuthorizedFetch} from "@/lib/crm-office-types";
 
-type Loaded = SplitView & {detail:FinanceDetail};
 type Edit = {receipt:Receipt|null; target:number; fields:Record<string,string>};
 type HistoryRevision={revision:number;currency:string;quotas:Shares|null;created_at:string|null};
 type HistoryPage={revisions:HistoryRevision[];nextOffset:number|null;names:Record<string,string>};
 const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).map(([id,cents])=>[id,(cents/100).toFixed(2)]));
 
 type ScheduleRemainder = {balance:number; earliest?:string; save:(date:string)=>Promise<void>};
-export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy,activePayer,paymentEditor}:{
+export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy,activePayer,paymentEditor,onRefresh}:{
   detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void;
-  scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;activePayer?:string;paymentEditor?:ReactNode;
+  scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;activePayer?:string;paymentEditor?:ReactNode;onRefresh:()=>Promise<void>;
 }) {
   const [open,setOpen]=useState(false);
   const [deadline,setDeadline]=useState("");
   const [scheduleError,setScheduleError]=useState("");
-  const [loaded,setLoaded]=useState<Loaded|null>(null);
+  const [localSplit,setLocalSplit]=useState<{parent:FinanceDetail;settings:SplitSettings}|null>(null);
   const [edit,setEdit]=useState<Edit|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const [attempt,setAttempt]=useState(0);
-  const [refreshing,setRefreshing]=useState(true);
   const [history,setHistory]=useState<HistoryPage|null>(null);
   const [historyBusy,setHistoryBusy]=useState(false);
   const [historyError,setHistoryError]=useState("");
   useEffect(()=>{setHistory(null);setHistoryError("");},[parent.summary.trip_id]);
-  useEffect(()=>{
-    const controller=new AbortController();
-    setError("");setEdit(null);setRefreshing(true);
-    async function read() {
-      const response=await authorizedFetch("/api/crm/finance?split=1&trip_id="+encodeURIComponent(parent.summary.trip_id),{signal:controller.signal});
-      const data=await response.json();
-      if(!response.ok) throw new Error(data.error || "Não foi possível carregar a divisão.");
-      if(!controller.signal.aborted) setLoaded(data);
-    }
-    read().catch(cause=>{if(!controller.signal.aborted)setError(cause.message);}).finally(()=>{if(!controller.signal.aborted)setRefreshing(false);});
-    return ()=>controller.abort();
-  },[parent,authorizedFetch,attempt]);
-
-  const feedback=error && <p role="alert" className="text-sm text-red-700">{error} <button className="underline" type="button" disabled={busy} onClick={()=>setAttempt(n=>n+1)}>Atualizar divisão</button></p>;
-  if(!loaded) return <div className="mt-3">{feedback || (open && <p role="status">A carregar divisão…</p>)}</div>;
-  const {settings,names}=loaded;
+  useEffect(()=>{setError("");setEdit(null);},[parent]);
+  const settings=localSplit?.parent===parent?localSplit.settings:parent.split_settings;
+  const names=parent.traveler_names??{};
+  const feedback=error && <p role="alert" className="text-sm text-red-700">{error} <button className="underline" type="button" disabled={busy||financeBusy} onClick={()=>void onRefresh()}>Atualizar divisão</button></p>;
+  if(!settings)return <div className="mt-3 rounded-xl border border-slate-200 p-3"><h4 className="font-semibold">Pagamentos por viajante</h4><p role="alert" className="mt-1 text-sm">Não foi possível consultar as quotas guardadas. Não foi aplicada nenhuma divisão automática. <button className="underline font-semibold" type="button" disabled={financeBusy} onClick={()=>void onRefresh()}>Tentar novamente</button></p></div>;
   const detail=parent;
-  const staleSettings=refreshing||loaded.detail.summary.version!==parent.summary.version;
-  const editBlocked=busy||financeBusy||staleSettings;
+  const staleSettings=financeBusy;
+  const editBlocked=busy||financeBusy;
   const ids=travelers(detail), total=payableCents(detail);
   if (!ids.length || total===null) return open ? <p className="mt-3 text-sm">{!ids.length ? "Adiciona os viajantes à reserva para dividir os pagamentos." : "Define o total da reserva para dividir os pagamentos."}</p> : null;
   const money=(cents:number)=>formatMoney(cents/100,detail.summary.currency);
@@ -75,7 +61,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
           action:receipt?"split_receipt":"split_quotas",id:receipt?.id ?? null,shares})});
       const result=await response.json();
       if(!response.ok) throw new Error(result.error || "Não foi possível guardar.");
-      setLoaded(current=>current && {...current,settings:result.settings});setEdit(null);
+      setLocalSplit({parent,settings:result.settings});setEdit(null);setHistory(null);
     }catch(cause){setError(cause instanceof Error ? cause.message : "Não foi possível guardar.");}
     finally{setBusy(false);}
   }

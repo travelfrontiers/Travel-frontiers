@@ -193,7 +193,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
   const getDetail=useCallback(async(signal?:AbortSignal)=>{
-    const response=await authorizedFetch("/api/crm/finance?trip_id="+encodeURIComponent(tripId),{signal});
+    const response=await authorizedFetch("/api/crm/finance?include_split=1&trip_id="+encodeURIComponent(tripId),{signal});
     const data=await response.json();
     if(!response.ok) throw new Error(data.error||"Não foi possível carregar a ficha financeira.");
     if(!signal?.aborted) setDetail(data);
@@ -291,7 +291,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
     {(editor?.type==="total" || (editor?.type==="schedule" && !editor.item) || (editor?.type==="receipt" && !editor.item && editor.commission===undefined && !payerEditor)) && inlineEditor}
-    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy} activePayer={payerEditor} paymentEditor={payerEditor?<QuickTravelerPayment key={payerEditor} payerId={payerEditor} detail={detail} busy={busy} error={error} onSubmit={mutate} onClose={()=>{setEditor(null);setError("");}}/>:null}
+    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy||loading} onRefresh={reload} activePayer={payerEditor} paymentEditor={payerEditor?<QuickTravelerPayment key={payerEditor} payerId={payerEditor} detail={detail} busy={busy} error={error} onSubmit={mutate} onClose={()=>{setEditor(null);setError("");}}/>:null}
       scheduleRemainder={canSchedule && unscheduledReservation > 0 ? {
         balance:unscheduledReservation, earliest:latestPendingDate,
         save:due_on=>mutate("schedule_save",{label:"Pagamento",amount:remainingPlanAmount,due_on}),

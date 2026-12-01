@@ -6,7 +6,7 @@ import {lisbonDay} from "@/lib/crm-calendar";
 import {paymentScheduleLabel, receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary,type Receipt} from "@/lib/crm-finance";
 
 import {customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
-import {readSplit, writeSplit, readSplitHistory} from "@/lib/crm-payment-split-store";
+import {readSplit, writeSplit, readSplitHistory, readSplitRevision, splitForCurrency} from "@/lib/crm-payment-split-store";
 
 export const runtime="nodejs";
 const maxAmount=9999999999.99;
@@ -62,6 +62,10 @@ export async function GET(request:NextRequest) {
     const tripId=request.nextUrl.searchParams.get("trip_id");
     if(tripId) {
       if(!uuid(tripId)) throw new CrmError("Viagem inválida.");
+      // Start independent Storage reads together with the existing financial detail.
+      // A Storage failure must never masquerade as an empty quota revision.
+      const embedded=request.nextUrl.searchParams.get("include_split")==="1"&&request.nextUrl.searchParams.get("split_history")!=="1"&&request.nextUrl.searchParams.get("split")!=="1";
+      const revision=embedded?readSplitRevision(config,tripId).then(value=>({ok:true as const,value}),()=>({ok:false as const})):null;
       const detail = await loadDetail(config, tripId);
       const ids = travelers(detail).filter(uuid);
       if(request.nextUrl.searchParams.get("split_history")==="1"){
@@ -72,12 +76,13 @@ export async function GET(request:NextRequest) {
         const historicalClients=historicalIds.length?await rows<{id:string;full_name:string}>(config,"crm_clients",new URLSearchParams({select:"id,full_name",id:"in.("+historicalIds.join(",")+")"})):[];
         return privateJson({...history,names:Object.fromEntries(historicalClients.map(c=>[c.id,c.full_name]))});
       }
-      const clients = ids.length ? await rows<{id:string;full_name:string}>(config,"crm_clients",new URLSearchParams({select:"id,full_name",id:"in.("+ids.join(",")+")"})) : [];
+      const [clients,embeddedRevision] = await Promise.all([ids.length ? rows<{id:string;full_name:string}>(config,"crm_clients",new URLSearchParams({select:"id,full_name",id:"in.("+ids.join(",")+")"})) : Promise.resolve([]),revision]);
       const names = Object.fromEntries(clients.map(c=>[c.id,c.full_name]));
       if (request.nextUrl.searchParams.get("split") === "1") {
         const settings = await readSplit(config,tripId,detail.summary.currency);
         return privateJson({settings,names,detail});
       }
+      if(embedded)return privateJson({...detail,traveler_names:names,split_settings:embeddedRevision?.ok?splitForCurrency(embeddedRevision.value,detail.summary.currency):null});
       return privateJson({...detail,traveler_names:names});
     }
     const params=new URLSearchParams({select:"*",order:"next_due_on.asc.nullslast,trip_id"});
