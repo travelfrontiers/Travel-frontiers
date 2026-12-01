@@ -43,6 +43,38 @@ export async function organizeExistingNasFiles(fetchCrm:AuthorizedFetch,signal:A
   if(failed&&!signal.aborted)throw Error(failed+" documento(s) NAS não puderam ser organizados. Os originais não foram alterados.");
   if(!signal.aborted)try{localStorage.setItem(marker,String(Date.now()));}catch{/* Safe to repeat. */}
 }
+export type LegacyCrmFile={id:string;trip_id:string|null;client_id:string|null;drive_file_id:string;file_name:string;mime_type:string};
+export async function resolveLegacyNasId(fetchCrm:AuthorizedFetch,id:string):Promise<string|null>{
+  if(isNasFile(id))return id;
+  const result=await request(fetchCrm,{action:"resolve_legacy",fileId:id});
+  return typeof result.fileId==="string"&&isNasFile(result.fileId)?result.fileId:null;
+}
+export async function legacyMigrationInventory(fetchCrm:AuthorizedFetch):Promise<LegacyCrmFile[]>{
+  let next:string|null=null;const files:LegacyCrmFile[]=[];
+  do{const batch=await request(fetchCrm,{action:"migration_list",after:next});files.push(...batch.files);next=batch.next;}while(next);
+  return files;
+}
+export async function migrateLegacyFile(fetchCrm:AuthorizedFetch,row:LegacyCrmFile,file:File,signal:AbortSignal){
+  const sha256=await digest(await file.arrayBuffer());
+  const grant=await request(fetchCrm,{action:"migration_grant",rowId:row.id,driveId:row.drive_file_id,type:file.type,size:file.size,sha256});
+  if(signal.aborted)throw new DOMException("Migração interrompida.","AbortError");
+  const response=await transfer(grant.url,grant.ticket,{method:"PUT",headers:{"Content-Type":file.type},body:file,signal});
+  if(response.status===409)throw Error("Já existe uma cópia pendente de uma tentativa anterior; a ligação Drive foi mantida.");
+  if(!response.ok)throw Error("Falha na escrita NAS ("+response.status+").");
+  const receipt=await response.json();
+  if(typeof receipt.receipt!=="string"||receipt.sha256!==sha256)throw Error("O NAS não confirmou a integridade.");
+  const read=await transfer(grant.url,grant.read,{signal});
+  if(!read.ok||await digest(await read.arrayBuffer())!==sha256)throw Error("A leitura de verificação não coincidiu. O Drive foi mantido.");
+  // Retry only association, never the upload. A completed PATCH is idempotent.
+  for(let attempt=0;;attempt++){try{await request(fetchCrm,{action:"migration_finalize",association:grant.association,receipt:receipt.receipt});return;}catch(e){if(attempt>=2||signal.aborted)throw e;}}
+}
+export function legacyDriveIdFromUrl(value:string|undefined){
+  if(!value)return null;try{const u=new URL(value);if(u.origin!=="https://drive.google.com")return null;
+    const match=/^\/file\/d\/([A-Za-z0-9_-]{10,200})(?:\/|$)/.exec(u.pathname);
+    const id=match?.[1]||(u.pathname==="/open"?u.searchParams.get("id"):null);
+    return id&&/^[A-Za-z0-9_-]{10,200}$/.test(id)?id:null;
+  }catch{return null;}
+}
 export async function uploadNasFile(fetchCrm:AuthorizedFetch,file:File,entity:{tripId?:string;clientId?:string}):Promise<NasPending>{
   const sha256=await digest(await file.arrayBuffer());
   const grant=await request(fetchCrm,{action:"upload",...entity,name:file.name,type:file.type,size:file.size,sha256});

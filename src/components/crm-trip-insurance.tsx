@@ -3,7 +3,7 @@ import { officeButton, officeInput, officeSecondary, type AuthorizedFetch } from
 import { formatMoney } from "@/lib/crm-finance";
 import CrmDriveDocuments from "./crm-drive-documents";
 import CrmStoredDocument from "./crm-stored-document";
-import {downloadNasFile,isNasFile,nasIdFromUrl,storedDocumentUrl} from "@/lib/crm-nas-client";
+import {downloadNasFile,isNasFile,nasIdFromUrl,storedDocumentUrl,resolveLegacyNasId,legacyDriveIdFromUrl} from "@/lib/crm-nas-client";
 import { authorizeDrive, downloadDriveFile, loadGoogle } from "@/lib/crm-drive-client";
 import { driveDocumentTypes } from "@/lib/crm-drive-picker";
 import type { BookingDetails } from "@/lib/crm-booking-details";
@@ -38,7 +38,8 @@ async function readPolicyFile(file: File, onProgress: (message: string) => void)
 }
 
 async function getPolicyFile(authorizedFetch: AuthorizedFetch, id: string) {
-  if(isNasFile(id))return downloadNasFile(authorizedFetch,id,15*1024*1024);
+  const resolved=isNasFile(id)?id:await resolveLegacyNasId(authorizedFetch,id);
+  if(resolved)return downloadNasFile(authorizedFetch,resolved,15*1024*1024);
   const response = await authorizedFetch("/api/crm/drive?picker=1");
   const { clientId } = await response.json();
   if (!response.ok || typeof clientId !== "string") throw new Error("A ligação ao Google Drive não está disponível.");
@@ -172,7 +173,7 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
     <div className="flex flex-wrap gap-2">
       <button type="button" className={officeSecondary} disabled={busy} onClick={() => setShowDrive(v => !v)}>{showDrive ? "Fechar documentos" : saved.booking?.drive_url ? "Substituir apólice" : "Adicionar apólice"}</button>
       {saved.booking?.drive_url && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void readLinkedPolicy()}>Ler apólice</button>}
-      {saved.booking?.drive_url && (nasIdFromUrl(saved.booking.drive_url) ? <CrmStoredDocument className={officeSecondary} id={nasIdFromUrl(saved.booking.drive_url)!} authorizedFetch={authorizedFetch}>Abrir apólice</CrmStoredDocument> : <a className={officeSecondary} href={saved.booking.drive_url} target="_blank" rel="noreferrer">Abrir apólice</a>)}
+      {saved.booking?.drive_url && ((nasIdFromUrl(saved.booking.drive_url)||legacyDriveIdFromUrl(saved.booking.drive_url)) ? <CrmStoredDocument className={officeSecondary} id={(nasIdFromUrl(saved.booking.drive_url)||legacyDriveIdFromUrl(saved.booking.drive_url))!} authorizedFetch={authorizedFetch} resolveLegacy legacyUrl={saved.booking.drive_url}>Abrir apólice</CrmStoredDocument> : <a className={officeSecondary} href={saved.booking.drive_url} target="_blank" rel="noreferrer">Abrir apólice</a>)}
     </div>
     {showDrive && <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={title} onUploaded={linkPolicy} onChooseLinked={file => { void linkPolicy(file); }}/>}
   </div>}

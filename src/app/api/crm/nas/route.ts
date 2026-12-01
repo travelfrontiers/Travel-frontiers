@@ -18,6 +18,9 @@ async function entityFolder(db:NonNullable<ReturnType<typeof supabaseAdminConfig
   if(!record)return null;
   return {scope:tripId?"trip":"client",entity:record.id,label:byteLimit(tripId?[record.reference,record.destination].filter(Boolean).join(" - ")||"Viagem":record.full_name||"Cliente",140)};
 }
+const legacyId=(value:unknown):value is string=>typeof value==="string"&&/^[A-Za-z0-9_-]{10,200}$/.test(value)&&!nasIdPattern.test(value);
+// A stable UUID derived from the legacy ID lets old service links resolve without rewriting finance or booking records.
+function migratedId(value:string){const bytes=createHash("sha256").update("tf-crm-drive-migration-v1:"+value).digest().subarray(0,16);bytes[6]=(bytes[6]&15)|0x50;bytes[8]=(bytes[8]&63)|0x80;const h=bytes.toString("hex");return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20);}
 type FileRow = { id: string; trip_id: string|null; client_id: string|null; drive_file_id: string; file_name: string; mime_type: string };
 export async function GET(request: NextRequest) {
   if (!await isAuthorizedStudioUser(request)) return privateJson({error:"Acesso não autorizado."},401);
@@ -56,6 +59,43 @@ export async function POST(request: NextRequest) {
         return {url:nas.origin+"/v1/files/"+match[1],ticket:signNasTicket(nas.key,{op:"organize",id:match[1],type:file.mime_type,...meta,name:byteLimit(file.file_name,190)})};
       }));
       return privateJson({grants:grants.filter(Boolean),skipped:grants.filter(item=>item===null).length,next:files.length===25?files[24].id:null});
+    }
+    if(body.action==="resolve_legacy"){
+      if(!legacyId(body.fileId))return privateJson({error:"Documento inválido."},400);
+      const id="nas_"+migratedId(body.fileId);
+      const [file]=await lookup(id);
+      return privateJson({fileId:file?id:null});
+    }
+    if(body.action==="migration_list"){
+      if(body.after!==null&&body.after!==undefined&&!uuid(body.after))return privateJson({error:"Cursor inválido."},400);
+      const query=new URLSearchParams({select:"id,trip_id,client_id,drive_file_id,file_name,mime_type",order:"id.asc",limit:"100"});
+      if(body.after)query.set("id","gt."+String(body.after));
+      const all=await rows<FileRow>(db,"crm_drive_files",query);
+      return privateJson({files:all.filter(f=>!nasIdPattern.test(f.drive_file_id)),next:all.length===100?all[99].id:null});
+    }
+    if(body.action==="migration_grant"){
+      if(process.env.CRM_NAS_WRITE_ENABLED!=="true")return privateJson({error:"Escrita NAS desativada."},503);
+      const {rowId,driveId,size,sha256,type}=body;
+      if(!uuid(rowId)||!legacyId(driveId)||typeof size!=="number"||!Number.isInteger(size)||size<=0||size>nasMaxBytes||typeof sha256!=="string"||!/^[a-f0-9]{64}$/.test(sha256)||typeof type!=="string"||!nasTypes.includes(type))return privateJson({error:"Documento inválido para migração."},400);
+      const [file]=await rows<FileRow>(db,"crm_drive_files",new URLSearchParams({id:"eq."+rowId,select:"id,trip_id,client_id,drive_file_id,file_name,mime_type",limit:"1"}));
+      if(!file||file.drive_file_id!==driveId||file.mime_type!==type)return privateJson({error:"O documento foi alterado. Atualiza a migração."},409);
+      const meta=await entityFolder(db,file.trip_id,file.client_id);
+      if(!meta)return privateJson({error:"Ficha original indisponível."},404);
+      const id=migratedId(driveId),name=byteLimit(file.file_name,190);
+      return privateJson({url:nas.origin+"/v1/files/"+id,ticket:signNasTicket(nas.key,{op:"upload",id,type,size,...meta,name}),read:signNasTicket(nas.key,{op:"read",id,type}),association:signNasTicket(nas.key,{op:"migrate",id,type,size,sha256,rowId,driveId,tripId:file.trip_id,clientId:file.client_id})});
+    }
+    if(body.action==="migration_finalize"){
+      if(process.env.CRM_NAS_WRITE_ENABLED!=="true")return privateJson({error:"Escrita NAS desativada."},503);
+      const grant=verifyNasTicket(nas.key,body.association,"migrate"),receipt=verifyNasTicket(nas.key,body.receipt,"receipt");
+      if(!grant||!receipt||!uuid(grant.rowId)||!legacyId(grant.driveId)||grant.id!==migratedId(grant.driveId)||grant.id!==receipt.id||grant.type!==receipt.type||grant.size!==receipt.size||grant.sha256!==receipt.sha256)return privateJson({error:"Não foi possível verificar a cópia."},400);
+      const [current]=await rows<FileRow>(db,"crm_drive_files",new URLSearchParams({id:"eq."+grant.rowId,select:"id,trip_id,client_id,drive_file_id,file_name,mime_type",limit:"1"}));
+      const id="nas_"+grant.id;
+      if(current?.drive_file_id===id)return privateJson({migrated:true});
+      if(!current||current.drive_file_id!==grant.driveId||current.trip_id!==grant.tripId||current.client_id!==grant.clientId||current.mime_type!==grant.type)return privateJson({error:"A associação original mudou; foi preservada."},409);
+      const query=new URLSearchParams({id:"eq."+current.id,drive_file_id:"eq."+grant.driveId,trip_id:current.trip_id?"eq."+current.trip_id:"is.null",client_id:current.client_id?"eq."+current.client_id:"is.null",mime_type:"eq."+String(grant.type),select:"id"});
+      const updated=await fetch(db.url+"/rest/v1/crm_drive_files?"+query,{method:"PATCH",headers:{...db.headers,Prefer:"return=representation"},body:JSON.stringify({drive_file_id:id}),cache:"no-store"});
+      if(!updated.ok||!(await updated.json()).length)return privateJson({error:"Cópia guardada; a ligação original foi preservada. Tenta concluir a migração."},409);
+      return privateJson({migrated:true});
     }
     if (body.action === "read") {
       const match = typeof body.fileId === "string" ? nasIdPattern.exec(body.fileId) : null;
