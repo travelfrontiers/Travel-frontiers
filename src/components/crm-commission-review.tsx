@@ -1,8 +1,11 @@
+import CrmStoredDocument from "./crm-stored-document";
+import type {AuthorizedFetch} from "@/lib/crm-office-types";
 import { useState, type FormEvent } from "react";
 import { commissionProducts, commissionTotals, commissionStates, formatFinanceDate, formatMoney, type FinanceDetail } from "@/lib/crm-finance";
 import { officeButton as primary, officeInput as input, officeSecondary as secondary } from "@/lib/crm-office-types";
 
-export default function CrmCommissionReview({detail,today,busy,onSave,onServices}:{
+export default function CrmCommissionReview({detail,today,busy,onSave,onServices,authorizedFetch}:{
+  authorizedFetch:AuthorizedFetch;
   detail:FinanceDetail;today:string;busy:boolean;
   onSave:(action:string,data:Record<string,unknown>)=>Promise<void>;onServices?:()=>void;
 }) {
@@ -59,7 +62,7 @@ export default function CrmCommissionReview({detail,today,busy,onSave,onServices
       {!manual && <>
       <label className="text-sm">Data<input type="date" name="effective_on" className={input} required defaultValue={today} max={today}/></label>
       <label className="text-sm">Referência<input name="reference" maxLength={160} className={input} required/></label>
-      <label className="text-sm">Comprovativo no Drive<select className={input} name="document_id" required={settlement} defaultValue="">
+      <label className="text-sm">Comprovativo associado<select className={input} name="document_id" required={settlement} defaultValue="">
         <option value="">{settlement?"Escolhe um comprovativo":"Sem ficheiro associado"}</option>
         {files.map(file=><option key={file.id} value={file.id}>{file.file_name}</option>)}
       </select>{settlement && !files.length && <span className="text-slate-600">Adiciona o comprovativo em Documentos.</span>}</label>
@@ -77,7 +80,7 @@ export default function CrmCommissionReview({detail,today,busy,onSave,onServices
         <p className="font-semibold">{review.kind==="confirmation"?"Confirmação da agência":"Regularização"} · {formatMoney(review.amount,review.currency)}</p>
         <p>{formatFinanceDate(review.effective_on)} · {review.reference}</p>
         {review.notes && <p className="whitespace-pre-wrap">{review.notes}</p>}
-        {review.document && <a className="text-orange-800 underline" href={"https://drive.google.com/file/d/"+encodeURIComponent(review.document.drive_file_id)+"/view"} target="_blank" rel="noreferrer">{review.document.file_name} ↗</a>}
+        {review.document && <CrmStoredDocument className="text-orange-800 underline" id={review.document.drive_file_id} authorizedFetch={authorizedFetch}>{review.document.file_name} ↗</CrmStoredDocument>}
       </li>)}</ol> : <p className="mt-2 text-sm text-slate-600">Sem confirmações ou regularizações registadas.</p>}
     </details>
   </section>;
