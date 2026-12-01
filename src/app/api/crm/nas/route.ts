@@ -10,10 +10,18 @@ const probeId="dfdbb4d7-7d58-4d9d-9e90-d5aa206caed6";
 const probeData="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0u0AAAAASUVORK5CYII=";
 const probeBytes=Buffer.from(probeData,"base64");
 const probeHash=createHash("sha256").update(probeBytes).digest("hex");
+type EntityFolder={scope:"trip"|"client";entity:string;label:string};
+function byteLimit(value:string,max:number){let result="";for(const ch of value){if(Buffer.byteLength(result+ch)>max)break;result+=ch;}return result;}
+async function entityFolder(db:NonNullable<ReturnType<typeof supabaseAdminConfig>>,tripId:string|null,clientId:string|null):Promise<EntityFolder|null>{
+  const entity=tripId||clientId;if(!entity)return null;
+  const [record]=await rows<{id:string;reference?:string|null;destination?:string|null;full_name?:string|null}>(db,tripId?"crm_trips":"crm_clients",new URLSearchParams({id:"eq."+entity,select:tripId?"id,reference,destination":"id,full_name"}));
+  if(!record)return null;
+  return {scope:tripId?"trip":"client",entity:record.id,label:byteLimit(tripId?[record.reference,record.destination].filter(Boolean).join(" - ")||"Viagem":record.full_name||"Cliente",140)};
+}
 type FileRow = { id: string; trip_id: string|null; client_id: string|null; drive_file_id: string; file_name: string; mime_type: string };
 export async function GET(request: NextRequest) {
   if (!await isAuthorizedStudioUser(request)) return privateJson({error:"Acesso não autorizado."},401);
-  return privateJson({configured: Boolean(nasConfig()), writeEnabled: process.env.CRM_NAS_WRITE_ENABLED === "true"});
+  const nas=nasConfig();return privateJson({configured: Boolean(nas), writeEnabled: process.env.CRM_NAS_WRITE_ENABLED === "true", ...(nas&&{healthUrl:nas.origin+"/health"})});
 }
 export async function POST(request: NextRequest) {
   if (!await isAuthorizedStudioUser(request)) return privateJson({error:"Acesso não autorizado."},401);
@@ -32,6 +40,23 @@ export async function POST(request: NextRequest) {
       if(request.headers.get("origin")!=="https://promo.travelfrontiers.pt")return privateJson({error:"Usa o endereço habitual do CRM."},403);
       return privateJson({url:nas.origin+"/v1/files/"+probeId,data:probeData,sha256:probeHash,upload:signNasTicket(nas.key,{op:"upload",id:probeId,type:"image/png",size:probeBytes.length}),read:signNasTicket(nas.key,{op:"read",id:probeId,type:"image/png"})});
     }
+    if(body.action==="organize_batch"){
+      if(body.after!==undefined&&body.after!==null&&!uuid(body.after))return privateJson({error:"Cursor inválido."},400);
+      const query=new URLSearchParams({drive_file_id:"like.nas_*",select:"id,trip_id,client_id,drive_file_id,file_name,mime_type",order:"id.asc",limit:"25"});
+      if(body.after)query.set("id","gt."+String(body.after));
+      const response=await fetch(db.url+"/rest/v1/crm_drive_files?"+query,{headers:db.headers,cache:"no-store"});
+      if(!response.ok)throw Error();
+      const files=await response.json() as FileRow[];
+      const cache=new Map<string,Promise<EntityFolder|null>>();
+      const grants=await Promise.all(files.map(async file=>{
+        const match=nasIdPattern.exec(file.drive_file_id);if(!match||!nasTypes.includes(file.mime_type))return null;
+        const entity=file.trip_id||file.client_id;if(!entity)return null;
+        if(!cache.has(entity))cache.set(entity,entityFolder(db,file.trip_id,file.client_id));
+        const meta=await cache.get(entity);if(!meta)return null;
+        return {url:nas.origin+"/v1/files/"+match[1],ticket:signNasTicket(nas.key,{op:"organize",id:match[1],type:file.mime_type,...meta,name:byteLimit(file.file_name,190)})};
+      }));
+      return privateJson({grants:grants.filter(Boolean),skipped:grants.filter(item=>item===null).length,next:files.length===25?files[24].id:null});
+    }
     if (body.action === "read") {
       const match = typeof body.fileId === "string" ? nasIdPattern.exec(body.fileId) : null;
       if (!match) return privateJson({error:"Ficheiro inválido."},400);
@@ -44,10 +69,10 @@ export async function POST(request: NextRequest) {
       const {tripId,clientId,name,type,size,sha256}=body;
       if (Boolean(tripId) === Boolean(clientId) || !uuid(tripId || clientId) || typeof name!=="string" || !name.trim() || name.length>240 || /[\u0000-\u001f]/.test(name) || typeof type!=="string" || !nasTypes.includes(type) || typeof size!=="number" || !Number.isInteger(size) || size<=0 || size>nasMaxBytes || typeof sha256!=="string" || !/^[a-f0-9]{64}$/.test(sha256))
         return privateJson({error:"Ficheiro ou ficha inválidos."},400);
-      const entity = await rows<{id:string}>(db,tripId?"crm_trips":"crm_clients",new URLSearchParams({id:"eq."+String(tripId||clientId),select:"id",limit:"1"}));
-      if (!entity.length) return privateJson({error:"Ficha não encontrada."},404);
+      const meta=await entityFolder(db,tripId as string||null,clientId as string||null);
+      if (!meta) return privateJson({error:"Ficha não encontrada."},404);
       const id=randomUUID();
-      const ticket=signNasTicket(nas.key,{op:"upload",id,type,size});
+      const ticket=signNasTicket(nas.key,{op:"upload",id,type,size,...meta,name:byteLimit(name.trim(),190)});
       // Separate authorization binds the upload to the chosen CRM entity and filename.
       const association=signNasTicket(nas.key,{op:"associate",id,type,size,sha256,name:name.trim(),tripId:tripId||null,clientId:clientId||null});
       return privateJson({url:nas.origin+"/v1/files/"+id,ticket,association});

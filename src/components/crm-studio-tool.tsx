@@ -5,6 +5,7 @@ import { useClient, useCurrentUser } from "sanity";
 import { ArrowUpRight, Check, Copy, Moon, Sun, BellRing, CalendarDays, FileWarning, Inbox, ListTodo, Plane, Send, ShieldCheck, Users } from "lucide-react";
 import styles from "./crm-studio-tool.module.css";
 import CrmDriveDocuments from "./crm-drive-documents";
+import {organizeExistingNasFiles} from "@/lib/crm-nas-client";
 import CrmDocumentScanner from "./crm-document-scanner";
 import CrmNewClientForm from "./crm-new-client-form";
 import CrmClientBillingFields from "./crm-client-billing-fields";
@@ -324,6 +325,7 @@ export default function CrmStudioTool() {
   }, [authorizedFetch, token, user?.email]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(()=>{if(!token||user?.email?.toLowerCase()!==adminEmail)return;const controller=new AbortController();void organizeExistingNasFiles(authorizedFetch,controller.signal).catch(cause=>{if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:"Não foi possível organizar os documentos NAS.");});return()=>controller.abort();},[authorizedFetch,token,user?.email]);
   useEffect(() => {
     if (!loading && user?.email?.toLowerCase() === adminEmail && !token) {
       setError("Não foi possível ler a credencial da sessão Google do Studio. Atualiza a página do Admin e tenta novamente.");
