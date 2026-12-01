@@ -40,3 +40,23 @@ export async function writeSplit(config: Config, trip: string, settings: SplitSe
     throw new CrmError("Não foi possível guardar a divisão dos pagamentos.",502);
   }
 }
+
+export async function readSplitHistory(config: Config, trip: string, offset: number) {
+  const pageSize=10;
+  const list=await fetch(storage(config)+"/object/list/"+bucket,{method:"POST",headers:config.headers,cache:"no-store",
+    body:JSON.stringify({prefix:trip,limit:pageSize+1,offset,sortBy:{column:"name",order:"desc"}})});
+  if(!list.ok){
+    if(/bucket.*not found|NoSuchBucket/i.test(await storageError(list)))return {revisions:[],nextOffset:null};
+    throw new CrmError("Não foi possível consultar o histórico da divisão.",502);
+  }
+  const entries=await list.json() as {name:string;created_at?:string|null}[];
+  const revisions=await Promise.all(entries.slice(0,pageSize).map(async entry=>{
+    if(!/^\d{12}\.json$/.test(entry.name))throw new CrmError("Revisão inválida.",502);
+    const response=await fetch(storage(config)+"/object/authenticated/"+bucket+"/"+trip+"/"+entry.name,{headers:config.headers,cache:"no-store"});
+    if(!response.ok)throw new CrmError("Não foi possível ler uma revisão.",502);
+    const settings=await response.json() as SplitSettings;
+    if(settings.revision!==Number(entry.name.slice(0,12)))throw new CrmError("Revisão inconsistente.",502);
+    return {revision:settings.revision,currency:settings.currency,quotas:settings.quotas,created_at:entry.created_at??null};
+  }));
+  return {revisions,nextOffset:entries.length>pageSize?offset+pageSize:null};
+}

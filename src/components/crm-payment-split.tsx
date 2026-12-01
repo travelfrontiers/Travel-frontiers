@@ -5,6 +5,8 @@ import {officeInput, officeSecondary, type AuthorizedFetch} from "@/lib/crm-offi
 
 type Loaded = SplitView & {detail:FinanceDetail};
 type Edit = {receipt:Receipt|null; target:number; fields:Record<string,string>};
+type HistoryRevision={revision:number;currency:string;quotas:Shares|null;created_at:string|null};
+type HistoryPage={revisions:HistoryRevision[];nextOffset:number|null;names:Record<string,string>};
 const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).map(([id,cents])=>[id,(cents/100).toFixed(2)]));
 
 type ScheduleRemainder = {balance:number; earliest?:string; save:(date:string)=>Promise<void>};
@@ -20,6 +22,10 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [attempt,setAttempt]=useState(0);
+  const [history,setHistory]=useState<HistoryPage|null>(null);
+  const [historyBusy,setHistoryBusy]=useState(false);
+  const [historyError,setHistoryError]=useState("");
+  useEffect(()=>{setHistory(null);setHistoryError("");},[parent.summary.trip_id]);
   useEffect(()=>{
     const controller=new AbortController();
     setError("");setEdit(null);
@@ -41,7 +47,13 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
   const money=(cents:number)=>formatMoney(cents/100,detail.summary.currency);
   const name=(id:string)=>names[id] || (id.startsWith("guest-") ? "Viajante sem ficha "+id.slice(6) : "Cliente associado");
   const custom=validQuotas(settings.quotas,ids,total);
-  const quotas=custom && settings.quotas ? settings.quotas : equalShares(total,ids);
+  // A mismatch is not permission to discard or disguise a saved allocation.
+  const saved= settings.quotas;
+  const quotas=saved ?? equalShares(total,ids);
+  const quotaTotal=Object.values(quotas).reduce((sum,v)=>sum+v,0);
+  const displayedIds=[...ids,...Object.keys(quotas).filter(id=>!ids.includes(id))];
+  const sameTravelers=ids.length===Object.keys(quotas).length&&ids.every(id=>Object.hasOwn(quotas,id));
+  const mismatch=Boolean(saved&&!custom);
   const paid:Shares=Object.fromEntries(ids.map(id=>[id,0]));
   const receipts=detail.receipts.filter(customerReceipt);
   let pending=0;
@@ -70,9 +82,21 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
     void save(shares,edit.receipt);
   }
   const paidTotal=Object.values(paid).reduce((sum,v)=>sum+v,0);
-  const pinned = custom || pending < receipts.length;
+  const pinned = Boolean(saved) || pending < receipts.length;
   if (!open && !pinned) return <button type="button" className={officeSecondary} onClick={()=>setOpen(true)}>Dividir por viajante</button>;
 
+  async function loadHistory(offset=0) {
+    if(historyBusy)return;
+    setHistoryBusy(true);setHistoryError("");
+    try{
+      const response=await authorizedFetch("/api/crm/finance?split_history=1&trip_id="+encodeURIComponent(detail.summary.trip_id)+"&offset="+offset);
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||"Não foi possível consultar o histórico.");
+      const page=data as HistoryPage;
+      setHistory(current=>offset&&current?{revisions:[...current.revisions,...page.revisions],nextOffset:page.nextOffset,names:{...current.names,...page.names}}:page);
+    }catch(cause){setHistoryError(cause instanceof Error?cause.message:"Não foi possível consultar o histórico.");}
+    finally{setHistoryBusy(false);}
+  }
   async function saveDeadline(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!deadline || !scheduleRemainder || financeBusy) return;
@@ -86,13 +110,13 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
       {!pinned && <button type="button" className={officeSecondary} onClick={()=>setOpen(false)}>Fechar divisão por viajante</button>}
     </div>
     {feedback}
-    {settings.quotas && !custom && <p role="status">A reserva mudou. Revê a nova divisão igual antes de ajustar as quotas.</p>}
+    {mismatch && <div role="alert" className="space-y-1 rounded-lg border border-amber-500 p-3 text-sm"><p className="font-semibold">Quotas personalizadas preservadas · revisão {settings.revision}</p><p>Os valores guardados estão visíveis abaixo. Não foram substituídos por uma divisão igual.</p><p>Total atual da reserva: {money(total)} · Total das quotas guardadas: {money(quotaTotal)} · Diferença (reserva menos quotas): {money(total-quotaTotal)}.</p>{!sameTravelers && <p>A lista de viajantes também não coincide. Revê as associações antes de alterar as quotas.</p>}<p>Não uses estes saldos como definitivos até reconciliar a diferença.</p></div>}
     {pending>0 && <p className="text-sm font-semibold">{pending} {pending===1?"movimento por atribuir":"movimentos por atribuir"}. A coluna «Já pago» inclui os valores atribuídos.</p>}
     <div className="overflow-x-auto"><table className="w-full text-left text-sm tabular-nums">
       <thead><tr><th scope="col">Viajante</th>{["Quota","Já pago","Por pagar"].map(label=><th scope="col" key={label} className="p-2 text-right">{label}</th>)}</tr></thead>
-      <tbody>{ids.map(id=><tr key={id} className="border-t border-slate-200"><th scope="row" className="py-2">{name(id)}<button type="button" className="block text-sm font-semibold text-orange-800 underline" onClick={()=>onPay(id)}>Registar pagamento</button></th>
-        {[quotas[id] ?? 0,paid[id],(quotas[id] ?? 0)-paid[id]].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{money(v)}</td>)}</tr>)}</tbody>
-      <tfoot><tr className="border-t border-slate-200 font-bold"><th>Total</th>{[total,paidTotal,total-paidTotal].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{money(v)}</td>)}</tr></tfoot>
+      <tbody>{displayedIds.map(id=>{const current=ids.includes(id),hasQuota=Object.hasOwn(quotas,id);return <tr key={id} className="border-t border-slate-200"><th scope="row" className="py-2">{history?.names[id] || name(id)}{!current && <span className="block text-xs">Viajante da divisão guardada ({id.slice(0,8)})</span>}{current&&<button type="button" className="block text-sm font-semibold text-orange-800 underline" onClick={()=>onPay(id)}>Registar pagamento</button>}</th>
+        {[hasQuota?quotas[id]:null,current?paid[id]:null,current&&hasQuota?quotas[id]-paid[id]:null].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{v==null?"—":money(v)}</td>)}</tr>;})}</tbody>
+      <tfoot><tr className="border-t border-slate-200 font-bold"><th>{mismatch?"Total guardado":"Total"}</th>{[quotaTotal,paidTotal,sameTravelers?quotaTotal-paidTotal:null].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{v==null?"—":money(v)}</td>)}</tr></tfoot>
     </table></div>
     {nextPayment && <p className="text-sm">Próximo pagamento previsto · {formatFinanceDate(nextPayment.due_on)} · {money(Math.round(nextPayment.amount_remaining*100))}</p>}
     {scheduleRemainder && <form onSubmit={saveDeadline} className="flex flex-wrap items-end gap-3">
@@ -103,7 +127,13 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
     </form>}
     {scheduleError && <p role="alert" className="text-sm text-red-700">{scheduleError}</p>}
     <button className={officeSecondary} type="button" disabled={busy} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Ajustar quotas</button>
-    {custom && <button className={officeSecondary} type="button" disabled={busy} onClick={()=>void save(null,null)}>Repor divisão igual</button>}
+    {custom && <button className={officeSecondary} type="button" disabled={busy} onClick={()=>{if(window.confirm("Repor a divisão igual? A revisão personalizada permanece no histórico."))void save(null,null);}}>Repor divisão igual</button>}
+    {settings.revision>0&&<button className={officeSecondary} type="button" disabled={historyBusy} onClick={()=>history?setHistory(null):void loadHistory()}>{historyBusy?"A consultar…":history?"Fechar histórico":"Histórico de quotas"}</button>}
+    {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
+    {history&&<div className="space-y-2 border-t pt-3"><h4 className="font-semibold">Histórico de quotas · apenas consulta</h4><p className="text-sm">Cada revisão conserva os valores guardados nessa altura. Os pagamentos atuais não são alterados ao consultar ou pré-preencher uma revisão.</p>
+      {history.revisions.map(r=><details key={r.revision} className="rounded-lg border p-3" open={mismatch&&r.revision===settings.revision}><summary className="cursor-pointer font-medium">Revisão {r.revision}{r.revision===settings.revision?" · atual":""}{r.created_at?" · "+new Date(r.created_at).toLocaleString("pt-PT",{timeZone:"Europe/Lisbon"}):""} · {r.quotas?formatMoney(Object.values(r.quotas).reduce((sum,v)=>sum+v,0)/100,r.currency):"Divisão igual"}</summary>{r.quotas&&<><dl className="mt-2 space-y-1 text-sm">{Object.entries(r.quotas).map(([id,cents])=><div key={id} className="flex justify-between gap-3"><dt>{history.names[id]||name(id)}{!ids.includes(id)&&" · "+id.slice(0,8)}</dt><dd>{formatMoney(cents/100,r.currency)}</dd></div>)}</dl>{r.currency===detail.summary.currency&&<button type="button" className={officeSecondary+" mt-2"} disabled={busy} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(r.quotas!)})}>Usar valores como ponto de partida</button>}</>}</details>)}
+      {history.nextOffset!==null&&<button type="button" className={officeSecondary} disabled={historyBusy} onClick={()=>void loadHistory(history.nextOffset!)}>Ver revisões anteriores</button>}
+    </div>}
     {receipts.length>0 && <div><h4 className="font-semibold">Pagamentos e reembolsos</h4>
       <ul className="divide-y">{receipts.map(r=><li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
         <span>{formatFinanceDate(r.paid_on)} · {receiptKinds[r.kind]} · {formatMoney(r.amount,detail.summary.currency)}{r.reference && " · "+r.reference}</span>
@@ -111,6 +141,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
       </li>)}</ul></div>}
     {edit && <form className="space-y-3 border-t pt-3" onSubmit={submit}>
       <h4 className="font-semibold">{edit.receipt ? receiptKinds[edit.receipt.kind]+" · "+formatFinanceDate(edit.receipt.paid_on) : "Quotas da viagem"} · {money(edit.target)}</h4>
+      {!edit.receipt&&<p className="text-sm">Total introduzido: {money(ids.reduce((sum,id)=>sum+Math.round(Number(edit.fields[id]||0)*100),0))} · Total a atingir: {money(edit.target)}. Só será guardado quando a soma coincidir com a reserva.</p>}
       {edit.receipt && <label className="block text-sm">Atribuir o valor integral a<select className={officeInput} value="" onChange={e=>{if(e.target.value)setEdit({...edit,fields:asFields({[e.target.value]:edit.target})});}}>
         <option value="">Escolher viajante</option>{ids.map(id=><option key={id} value={id}>{name(id)}</option>)}</select></label>}
       <button type="button" className={officeSecondary} onClick={()=>setEdit({...edit,fields:asFields(equalShares(edit.target,ids))})}>Distribuir igualmente</button>
