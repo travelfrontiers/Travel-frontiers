@@ -8,6 +8,7 @@ import {officeInput as input,officeButton as primary,officeSecondary as secondar
 import {TripCommissionCalculator} from "./commission-calculator";
 import type {TripFinanceTab} from "./crm-trip-tabs";
 import CrmDriveDocuments from "./crm-drive-documents";
+import CrmStoredDocument from "./crm-stored-document";
 import { CrmTripDiscounts } from "./crm-trip-discounts";
 import { travelers } from "@/lib/crm-payment-split";
 import { PaymentSplit } from "./crm-payment-split";
@@ -152,7 +153,7 @@ function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Edi
       <label className={field}>Confirmado por<select name="received_by" defaultValue={editor.item?.received_by||"agency"} className={input}>{Object.entries(receiptParties).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       <label className={field}>Meio<select name="method" defaultValue={editor.item?.method||"transfer"} className={input}>{Object.entries(receiptMethods).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       <label className={field}>Referência<input name="reference" maxLength={160} defaultValue={editor.item?.reference||""} className={input}/></label>
-      <label className={field+" sm:col-span-2"}>Comprovativo no Drive<select name="document_id" defaultValue={editor.item?.document_id||""} className={input}><option value="">Sem comprovativo associado</option>{detail.files.map(file=><option key={file.id} value={file.id}>{file.file_name}</option>)}</select></label>
+      <label className={field+" sm:col-span-2"}>Comprovativo associado<select name="document_id" defaultValue={editor.item?.document_id||""} className={input}><option value="">Sem comprovativo associado</option>{detail.files.map(file=><option key={file.id} value={file.id}>{file.file_name}</option>)}</select></label>
       <label className={field+" sm:col-span-2 lg:col-span-3"}>{kind==="commission_refund"?"Motivo do estorno":"Notas"}<textarea name="notes" required={kind==="commission_refund"} maxLength={2000} rows={2} defaultValue={editor.item?.notes||""} className={input}/></label>
     </div>}
     <div className="flex gap-2"><button disabled={busy} className={primary}>{busy?"A guardar…":"Guardar"}</button><button type="button" disabled={busy} className={secondary} onClick={onClose}>Cancelar</button></div>
@@ -354,7 +355,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
               <p className="text-sm text-slate-500">{formatFinanceDate(item.paid_on)} · {receiptMethods[item.method]} · Confirmado por {receiptParties[item.received_by]}{item.reference?" · "+item.reference:""}</p>
               {item.payer_id && <p className="text-sm">{item.kind==="customer_refund"?"Reembolsado a":"Pago por"} · {detail.traveler_names?.[item.payer_id] || (item.payer_id.startsWith("guest-") ? "Viajante sem ficha "+item.payer_id.slice(6) : "Cliente associado")}</p>}
               {item.notes&&<p className="whitespace-pre-wrap text-sm">{item.notes}</p>}
-              {file&&<a className="text-sm text-orange-800 underline" href={"https://drive.google.com/file/d/"+encodeURIComponent(file.drive_file_id)+"/view"} target="_blank" rel="noreferrer">Abrir comprovativo ↗</a>}
+              {file&&<CrmStoredDocument className="text-sm text-orange-800 underline" id={file.drive_file_id} authorizedFetch={authorizedFetch}>Abrir comprovativo ↗</CrmStoredDocument>}
             </div>
             {commission ? <span className="text-xs text-slate-600">Corrige através de um novo movimento ou estorno.</span> :
               <div className="flex gap-2"><button className={secondary} disabled={busy} onClick={()=>setEditor({type:"receipt",item})}>Editar</button><button className={secondary} disabled={busy} onClick={()=>remove("receipt_delete",item.id)}>Remover</button></div>}
@@ -365,7 +366,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     </section>)}
     <section className={panel}>
       <h3 className="text-lg font-bold">Comprovativos</h3>
-      <p className="text-sm text-slate-500">Carrega um comprovativo para o Drive e seleciona-o no movimento.</p>
+      <p className="text-sm text-slate-500">Carrega um comprovativo e seleciona-o no movimento.</p>
       <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={summary.destination||"Viagem"} onUploaded={()=>void reload()}/>
     </section>
   </section>;
