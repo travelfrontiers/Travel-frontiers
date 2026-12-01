@@ -1,0 +1,21 @@
+services:
+  crm-files:
+    image: node:22-alpine
+    container_name: tf-crm-files
+    restart: unless-stopped
+    user: "1000:1000"
+    command: ["node", "/app/server.mjs"]
+    environment:
+      CRM_ORIGIN: "https://promo.travelfrontiers.pt"
+      CRM_NAS_SIGNING_KEY: "${CRM_NAS_SIGNING_KEY:?Set a unique signing key}"
+      CRM_FILES_ROOT: /data
+    ports:
+      - "127.0.0.1:8787:8080"
+    volumes:
+      - ./server.mjs:/app/server.mjs:ro
+      - ./data:/data
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
