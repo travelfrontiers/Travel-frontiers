@@ -1,4 +1,4 @@
-import {useEffect, useState, type FormEvent} from "react";
+import {Fragment, useEffect, useState, type FormEvent, type ReactNode} from "react";
 import {formatFinanceDate, formatMoney, receiptKinds, type FinanceDetail, type Receipt} from "@/lib/crm-finance";
 import {attributed, customerReceipt, equalShares, payableCents, travelers, validQuotas, validShares, type Shares, type SplitView} from "@/lib/crm-payment-split";
 import {officeInput, officeSecondary, type AuthorizedFetch} from "@/lib/crm-office-types";
@@ -10,9 +10,9 @@ type HistoryPage={revisions:HistoryRevision[];nextOffset:number|null;names:Recor
 const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).map(([id,cents])=>[id,(cents/100).toFixed(2)]));
 
 type ScheduleRemainder = {balance:number; earliest?:string; save:(date:string)=>Promise<void>};
-export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy}:{
+export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy,activePayer,paymentEditor}:{
   detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void;
-  scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;
+  scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;activePayer?:string;paymentEditor?:ReactNode;
 }) {
   const [open,setOpen]=useState(false);
   const [deadline,setDeadline]=useState("");
@@ -22,26 +22,30 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [attempt,setAttempt]=useState(0);
+  const [refreshing,setRefreshing]=useState(true);
   const [history,setHistory]=useState<HistoryPage|null>(null);
   const [historyBusy,setHistoryBusy]=useState(false);
   const [historyError,setHistoryError]=useState("");
   useEffect(()=>{setHistory(null);setHistoryError("");},[parent.summary.trip_id]);
   useEffect(()=>{
     const controller=new AbortController();
-    setError("");setEdit(null);
+    setError("");setEdit(null);setRefreshing(true);
     async function read() {
       const response=await authorizedFetch("/api/crm/finance?split=1&trip_id="+encodeURIComponent(parent.summary.trip_id),{signal:controller.signal});
       const data=await response.json();
       if(!response.ok) throw new Error(data.error || "Não foi possível carregar a divisão.");
       if(!controller.signal.aborted) setLoaded(data);
     }
-    read().catch(cause=>{if(!controller.signal.aborted)setError(cause.message);});
+    read().catch(cause=>{if(!controller.signal.aborted)setError(cause.message);}).finally(()=>{if(!controller.signal.aborted)setRefreshing(false);});
     return ()=>controller.abort();
   },[parent,authorizedFetch,attempt]);
 
   const feedback=error && <p role="alert" className="text-sm text-red-700">{error} <button className="underline" type="button" disabled={busy} onClick={()=>setAttempt(n=>n+1)}>Atualizar divisão</button></p>;
   if(!loaded) return <div className="mt-3">{feedback || (open && <p role="status">A carregar divisão…</p>)}</div>;
-  const {detail,settings,names}=loaded;
+  const {settings,names}=loaded;
+  const detail=parent;
+  const staleSettings=refreshing||loaded.detail.summary.version!==parent.summary.version;
+  const editBlocked=busy||financeBusy||staleSettings;
   const ids=travelers(detail), total=payableCents(detail);
   if (!ids.length || total===null) return open ? <p className="mt-3 text-sm">{!ids.length ? "Adiciona os viajantes à reserva para dividir os pagamentos." : "Define o total da reserva para dividir os pagamentos."}</p> : null;
   const money=(cents:number)=>formatMoney(cents/100,detail.summary.currency);
@@ -63,7 +67,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
     for(const [id,cents] of Object.entries(shares)) paid[id]+=receipt.kind==="customer_refund" ? -cents : cents;
   }
   async function save(shares:Shares|null,receipt:Receipt|null) {
-    if(busy)return;
+    if(editBlocked)return;
     setBusy(true);setError("");
     try {
       const response=await authorizedFetch("/api/crm/finance",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -82,7 +86,12 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
     void save(shares,edit.receipt);
   }
   const paidTotal=Object.values(paid).reduce((sum,v)=>sum+v,0);
-  const pinned = Boolean(saved) || pending < receipts.length;
+  const pinned = Boolean(saved) || pending < receipts.length || Boolean(activePayer);
+  const ledgerPaid=Math.round(detail.summary.customer_net*100);
+  const unallocated=ledgerPaid-paidTotal;
+  const ledgerBalance=detail.summary.balance==null?null:Math.round(detail.summary.balance*100);
+  const actualScheduled=detail.schedule.reduce((cents,item)=>cents+Math.round(item.amount_remaining*100),0);
+  const withoutDeadline=ledgerBalance==null?null:Math.max(0,ledgerBalance-actualScheduled);
   if (!open && !pinned) return <button type="button" className={officeSecondary} onClick={()=>setOpen(true)}>Dividir por viajante</button>;
 
   async function loadHistory(offset=0) {
@@ -110,15 +119,24 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
       {!pinned && <button type="button" className={officeSecondary} onClick={()=>setOpen(false)}>Fechar divisão por viajante</button>}
     </div>
     {feedback}
-    {mismatch && <div role="alert" className="space-y-1 rounded-lg border border-amber-500 p-3 text-sm"><p className="font-semibold">Quotas personalizadas preservadas · revisão {settings.revision}</p><p>Os valores guardados estão visíveis abaixo. Não foram substituídos por uma divisão igual.</p><p>Total atual da reserva: {money(total)} · Total das quotas guardadas: {money(quotaTotal)} · Diferença (reserva menos quotas): {money(total-quotaTotal)}.</p>{!sameTravelers && <p>A lista de viajantes também não coincide. Revê as associações antes de alterar as quotas.</p>}<p>Não uses estes saldos como definitivos até reconciliar a diferença.</p></div>}
-    {pending>0 && <p className="text-sm font-semibold">{pending} {pending===1?"movimento por atribuir":"movimentos por atribuir"}. A coluna «Já pago» inclui os valores atribuídos.</p>}
+    {staleSettings&&<p role="status" className="text-xs text-slate-500">A atualizar atribuições…</p>}
+    <div className="grid gap-2 sm:grid-cols-3">
+      <div className="rounded-lg border p-3"><p className="text-xs text-slate-500">Recebido na reserva</p><p className="text-lg font-bold tabular-nums">{money(ledgerPaid)}</p></div>
+      <div className="rounded-lg border p-3"><p className="text-xs text-slate-500">Saldo da reserva</p><p className="text-lg font-bold tabular-nums">{ledgerBalance==null?"—":money(ledgerBalance)}</p></div>
+      <div className="rounded-lg border p-3"><p className="text-xs text-slate-500">Próximo prazo{nextPayment?" · "+formatFinanceDate(nextPayment.due_on):""}</p><p className="text-lg font-bold tabular-nums">{nextPayment?money(Math.round(nextPayment.amount_remaining*100)):"Sem prazo pendente"}</p>{withoutDeadline!=null&&withoutDeadline>0&&<p className="text-xs text-orange-700">{money(withoutDeadline)} sem prazo</p>}</div>
+    </div>
+    {mismatch && <div role="alert" className="rounded-lg border border-amber-500 px-3 py-2 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><span><strong>Quotas preservadas · diferença {money(total-quotaTotal)}</strong>{!sameTravelers&&" · Viajantes alterados"}</span><button className="underline font-semibold" type="button" disabled={editBlocked} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Rever diferença</button></div><p>Reserva {money(total)} · quotas {money(quotaTotal)}. Saldos individuais provisórios; nenhum valor foi redistribuído.</p></div>}
+    {(pending>0||unallocated!==0) && <p className="text-sm font-semibold">{pending} movimento(s) por atribuir · Diferença entre recebido e atribuído: {money(unallocated)}. A coluna «Já pago» inclui os valores atribuídos.</p>}
     <div className="overflow-x-auto"><table className="w-full text-left text-sm tabular-nums">
-      <thead><tr><th scope="col">Viajante</th>{["Quota","Já pago","Por pagar"].map(label=><th scope="col" key={label} className="p-2 text-right">{label}</th>)}</tr></thead>
-      <tbody>{displayedIds.map(id=>{const current=ids.includes(id),hasQuota=Object.hasOwn(quotas,id);return <tr key={id} className="border-t border-slate-200"><th scope="row" className="py-2">{history?.names[id] || name(id)}{!current && <span className="block text-xs">Viajante da divisão guardada ({id.slice(0,8)})</span>}{current&&<button type="button" className="block text-sm font-semibold text-orange-800 underline" onClick={()=>onPay(id)}>Registar pagamento</button>}</th>
-        {[hasQuota?quotas[id]:null,current?paid[id]:null,current&&hasQuota?quotas[id]-paid[id]:null].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{v==null?"—":money(v)}</td>)}</tr>;})}</tbody>
-      <tfoot><tr className="border-t border-slate-200 font-bold"><th>{mismatch?"Total guardado":"Total"}</th>{[quotaTotal,paidTotal,sameTravelers?quotaTotal-paidTotal:null].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{v==null?"—":money(v)}</td>)}</tr></tfoot>
+      <thead><tr><th scope="col">Viajante</th>{["Quota","Já pago","Por pagar"].map(label=><th scope="col" key={label} className="p-2 text-right">{label}</th>)}<th scope="col" className="p-2 text-right">Ação</th></tr></thead>
+      <tbody>{displayedIds.map(id=>{const current=ids.includes(id),hasQuota=Object.hasOwn(quotas,id),balance=current&&hasQuota?quotas[id]-paid[id]:null;return <Fragment key={id}><tr className="border-t border-slate-200"><th scope="row" className="py-2 font-medium">{history?.names[id] || name(id)}{!current && <span className="block text-xs">Viajante da divisão guardada ({id.slice(0,8)})</span>}</th>
+        <td className="whitespace-nowrap p-2 text-right">{hasQuota?money(quotas[id]):"—"}</td><td className="whitespace-nowrap p-2 text-right">{current?money(paid[id]):"—"}</td>
+        <td className={"whitespace-nowrap p-2 text-right font-semibold "+(balance===0?"text-emerald-600":balance!=null&&balance>0?"text-orange-700":"")}>{balance==null?"—":balance===0?"Liquidado":balance<0?money(-balance)+" a mais":money(balance)}</td>
+        <td className="p-2 text-right">{current&&<button type="button" disabled={financeBusy||staleSettings} aria-expanded={activePayer===id} className={officeSecondary+" whitespace-nowrap"} onClick={()=>onPay(id)}>{activePayer===id?"Fechar":balance===0?"Registar outro":"+ Pagamento"}</button>}</td></tr>
+        {current&&activePayer===id&&paymentEditor&&<tr><td colSpan={5} className="py-2">{paymentEditor}</td></tr>}</Fragment>;})}</tbody>
+      <tfoot><tr className="border-t border-slate-200 font-bold"><th>{mismatch?"Total quotas":"Total"}</th>{[quotaTotal,paidTotal,sameTravelers?quotaTotal-paidTotal:null].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{v==null?"—":money(v)}</td>)}<td/></tr></tfoot>
     </table></div>
-    {nextPayment && <p className="text-sm">Próximo pagamento previsto · {formatFinanceDate(nextPayment.due_on)} · {money(Math.round(nextPayment.amount_remaining*100))}</p>}
+    {mismatch&&sameTravelers&&ledgerBalance!=null&&<p className="text-xs text-slate-500">Saldo individual somado: {money(quotaTotal-paidTotal)} · saldo oficial da reserva: {money(ledgerBalance)}.</p>}
     {scheduleRemainder && <form onSubmit={saveDeadline} className="flex flex-wrap items-end gap-3">
       <label className="text-sm">Prazo para o restante da reserva ({money(Math.round(scheduleRemainder.balance*100))})
         <input type="date" className={officeInput} required min={scheduleRemainder.earliest} value={deadline} onChange={event=>setDeadline(event.target.value)}/>
@@ -126,19 +144,19 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
       <button type="submit" className={officeSecondary} disabled={financeBusy}>Guardar prazo</button>
     </form>}
     {scheduleError && <p role="alert" className="text-sm text-red-700">{scheduleError}</p>}
-    <button className={officeSecondary} type="button" disabled={busy} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Ajustar quotas</button>
-    {custom && <button className={officeSecondary} type="button" disabled={busy} onClick={()=>{if(window.confirm("Repor a divisão igual? A revisão personalizada permanece no histórico."))void save(null,null);}}>Repor divisão igual</button>}
+    <button className={officeSecondary} type="button" disabled={editBlocked} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Ajustar quotas</button>
+    {custom && <button className={officeSecondary} type="button" disabled={editBlocked} onClick={()=>{if(window.confirm("Repor a divisão igual? A revisão personalizada permanece no histórico."))void save(null,null);}}>Repor divisão igual</button>}
     {settings.revision>0&&<button className={officeSecondary} type="button" disabled={historyBusy} onClick={()=>history?setHistory(null):void loadHistory()}>{historyBusy?"A consultar…":history?"Fechar histórico":"Histórico de quotas"}</button>}
     {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
     {history&&<div className="space-y-2 border-t pt-3"><h4 className="font-semibold">Histórico de quotas · apenas consulta</h4><p className="text-sm">Cada revisão conserva os valores guardados nessa altura. Os pagamentos atuais não são alterados ao consultar ou pré-preencher uma revisão.</p>
-      {history.revisions.map(r=><details key={r.revision} className="rounded-lg border p-3" open={mismatch&&r.revision===settings.revision}><summary className="cursor-pointer font-medium">Revisão {r.revision}{r.revision===settings.revision?" · atual":""}{r.created_at?" · "+new Date(r.created_at).toLocaleString("pt-PT",{timeZone:"Europe/Lisbon"}):""} · {r.quotas?formatMoney(Object.values(r.quotas).reduce((sum,v)=>sum+v,0)/100,r.currency):"Divisão igual"}</summary>{r.quotas&&<><dl className="mt-2 space-y-1 text-sm">{Object.entries(r.quotas).map(([id,cents])=><div key={id} className="flex justify-between gap-3"><dt>{history.names[id]||name(id)}{!ids.includes(id)&&" · "+id.slice(0,8)}</dt><dd>{formatMoney(cents/100,r.currency)}</dd></div>)}</dl>{r.currency===detail.summary.currency&&<button type="button" className={officeSecondary+" mt-2"} disabled={busy} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(r.quotas!)})}>Usar valores como ponto de partida</button>}</>}</details>)}
+      {history.revisions.map(r=><details key={r.revision} className="rounded-lg border p-3" open={mismatch&&r.revision===settings.revision}><summary className="cursor-pointer font-medium">Revisão {r.revision}{r.revision===settings.revision?" · atual":""}{r.created_at?" · "+new Date(r.created_at).toLocaleString("pt-PT",{timeZone:"Europe/Lisbon"}):""} · {r.quotas?formatMoney(Object.values(r.quotas).reduce((sum,v)=>sum+v,0)/100,r.currency):"Divisão igual"}</summary>{r.quotas&&<><dl className="mt-2 space-y-1 text-sm">{Object.entries(r.quotas).map(([id,cents])=><div key={id} className="flex justify-between gap-3"><dt>{history.names[id]||name(id)}{!ids.includes(id)&&" · "+id.slice(0,8)}</dt><dd>{formatMoney(cents/100,r.currency)}</dd></div>)}</dl>{r.currency===detail.summary.currency&&<button type="button" className={officeSecondary+" mt-2"} disabled={editBlocked} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(r.quotas!)})}>Usar valores como ponto de partida</button>}</>}</details>)}
       {history.nextOffset!==null&&<button type="button" className={officeSecondary} disabled={historyBusy} onClick={()=>void loadHistory(history.nextOffset!)}>Ver revisões anteriores</button>}
     </div>}
-    {receipts.length>0 && <div><h4 className="font-semibold">Pagamentos e reembolsos</h4>
+    {receipts.length>0 && <details open={pending>0||edit?.receipt!=null||undefined}><summary className="cursor-pointer font-semibold">Atribuições de pagamentos · {receipts.length} movimento(s){pending>0?" · "+pending+" por atribuir":""}</summary>
       <ul className="divide-y">{receipts.map(r=><li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-        <span>{formatFinanceDate(r.paid_on)} · {receiptKinds[r.kind]} · {formatMoney(r.amount,detail.summary.currency)}{r.reference && " · "+r.reference}</span>
-        <button type="button" disabled={busy} className={officeSecondary} onClick={()=>setEdit({receipt:r,target:Math.round(r.amount*100),fields:asFields(attributed(r,settings,ids) ?? {})})}>{attributed(r,settings,ids)?"Editar atribuição":"Atribuir"}</button>
-      </li>)}</ul></div>}
+        <div><span className="font-medium">{formatFinanceDate(r.paid_on)} · {formatMoney(r.amount,detail.summary.currency)}</span> <span className="text-slate-500">· {receiptKinds[r.kind]}{r.reference && " · "+r.reference}</span><p className="text-xs text-slate-500">{Object.entries(attributed(r,settings,ids)??{}).map(([id,cents])=>name(id)+" · "+money(cents)).join(" / ")||"Sem atribuição"}</p></div>
+        <button type="button" disabled={editBlocked} className={officeSecondary} onClick={()=>setEdit({receipt:r,target:Math.round(r.amount*100),fields:asFields(attributed(r,settings,ids) ?? {})})}>{attributed(r,settings,ids)?"Editar atribuição":"Atribuir"}</button>
+      </li>)}</ul></details>}
     {edit && <form className="space-y-3 border-t pt-3" onSubmit={submit}>
       <h4 className="font-semibold">{edit.receipt ? receiptKinds[edit.receipt.kind]+" · "+formatFinanceDate(edit.receipt.paid_on) : "Quotas da viagem"} · {money(edit.target)}</h4>
       {!edit.receipt&&<p className="text-sm">Total introduzido: {money(ids.reduce((sum,id)=>sum+Math.round(Number(edit.fields[id]||0)*100),0))} · Total a atingir: {money(edit.target)}. Só será guardado quando a soma coincidir com a reserva.</p>}
@@ -147,7 +165,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
       <button type="button" className={officeSecondary} onClick={()=>setEdit({...edit,fields:asFields(equalShares(edit.target,ids))})}>Distribuir igualmente</button>
       <div className="grid gap-2 sm:grid-cols-2">{ids.map(id=><label key={id} className="text-sm">{name(id)} ({detail.summary.currency})
         <input type="number" min="0" max={edit.target/100} step="0.01" className={officeInput} value={edit.fields[id] ?? ""} onChange={e=>setEdit({...edit,fields:{...edit.fields,[id]:e.target.value}})}/></label>)}</div>
-      <div className="flex flex-wrap gap-2"><button disabled={busy} className={officeSecondary}>Guardar divisão</button>
+      <div className="flex flex-wrap gap-2"><button disabled={editBlocked} className={officeSecondary}>Guardar divisão</button>
         <button disabled={busy} type="button" className={officeSecondary} onClick={()=>setEdit(null)}>Cancelar</button>
         {edit.receipt && attributed(edit.receipt,settings,ids) && <button disabled={busy} type="button" className={officeSecondary} onClick={()=>void save(null,edit.receipt)}>Retirar atribuição</button>}
       </div>

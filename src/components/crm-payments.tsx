@@ -160,6 +160,31 @@ function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Edi
   </form>;
 }
 
+function QuickTravelerPayment({payerId,detail,busy,error,onSubmit,onClose}:{payerId:string;detail:FinanceDetail;busy:boolean;error:string;onSubmit:Mutation;onClose:()=>void}){
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(busy)return;
+    const values=Object.fromEntries(new FormData(event.currentTarget).entries());
+    await onSubmit("receipt_save",{...values,kind:"customer_payment",payer_id:payerId}).catch(()=>{});
+  }
+  return <form className="space-y-3 rounded-xl border border-orange-300 p-3" onSubmit={submit}>
+    <h5 className="font-semibold">Registar pagamento · {detail.traveler_names?.[payerId] || "Viajante selecionado"}</h5>
+    {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <label className={field}>Valor ({detail.summary.currency})<input autoFocus name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required className={input}/></label>
+      <label className={field}>Data<input name="paid_on" type="date" required max={todayInLisbon()} defaultValue={todayInLisbon()} className={input}/></label>
+      <label className={field}>Meio<select name="method" defaultValue="transfer" className={input}>{Object.entries(receiptMethods).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      <label className={field}>Confirmado por<select name="received_by" defaultValue="agency" className={input}>{Object.entries(receiptParties).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+    </div>
+    <details><summary className="cursor-pointer text-sm font-medium">Referência, comprovativo e notas (opcional)</summary><div className="mt-2 grid gap-2 sm:grid-cols-2">
+      <label className={field}>Referência<input name="reference" maxLength={160} className={input}/></label>
+      <label className={field}>Comprovativo<select name="document_id" defaultValue="" className={input}><option value="">Sem comprovativo associado</option>{detail.files.map(file=><option key={file.id} value={file.id}>{file.file_name}</option>)}</select></label>
+      <label className={field+" sm:col-span-2"}>Notas<textarea name="notes" maxLength={2000} rows={2} className={input}/></label>
+    </div></details>
+    <div className="flex flex-wrap gap-2"><button disabled={busy} className={primary}>{busy?"A guardar…":"Guardar pagamento"}</button><button type="button" disabled={busy} className={secondary} onClick={onClose}>Cancelar</button></div>
+  </form>;
+}
+
 export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab}) {
   const [detail,setDetail]=useState<FinanceDetail|null>(null);
   const [editor,setEditor]=useState<Editor|null>(null);
@@ -209,7 +234,9 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const summary=detail.summary,currency=summary.currency;
   const hasOutstandingBalance=(summary.balance??0)>0;
   const isSettled=summary.balance!==null&&!hasOutstandingBalance;
-  const nextPayment = detail.schedule.filter(item => item.amount_remaining > 0).sort((a,b) => a.due_on.localeCompare(b.due_on))[0];
+  const pendingDates = detail.schedule.filter(item => item.amount_remaining > 0).sort((a,b) => a.due_on.localeCompare(b.due_on));
+  const nextDate=pendingDates[0]?.due_on;
+  const nextPayment=nextDate?{due_on:nextDate,amount_remaining:pendingDates.filter(item=>item.due_on===nextDate).reduce((cents,item)=>cents+Math.round(item.amount_remaining*100),0)/100}:undefined;
   const scheduledBalance=detail.schedule.reduce((total,item)=>total+item.amount_remaining,0);
   const insuranceSales = summary.insurance_sales ?? 0;
   const unscheduledBalance=Math.max(0,roundEuro((summary.balance??0)-scheduledBalance));
@@ -234,6 +261,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const stale=Boolean(previous&&(previous.total_amount!==summary.total_amount||previous.adults!==detail.adults||previous.children_count!==detail.children_count));
   const calculator = editor?.type==="commission"&&<TripCommissionCalculator initialValues={initialValues} theme={theme} financial={{base:summary.total_amount, discount:summary.applied_discount ?? 0, extras:insuranceSales}}
         onSave={(inputs,apply_to_total)=>mutate("commission_save",{inputs,apply_to_total})}/>;
+  const payerEditor=editor?.type==="receipt"&&!editor.item&&editor.payerId?editor.payerId:undefined;
   const inlineEditor = editor && editor.type !== "commission" ? <div className="w-full">
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     <PaymentEditor key={editor.type + ("item" in editor ? editor.item?.id || "new" : "")} editor={editor}
@@ -253,7 +281,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       <MoneyCard label="Já recebido após reembolsos" value={formatMoney(summary.customer_net,currency)}/>
       <MoneyCard label={summary.balance!==null&&summary.balance<0?"Recebido a mais":"Em falta"} value={formatMoney(summary.balance===null?null:Math.abs(summary.balance),currency)}/>
     </div>
-    {nextPayment && <p className="text-sm font-semibold">Próximo pagamento previsto · {formatFinanceDate(nextPayment.due_on)} · {formatMoney(nextPayment.amount_remaining,currency)}</p>}
+    {nextPayment && <p className="text-sm font-semibold">Próximo prazo · {formatFinanceDate(nextPayment.due_on)} · {formatMoney(nextPayment.amount_remaining,currency)} ainda por receber</p>}
     <div className="flex flex-wrap gap-2">
       {currency==="EUR" && section==="payments" && !summary.archived_at && <button type="button" className={detail.commission ? secondary : primary} disabled={busy} aria-expanded={editor?.type==="commission"} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever custo e comissão":"Definir custo e comissão"}</button>}
       <button className={summary.total_amount===null && currency!=="EUR" ? primary : secondary} disabled={busy} onClick={()=>setEditor({type:"total"})}>{summary.total_amount===null?"Definir total da reserva":"Editar total da reserva"}</button>
@@ -262,14 +290,15 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     </div>
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
-    {(editor?.type==="total" || (editor?.type==="schedule" && !editor.item) || (editor?.type==="receipt" && !editor.item && editor.commission===undefined)) && inlineEditor}
-    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy}
+    {(editor?.type==="total" || (editor?.type==="schedule" && !editor.item) || (editor?.type==="receipt" && !editor.item && editor.commission===undefined && !payerEditor)) && inlineEditor}
+    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy} activePayer={payerEditor} paymentEditor={payerEditor?<QuickTravelerPayment key={payerEditor} payerId={payerEditor} detail={detail} busy={busy} error={error} onSubmit={mutate} onClose={()=>{setEditor(null);setError("");}}/>:null}
       scheduleRemainder={canSchedule && unscheduledReservation > 0 ? {
         balance:unscheduledReservation, earliest:latestPendingDate,
         save:due_on=>mutate("schedule_save",{label:"Pagamento",amount:remainingPlanAmount,due_on}),
       } : undefined} onPay={payerId=>{
-      setEditor({type:"receipt",payerId});
-      requestAnimationFrame(()=>document.querySelector<HTMLInputElement>("#receipt-"+tripId+" input[name=amount]")?.focus());
+      if(busy)return;
+      setError("");
+      setEditor(current=>current?.type==="receipt"&&current.payerId===payerId?null:{type:"receipt",payerId});
     }}/>
     <details className={panel}><summary className="cursor-pointer font-semibold">Ver detalhe do total a cobrar</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
