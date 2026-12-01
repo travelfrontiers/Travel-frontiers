@@ -45,18 +45,26 @@ export function buildActions({today,now,payments,leads,proposals,trips,tasks,ser
  }
  return output.sort((a,b)=>a.priority-b.priority||a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
 }
+export function paymentFingerprint(action){
+ return action.kind==="payment"?action.key+":"+action.date:null;
+}
+export function includeNewPayments(actions,previouslyNotified=[]){
+ const seen=new Set(previouslyNotified);
+ return actions.map(a=>a.kind==="payment"&&a.days>=0&&a.days<=7&&!seen.has(paymentFingerprint(a))?{...a,notify:true}:a);
+}
 export function makeMessage(actions,today,legacyClaimed){
  const eligible=actions.filter(a=>a.notify&&!(legacyClaimed&&a.kind==="payment"&&[7,0,-1].includes(a.days)));
- if(!eligible.length)return {text:"",count:0,shown:0};
+ if(!eligible.length)return {text:"",count:0,shown:0,payments:[]};
  const escape=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
  const heading="Travel Frontiers · Operações\n"+today.split("-").reverse().join("/")+" · "+eligible.length+" ação(ões)\n";
- const sections=[];let length=heading.length+250;
+ const sections=[],payments=[];let length=heading.length+250;
  for(const a of eligible){
    const when=a.days===0?"Hoje":a.days<0?"Em atraso há "+Math.abs(a.days)+" dia(s)":"Daqui a "+a.days+" dia(s)";
    const line="\n"+(a.priority===1?"🔴":a.priority===2?"🟠":"📅")+" <b>"+escape(a.title)+"</b> · "+when+"\n"+escape(a.detail)+"\n<a href=\""+escape(a.url)+"\">Abrir ficha</a>\n";
    if(length+line.length>3800)break;
    sections.push(line);length+=line.length;
+   const fingerprint=paymentFingerprint(a);if(fingerprint)payments.push(fingerprint);
  }
  const omitted=eligible.length-sections.length;
- return {text:heading+sections.join("")+(omitted?"\n+"+omitted+" ações · <a href=\"https://promo.travelfrontiers.pt/admin/crm\">Consultar CRM</a>":""),count:eligible.length,shown:sections.length};
+ return {text:heading+sections.join("")+(omitted?"\n+"+omitted+" ações · <a href=\"https://promo.travelfrontiers.pt/admin/crm\">Consultar CRM</a>":""),count:eligible.length,shown:sections.length,payments};
 }

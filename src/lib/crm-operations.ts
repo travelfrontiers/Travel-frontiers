@@ -1,7 +1,7 @@
 import {supabaseAdminConfig} from "@/lib/crm-api";
 import {rows} from "@/lib/crm-office-api";
 import {addDays,lisbonDay} from "@/lib/crm-calendar";
-import {buildActions,makeMessage} from "@/lib/crm-operations-engine.mjs";
+import {buildActions,makeMessage,includeNewPayments} from "@/lib/crm-operations-engine.mjs";
 type Config=NonNullable<ReturnType<typeof supabaseAdminConfig>>;
 const bucket="crm-payment-reminder-deliveries";
 export async function operationsSnapshot(db:Config){
@@ -19,8 +19,8 @@ export async function operationsSnapshot(db:Config){
 }
 const object=(db:Config,name:string)=>db.url+"/storage/v1/object/"+bucket+"/"+name+".json";
 async function errorText(r:Response){const b=await r.json().catch(()=>({}));return String(b.error||"")+" "+String(b.message||"");}
-async function claim(db:Config,name:string){
- const insert=()=>fetch(object(db,name),{method:"POST",headers:{...db.headers,"x-upsert":"false"},body:JSON.stringify({name}),cache:"no-store"});
+async function claim(db:Config,name:string,payments:string[]=[]){
+ const insert=()=>fetch(object(db,name),{method:"POST",headers:{...db.headers,"x-upsert":"false"},body:JSON.stringify({name,payments}),cache:"no-store"});
  let r=await insert(),e=r.ok?"":await errorText(r);
  if(/bucket.*not found|NoSuchBucket/i.test(e)){
   const created=await fetch(db.url+"/storage/v1/bucket",{method:"POST",headers:db.headers,body:JSON.stringify({id:bucket,name:bucket,public:false,allowed_mime_types:["application/json"]})});
@@ -31,13 +31,14 @@ async function claim(db:Config,name:string){
  if(r.status===409||/already exists|duplicate/i.test(e))return false;
  throw Error("claim");
 }
-async function exists(db:Config,name:string){
+async function deliveryRecord(db:Config,name:string):Promise<{payments?:string[]}|null>{
  const r=await fetch(db.url+"/storage/v1/object/authenticated/"+bucket+"/"+name+".json",{headers:db.headers,cache:"no-store"});
- if(r.ok)return true;
+ if(r.ok){const record=await r.json();if(!record||typeof record!=="object")throw Error("delivery_record");return record;}
  const e=await errorText(r);
- if(r.status===404||/not found|NoSuchBucket|NoSuchKey/i.test(e))return false;
+ if(r.status===404||/not found|NoSuchBucket|NoSuchKey/i.test(e))return null;
  throw Error("delivery_lookup");
 }
+async function exists(db:Config,name:string){return (await deliveryRecord(db,name))!==null;}
 export function operationsConfigured(){return Boolean(process.env.CRM_OPERATIONS_BOT_TOKEN?.trim());}
 export async function deliverOperations(db:Config){
  const token=process.env.CRM_OPERATIONS_BOT_TOKEN?.trim(),chat=(process.env.CRM_OPERATIONS_CHAT_ID||process.env.CRM_TELEGRAM_CHAT_ID)?.trim();
@@ -45,7 +46,10 @@ export async function deliverOperations(db:Config){
  const snapshot=await operationsSnapshot(db),day=snapshot.today,name="ops-"+day;
  if(await exists(db,name+"-sent"))return {sent:0,alreadyDelivered:true};
  const legacy=await exists(db,day);
- const message=makeMessage(snapshot.actions,day,legacy);
+ // Read confirmed deliveries only. A changed due date gets a new fingerprint.
+ const recent=await Promise.all(Array.from({length:7},(_,i)=>deliveryRecord(db,"ops-"+addDays(day,-i-1)+"-sent")));
+ const seen=recent.flatMap(record=>Array.isArray(record?.payments)?record.payments:[]);
+ const message=makeMessage(includeNewPayments(snapshot.actions,seen),day,legacy);
  if(!message.count)return {sent:0,actions:0};
  if(!await claim(db,name)){
   if(await exists(db,name+"-sent"))return {sent:0,alreadyDelivered:true};
@@ -58,6 +62,6 @@ export async function deliverOperations(db:Config){
   if(response.status>=400&&response.status<500&&result.ok===false)await fetch(object(db,name),{method:"DELETE",headers:db.headers});
   throw Error("telegram");
  }
- if(!await claim(db,name+"-sent")&&!await exists(db,name+"-sent"))throw Error("delivery_marker");
+ if(!await claim(db,name+"-sent",message.payments)&&!await exists(db,name+"-sent"))throw Error("delivery_marker");
  return {sent:1,actions:message.count,shown:message.shown};
 }
