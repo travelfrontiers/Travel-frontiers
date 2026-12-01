@@ -235,6 +235,7 @@ export default function CrmStudioTool() {
   const [movingLeadId, setMovingLeadId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [protectedDelete,setProtectedDelete]=useState<string|null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
@@ -838,17 +839,28 @@ export default function CrmStudioTool() {
     finally { setSaving(false); }
   }
 
-  async function deleteTrip(trip: Trip) {
-    const confirmed = window.confirm(`Apagar a viagem “${trip.destination || "Destino por definir"}”? A ficha da viagem, os ${trip.services.length} serviços/reservas e as ${trip.tasks.length} tarefas da checklist serão removidos. Os clientes e o pedido comercial associado permanecem. Esta ação não pode ser anulada.`);
-    if (!confirmed) return;
-    setSaving(true); setError("");
-    try {
-      const response = await authorizedFetch(`/api/crm/trips/${trip.id}`, { method: "DELETE" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Não foi possível apagar a viagem.");
-      setTrips((current) => current.filter((entry) => entry.id !== trip.id));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível apagar a viagem."); }
-    finally { setSaving(false); }
+  async function deleteTrip(trip: Trip,force=false) {
+    if(saving)return;
+    let confirmation:string|null=null;
+    if(force){
+      const expected=trip.reference?.trim()||"APAGAR";
+      confirmation=window.prompt(`Eliminar definitivamente a viagem “${trip.destination||"Viagem"}”? Os pagamentos, prestações, comissões, descontos, serviços e tarefas sairão do CRM. Uma cópia financeira privada ficará para recuperação. Os clientes, propostas, emails e ficheiros físicos do NAS/Drive serão preservados. Isto não cancela a reserva na agência, nem devolve dinheiro.\n\nEscreve ${expected} para confirmar.`);
+      if(confirmation!==expected)return;
+    }else if(!window.confirm(`Apagar a viagem “${trip.destination || "Destino por definir"}”? Os clientes e o pedido comercial associado permanecem. Esta ação não pode ser anulada pelo CRM.`))return;
+    setSaving(true);setError("");
+    try{
+      const response=await authorizedFetch(`/api/crm/trips/${trip.id}${force?"?force=1":""}`,force?{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmation})}:{method:"DELETE"});
+      const result=await response.json();
+      if(!response.ok){
+        if(!force&&result.code==="trip_has_finance")setProtectedDelete(trip.id);
+        throw Error(result.error||"Não foi possível apagar a viagem.");
+      }
+      setProtectedDelete(null);
+      setTrips(current=>current.filter(entry=>entry.id!==trip.id));
+      setSelected(null);
+      await refreshAfterFinance();
+    }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível apagar a viagem.");}
+    finally{setSaving(false);}
   }
 
   async function deleteTripService(trip: Trip, service: TripService) {
@@ -1341,6 +1353,7 @@ export default function CrmStudioTool() {
                   <button type="button" disabled={saving} className={archiveButton} onClick={() => void changeArchive(trip, "trips")}>{trip.archived_at ? "Restaurar viagem" : "Arquivar viagem"}</button>
                   <button type="button" disabled={saving} onClick={() => void deleteTrip(trip)}
                     className="rounded-full border border-red-200 px-4 py-2 text-xs font-semibold text-red-700 disabled:opacity-60">Apagar viagem</button>
+                  {protectedDelete===trip.id&&<button type="button" disabled={saving} onClick={()=>void deleteTrip(trip,true)} className="rounded-full bg-red-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">Apagar definitivamente</button>}
                 </div>
               </details>
             </header>

@@ -142,6 +142,24 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   if (!config) return NextResponse.json({ error: "A ligação segura à base de dados não está configurada." }, { status: 503 });
 
   try {
+    if(request.nextUrl.searchParams.get("force")==="1"){
+      const raw=await request.text();
+      if(raw.length>1024)return NextResponse.json({error:"Confirmação inválida."},{status:400});
+      let body:unknown;
+      try{body=JSON.parse(raw);}catch{return NextResponse.json({error:"Confirmação inválida."},{status:400});}
+      const confirmation=body&&typeof body==="object"&&"confirmation" in body?body.confirmation:null;
+      if(typeof confirmation!=="string"||!confirmation||confirmation.length>80)return NextResponse.json({error:"Confirmação inválida."},{status:400});
+      const result=await fetch(config.url+"/rest/v1/rpc/crm_confirmed_delete_trip",{method:"POST",headers:config.headers,cache:"no-store",body:JSON.stringify({p_trip_id:id,p_confirmation:confirmation})});
+      if(!result.ok){
+        const e=await result.json().catch(()=>({})) as {code?:string;message?:string};
+        if(e.message?.includes("invalid_delete_confirmation"))return NextResponse.json({error:"O localizador não coincide. Nenhuma alteração foi guardada."},{status:409});
+        if(e.message?.includes("trip_not_found"))return NextResponse.json({error:"A viagem já não existe."},{status:404});
+        if(e.code==="PGRST202"||e.code==="42883")return NextResponse.json({error:"A eliminação protegida ainda não está ativada na base de dados. Nenhum registo foi apagado."},{status:503});
+        return NextResponse.json({error:"Não foi possível concluir a eliminação protegida. A transação foi anulada."},{status:409});
+      }
+      if(await result.json()!==true)return NextResponse.json({error:"Não foi possível confirmar a eliminação. Atualiza a lista."},{status:502});
+      return NextResponse.json({ok:true},{headers:{"Cache-Control":"private, no-store"}});
+    }
     const response = await fetch(`${config.url}/rest/v1/crm_trips?id=eq.${encodeURIComponent(id)}&select=id`, {
       method: "DELETE",
       headers: { ...config.headers, Prefer: "return=representation" },
@@ -149,8 +167,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     });
     if (!response.ok) {
       const error = await response.json().catch(() => null) as { message?: string } | null;
-      if (error?.message?.includes("trip_has_finance")) {
-        return NextResponse.json({ error: "Esta viagem tem dados financeiros. Usa Arquivar viagem para a retirar da lista e conservar os registos." }, { status: 409 });
+      if (error?.message?.includes("trip_has_finance")||error?.message?.includes("crm_trip_discounts_trip_id_fkey")||error?.message?.includes("crm_commission_reviews_trip_id_fkey")) {
+        return NextResponse.json({ code:"trip_has_finance",error: "Esta viagem tem dados financeiros. Podes arquivar ou confirmar a eliminação definitiva." }, { status: 409 });
       }
       console.error("CRM trip delete failed", response.status);
       return NextResponse.json({ error: "Não foi possível apagar a viagem." }, { status: 502 });
