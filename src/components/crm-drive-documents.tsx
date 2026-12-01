@@ -4,6 +4,8 @@ import { chooseDriveFiles, driveDocumentTypes, type DrivePickerConfig } from "@/
 import { officeSecondary } from "@/lib/crm-office-types";
 import { authorizeDrive, drive, loadGoogle } from "@/lib/crm-drive-client";
 import { uploadCrmDriveFile } from "@/lib/crm-drive-upload";
+import { uploadNasFile, finalizeNasFile, type NasPending } from "@/lib/crm-nas-client";
+import CrmStoredDocument from "./crm-stored-document";
 type StoredFile = { id: string; drive_file_id: string; file_name: string; mime_type: string };
 type ProposalFile = { proposal_id: string; version: number; proposal_title: string; file_name: string; drive_file_id: string };
 type DriveSelection = { id: string; name: string; mimeType: string; source: "upload" | "picker" };
@@ -18,6 +20,8 @@ async function folder(token: string, entity: string, name: string, parent?: stri
 export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple }: {
   authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile, original?: File) => void | Promise<void>; onChooseLinked?: (file: StoredFile) => void; multiple?: boolean;
 }) {
+  const [nasEnabled,setNasEnabled]=useState(false);
+  const [nasPending,setNasPending]=useState<{pending:NasPending;original:File}|null>(null);
   const [proposalFiles, setProposalFiles] = useState<ProposalFile[]>([]);
   const [files, setFiles] = useState<StoredFile[]>([]);
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
@@ -34,13 +38,17 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     const query = new URLSearchParams();
     query.set(tripId ? "trip_id" : "client_id", tripId || clientId || "");
     if (includeProposalFiles) query.set("proposals", "1");
-    authorizedFetch("/api/crm/drive?" + query).then(async (response) => {
+    Promise.all([authorizedFetch("/api/crm/drive?" + query), authorizedFetch("/api/crm/nas")]).then(async ([response,nasResponse]) => {
+      const nas=await nasResponse.json();
+      if(!nasResponse.ok)throw Error(nas.error||"Não foi possível verificar o armazenamento.");
+      if(!cancelled)setNasEnabled(nas.writeEnabled===true);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível carregar os documentos.");
       if (cancelled) return;
       setProposalFiles(result.proposalFiles || []);
       setFiles(result.files); setGoogleClientId(result.clientId); setPicker(result.picker || null);
-      if (result.clientId) { await loadGoogle(); if (!cancelled) setReady(true); }
+      if (nas.writeEnabled===true) {if(!nas.configured)throw Error("Armazenamento NAS não configurado. Não foi utilizado o Drive.");setReady(true);}
+      else if (result.clientId) { await loadGoogle(); if (!cancelled) setReady(true); }
     }).catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Não foi possível ligar ao Drive."); });
     return () => { cancelled = true; pickerRequest.current?.abort(); };
   }, [authorizedFetch, tripId, clientId, includeProposalFiles]);
@@ -67,15 +75,26 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
   }
 
   async function upload() {
-    if ((!selected.length && !pending) || !googleClientId) return;
+    if ((!selected.length && !pending && !nasPending) || (!nasEnabled && !googleClientId)) return;
     if (selected.some(file => !driveDocumentTypes.includes(file.type) || file.size > 20 * 1024 * 1024 || file.size === 0)) {
       setError("Escolhe um PDF, JPG ou PNG até 20 MB."); return;
     }
     setBusy(true); setError(""); setMessage("");
     try {
-      if (pending) await associate(pending, pending.source === "upload" ? selected[0] : undefined);
+      if(nasEnabled){
+        const finish=async (receipt:NasPending,original:File)=>{
+          const saved=await finalizeNasFile(authorizedFetch,receipt);
+          setNasPending(null);setFiles(current=>[saved,...current.filter(item=>item.id!==saved.id)]);
+          setSelected(current=>current.filter(item=>item!==original));
+          setMessage("Ficheiro guardado no NAS e associado à ficha.");
+          await onUploaded?.(saved,original);
+        };
+        if(nasPending){await finish(nasPending.pending,nasPending.original);}
+        else for(const file of selected){const receipt=await uploadNasFile(authorizedFetch,file,{tripId,clientId});setNasPending({pending:receipt,original:file});await finish(receipt,file);}
+      }
+      else if (pending) await associate(pending, pending.source === "upload" ? selected[0] : undefined);
       else {
-        const token = await authorizeDrive(googleClientId);
+        const token = await authorizeDrive(googleClientId!);
         const root = await folder(token, "root", "Travel Frontiers CRM");
         const destination = await folder(token, (tripId ? "trip-" + tripId : "client-" + clientId), (tripId ? "Viagem · " : "Cliente · ") + title, root);
         for (const file of selected) {
@@ -113,7 +132,7 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     }
   }
   async function unlink(file: StoredFile) {
-    if (!window.confirm("Retirar esta ligação da ficha? O ficheiro continua guardado no teu Google Drive.")) return;
+    if (!window.confirm("Retirar esta ligação da ficha? O ficheiro original não será apagado.")) return;
     setBusy(true); setError("");
     try {
       const response = await authorizedFetch("/api/crm/drive", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: file.id }) });
@@ -122,26 +141,24 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível retirar a ligação."); }
     finally { setBusy(false); }
   }
-  return <section className="mt-5 border-t border-slate-200 pt-4"><h4 className="text-sm font-semibold">Ficheiros no Google Drive</h4>
-    <p className="mt-1 text-xs text-slate-500">Pastas organizadas por ficha no teu Drive. Escolhe um ficheiro já no Drive ou envia um novo do teu dispositivo.</p>
+  return <section className="mt-5 border-t border-slate-200 pt-4"><h4 className="text-sm font-semibold">Documentos da ficha</h4>
+    <p className="mt-1 text-xs text-slate-500">{nasEnabled ? "Os novos ficheiros são guardados no NAS. Os documentos anteriores continuam disponíveis." : "Escolhe um ficheiro já no Drive ou envia um novo do teu dispositivo."}</p>
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {message && <p role="status" className="mt-2 text-sm text-emerald-700">{message}</p>}
-    <ul className="mt-3 space-y-2">{files.map((file) => <li key={file.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm"><a className="min-w-0 break-all font-medium text-orange-800 underline" href={`https://drive.google.com/file/d/${file.drive_file_id}/view`} target="_blank" rel="noreferrer">{file.file_name}</a>{onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="shrink-0 text-xs font-semibold underline">Usar como apólice</button>}<button type="button" disabled={busy} onClick={() => void unlink(file)} className="shrink-0 text-xs text-slate-600 underline">Retirar ligação</button></li>)}</ul>
+    <ul className="mt-3 space-y-2">{files.map((file) => <li key={file.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm"><CrmStoredDocument className="min-w-0 break-all font-medium text-orange-800 underline" id={file.drive_file_id} authorizedFetch={authorizedFetch}>{file.file_name}</CrmStoredDocument>{onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="shrink-0 text-xs font-semibold underline">Usar como apólice</button>}<button type="button" disabled={busy} onClick={() => void unlink(file)} className="shrink-0 text-xs text-slate-600 underline">Retirar ligação</button></li>)}</ul>
     {proposalFiles.length > 0 && <section className="mt-4">
       <h5 className="text-sm font-semibold">Documentos das propostas</h5>
       <ul className="mt-2 space-y-2">{proposalFiles.map(file => <li key={file.proposal_id + ":" + file.version}
         className="rounded-xl bg-slate-50 p-3 text-sm break-words">
         <p>{file.proposal_title} · versão {file.version}</p>
-        <a className="inline-flex min-h-11 items-center font-medium text-orange-800 underline"
-          href={`https://drive.google.com/file/d/${encodeURIComponent(file.drive_file_id)}/view`}
-          target="_blank" rel="noreferrer">{file.file_name}</a>
+        <CrmStoredDocument className="inline-flex min-h-11 items-center font-medium text-orange-800 underline" id={file.drive_file_id} authorizedFetch={authorizedFetch}>{file.file_name}</CrmStoredDocument>
       </li>)}</ul>
     </section>}
-    {picker && <button type="button" className={"mt-3 " + officeSecondary} disabled={!ready || busy || Boolean(pending)} onClick={() => void pick()}>Escolher do Google Drive</button>}
+    {!nasEnabled && picker && <button type="button" className={"mt-3 " + officeSecondary} disabled={!ready || busy || Boolean(pending)} onClick={() => void pick()}>Escolher do Google Drive</button>}
     {picking && <button type="button" className={"ml-2 mt-3 " + officeSecondary} onClick={() => pickerRequest.current?.abort()}>Cancelar seleção</button>}
     {pending && <p className="mt-2 text-xs text-slate-600">Por associar: {pending.name} <button type="button" disabled={busy} className="underline" onClick={() => { setPending(null); setError(""); }}>Cancelar associação</button></p>}
     {selected.length > 0 && <p className="mt-2 text-xs text-slate-600">Por guardar: {selected.map(file => file.name).join(", ")}</p>}
-    {!googleClientId ? <p className="mt-3 text-xs text-amber-800">A ligação ao Google Drive precisa de ser concluída na configuração do CRM.</p> :
-      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">PDF, JPG ou PNG · até 20 MB<input aria-label="Ficheiro para guardar no Drive" key={files.length} type="file" multiple={multiple} accept="application/pdf,image/jpeg,image/png" disabled={busy || Boolean(pending)} onChange={(event) => setSelected(Array.from(event.target.files ?? []))} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending ? "Concluir associação" : "Guardar no Drive"}</button></div>}
+    {!nasEnabled && !googleClientId ? <p className="mt-3 text-xs text-amber-800">A ligação ao Google Drive precisa de ser concluída na configuração do CRM.</p> :
+      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">PDF, JPG ou PNG · até 20 MB<input aria-label="Ficheiro para guardar" key={files.length} type="file" multiple={multiple} accept="application/pdf,image/jpeg,image/png" disabled={busy || Boolean(pending) || Boolean(nasPending)} onChange={(event) => setSelected(Array.from(event.target.files ?? []))} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending && !nasPending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending || nasPending ? "Concluir associação" : nasEnabled ? "Guardar no NAS" : "Guardar no Drive"}</button></div>}
   </section>;
 }

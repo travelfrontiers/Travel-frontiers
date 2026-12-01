@@ -7,6 +7,7 @@ import { agencyCopyAddress, parseEmailRecipients } from "@/lib/crm-email-recipie
 import type { EmailContext } from "@/lib/crm-email-context";
 import { officeButton as button, officeInput as input, officeSecondary as secondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { downloadCrmDrivePdf, loadGoogle } from "@/lib/crm-drive-client";
+import { downloadNasFile, isNasFile } from "@/lib/crm-nas-client";
 
 export type CrmEmailMessage = {
   id: string; direction: "in" | "out"; state: string; occurred_at: string;
@@ -49,10 +50,12 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
   useEffect(() => {
     if (open && !shortcut) void load().catch(cause => setError(cause.message));
   }, [open, load, recipientRevision, shortcut]);
-  const canDownload = Boolean(data?.driveClientId && data?.context.driveId);
+  const nasDocument = Boolean(data?.context.driveId && isNasFile(data.context.driveId));
+  const canDownload = Boolean(data?.context.driveId && (nasDocument || data.driveClientId));
   useEffect(() => {
+    if (nasDocument) {setDriveReady(true); return;}
     if (canDownload) void loadGoogle().then(() => setDriveReady(true), () => setDriveReady(false));
-  }, [canDownload]);
+  }, [canDownload,nasDocument]);
 
   function recipientsFor(current: EmailData | null) {
     return [...new Set(current?.context.contacts.flatMap(contact => contact.email ? [contact.email] : []) ?? [])].join(", ");
@@ -215,9 +218,10 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
               </label>
               {attachments[role]?.length ? <p className="break-all text-xs">{attachments[role]?.map(file => file.name).join(", ")} <button type="button" className="underline" onClick={() => setAttachments(current => ({ ...current, [role]: [] }))}>Retirar</button></p> : null}
               {role === "quote" && canDownload && <button type="button" className="text-sm underline" disabled={!driveReady || busy} onClick={() => void run(async () => {
-                const file = await downloadCrmDrivePdf(data.driveClientId!, data.context.driveId!, data.context.driveFileName || "Proposta.pdf");
+                const file = nasDocument ? await downloadNasFile(authorizedFetch,data!.context.driveId!,3_800_000) : await downloadCrmDrivePdf(data!.driveClientId!, data!.context.driveId!, data!.context.driveFileName || "Proposta.pdf");
+                if(file.type!=="application/pdf")throw Error("Escolhe um PDF.");
                 setAttachments(current => ({ ...current, quote: [file] }));
-              })}>Usar PDF associado no Drive</button>}
+              })}>Usar PDF associado</button>}
             </div>)}
           </fieldset>
           {missing.length > 0 && <p className="text-sm text-orange-800">Completa no texto os campos assinalados: {missing.map(field => field.replaceAll("_", " ")).join(", ")}.</p>}

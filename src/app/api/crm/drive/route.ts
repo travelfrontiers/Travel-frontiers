@@ -36,10 +36,11 @@ export async function GET(request: NextRequest) {
 }
 export async function POST(request: NextRequest) {
   if (!await isAuthorizedStudioUser(request)) return NextResponse.json({ error: "Acesso não autorizado." }, { status: 401 });
+  if (process.env.CRM_NAS_WRITE_ENABLED === "true") return NextResponse.json({error:"Os novos documentos devem ser guardados no NAS."},{status:409});
   let body: Record<string, unknown>;
   try { const parsed = await request.json(); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(); body = parsed; } catch { return NextResponse.json({ error: "Pedido inválido." }, { status: 400 }); }
   if (Boolean(body.trip_id) === Boolean(body.client_id) || !uuid(body.trip_id || body.client_id) ||
-      typeof body.drive_file_id !== "string" || !/^[A-Za-z0-9_-]{10,200}$/.test(body.drive_file_id) ||
+      typeof body.drive_file_id !== "string" || body.drive_file_id.startsWith("nas_") || !/^[A-Za-z0-9_-]{10,200}$/.test(body.drive_file_id) ||
       typeof body.file_name !== "string" || !body.file_name.trim() || body.file_name.length > 240 ||
       !["application/pdf","image/jpeg","image/png"].includes(String(body.mime_type))) return NextResponse.json({ error: "Ficheiro inválido." }, { status: 400 });
   const config = supabaseAdminConfig();

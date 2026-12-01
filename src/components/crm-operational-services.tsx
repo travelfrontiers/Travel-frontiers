@@ -2,6 +2,9 @@ import type { FormEvent, ReactNode } from "react";
 import { bookingClock, bookingStates, type BookingDetails } from "@/lib/crm-booking-details";
 import { officeButton, officeInput, officeSecondary } from "@/lib/crm-office-types";
 import { CrmBookingFields } from "./crm-booking-fields";
+import {nasIdFromUrl} from "@/lib/crm-nas-client";
+import type {AuthorizedFetch} from "@/lib/crm-office-types";
+import CrmStoredDocument from "./crm-stored-document";
 
 type Service = {
   id: string; title: string; service_type: string; provider: string | null; reference: string | null;
@@ -14,7 +17,8 @@ const date = (value: string | null | undefined) => value?.split("-").reverse().j
 const formattedOpening = (at: string, zone: string | undefined) =>
   new Intl.DateTimeFormat("pt-PT", { dateStyle: "short", timeStyle: "short", timeZone: zone || "Europe/Lisbon" }).format(new Date(at));
 
-export function CrmOperationalServices<T extends Service>({ type, items, tasks, saving, onSave, onDelete, onCheckin, finance, now }: {
+export function CrmOperationalServices<T extends Service>({ type, items, tasks, saving, onSave, onDelete, onCheckin, finance, now, authorizedFetch }: {
+  authorizedFetch: AuthorizedFetch;
   type: "flight" | "accommodation"; items: T[]; tasks: Task[]; saving: boolean; now: number;
   onSave: (event: FormEvent<HTMLFormElement>, service?: T) => void;
   onDelete: (service: T) => void; onCheckin: (id: string, completed: boolean) => void;
@@ -71,7 +75,7 @@ export function CrmOperationalServices<T extends Service>({ type, items, tasks, 
           {info.email && <a className="inline-flex min-h-11 items-center underline" href={"mailto:" + info.email}>Enviar email</a>}
           {info.phone && <a className="inline-flex min-h-11 items-center underline" href={"tel:" + info.phone.replace(/[^+\d]/g, "")}>Ligar ao hotel</a>}
           {info.checkin_url && info.checkin_verified === "yes" && status !== "cancelled" && !departed && <a className="inline-flex min-h-11 items-center underline" href={info.checkin_url} target="_blank" rel="noreferrer">Abrir check-in da companhia</a>}
-          {info.drive_url && <a className="inline-flex min-h-11 items-center underline" href={info.drive_url} target="_blank" rel="noreferrer">Abrir documento no Drive</a>}
+          {info.drive_url && (nasIdFromUrl(info.drive_url) ? <CrmStoredDocument className="inline-flex min-h-11 items-center underline" id={nasIdFromUrl(info.drive_url)!} authorizedFetch={authorizedFetch}>Abrir documento</CrmStoredDocument> : <a className="inline-flex min-h-11 items-center underline" href={info.drive_url} target="_blank" rel="noreferrer">Abrir documento</a>)}
         </div>
         {item.details && <details className="text-sm"><summary className="cursor-pointer font-semibold">Observações</summary><p className="whitespace-pre-wrap">{item.details}</p></details>}
         <details><summary className="cursor-pointer py-2 text-sm font-semibold">Editar {label}</summary>

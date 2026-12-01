@@ -7,6 +7,7 @@ import {identityFileLimit, identityFileTypes, scanClientDocument} from "@/lib/cr
 import {lisbonDay} from "@/lib/crm-calendar";
 import {missingIdentityFields, type DocumentReading} from "@/lib/crm-document-ocr";
 import {officeInput as input,officeButton as primary,officeSecondary as secondary,type AuthorizedFetch} from "@/lib/crm-office-types";
+import {downloadNasFile,isNasFile,type CrmStoredFile} from "@/lib/crm-nas-client";
 import CrmDocumentPreview, {documentReviewColumns, documentReviewLayout} from "./crm-document-preview";
 
 type ClientIdentity={id:string;full_name:string;birth_date?:string|null;updated_at:string};
@@ -32,6 +33,11 @@ export default function CrmDocumentScanner(props: ScannerProps) {
   const [scanning,setScanning]=useState(false);
   const [driveConfig, setDriveConfig] = useState<{clientId: string; picker: DrivePickerConfig} | null>(null);
   const [driveError, setDriveError] = useState("");
+  const [nasEnabled,setNasEnabled]=useState(false);
+  const [nasFiles,setNasFiles]=useState<CrmStoredFile[]>([]);
+  const [nasSelected,setNasSelected]=useState<string[]>([]);
+  const [nasError,setNasError]=useState("");
+  const clientId=client?.id;
   const { authorizedFetch } = props;
   const fileInput=useRef<HTMLInputElement>(null);
   const controller=useRef<AbortController|null>(null);
@@ -39,7 +45,25 @@ export default function CrmDocumentScanner(props: ScannerProps) {
   useEffect(()=>()=>controller.current?.abort(),[]);
 
   useEffect(() => {
-    if (!open || driveConfig) return;
+    if(!open)return;
+    let active=true;
+    setNasSelected([]);setNasFiles([]);setNasError("");
+    void (async()=>{
+      const response=await authorizedFetch("/api/crm/nas");
+      if(!response.ok)throw Error("Não foi possível consultar a configuração de armazenamento.");
+      const settings=await response.json();
+      if(active)setNasEnabled(settings.writeEnabled===true);
+      if(!clientId)return;
+      const list=await authorizedFetch("/api/crm/drive?"+new URLSearchParams({client_id:clientId}));
+      if(!list.ok)throw Error("Não foi possível consultar os documentos da ficha.");
+      const data=await list.json();
+      if(active)setNasFiles((data.files as CrmStoredFile[]).filter(file=>isNasFile(file.drive_file_id)&&Array.from(identityFileTypes).some(type=>type===file.mime_type)));
+    })().catch(cause=>{if(active)setNasError(cause.message);});
+    return()=>{active=false;};
+  },[open,clientId,authorizedFetch]);
+
+  useEffect(() => {
+    if (!open || driveConfig || nasEnabled) return;
     let active = true;
     authorizedFetch("/api/crm/drive?picker=1").then(async response => {
       if (!response.ok) throw new Error("Não foi possível carregar o seletor do Drive.");
@@ -49,7 +73,7 @@ export default function CrmDocumentScanner(props: ScannerProps) {
       if (active) setDriveConfig(config);
     }).catch(cause => { if (active) setDriveError(cause.message); });
     return () => { active = false; };
-  }, [open, driveConfig, authorizedFetch]);
+  }, [open, driveConfig, authorizedFetch,nasEnabled]);
 
   async function scan(getFiles: (signal: AbortSignal) => File[] | null | Promise<File[] | null>) {
     if (controller.current || saving || disabled) return;
@@ -96,6 +120,12 @@ export default function CrmDocumentScanner(props: ScannerProps) {
     const files = Array.from(fileInput.current?.files || []);
     if (fileInput.current) fileInput.current.value = "";
     void scan(() => files);
+  }
+
+  function scanNas() {
+    const ids=nasSelected.slice();
+    if(!ids.length||ids.length>2)return;
+    void scan(async signal=>{setProgress("A preparar os ficheiros do NAS…");return Promise.all(ids.map(id=>downloadNasFile(authorizedFetch,id,identityFileLimit,signal)));});
   }
 
   function scanDrive() {
@@ -147,11 +177,13 @@ export default function CrmDocumentScanner(props: ScannerProps) {
         <p className="text-xs text-slate-500">Até duas faces ou páginas, 15 MB por ficheiro. A leitura é feita neste navegador.</p>
         <div className="flex flex-wrap gap-2">
           <button className={primary} disabled={disabled||scanning||saving}>Ler documento</button>
-          <button type="button" className={secondary} disabled={disabled || scanning || saving || !driveConfig} onClick={scanDrive}>Escolher do Google Drive</button>
+          {!nasEnabled&&<button type="button" className={secondary} disabled={disabled || scanning || saving || !driveConfig} onClick={scanDrive}>Escolher do Google Drive</button>}
           {scanning&&<button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Interromper</button>}
         </div>
       </form>
-      {driveError && <p className="text-xs text-slate-600">{driveError} Podes usar um ficheiro do dispositivo.</p>}
+      {nasFiles.length>0&&<div className="space-y-2"><label className={field}>Documentos do NAS (até 2)<select multiple className={input} value={nasSelected} disabled={disabled||saving||scanning} onChange={event=>setNasSelected(Array.from(event.target.selectedOptions).map(option=>option.value).slice(0,2))}>{nasFiles.map(file=><option key={file.id} value={file.drive_file_id}>{file.file_name}</option>)}</select></label><button type="button" className={secondary} disabled={disabled||saving||scanning||!nasSelected.length} onClick={scanNas}>Ler documentos do NAS</button></div>}
+      {nasError&&<p role="alert" className="text-xs text-red-700">{nasError}</p>}
+      {!nasEnabled && driveError && <p className="text-xs text-slate-600">{driveError} Podes usar um ficheiro do dispositivo.</p>}
       {progress&&<p role="status" className="text-sm">{progress}</p>}
       {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className={documentReviewColumns}>

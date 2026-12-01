@@ -8,7 +8,7 @@ function secureUrl(value: string, driveOnly = false) {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password &&
-      (!driveOnly || url.host === "drive.google.com");
+      (!driveOnly || url.host === "drive.google.com" || (url.origin === "https://promo.travelfrontiers.pt" && url.pathname === "/admin/crm" && /^nas_[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(url.searchParams.get("document") || "") && !url.hash));
   } catch {
     return false;
   }
