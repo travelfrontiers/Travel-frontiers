@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { officeButton, officeInput, officeSecondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { formatMoney } from "@/lib/crm-finance";
 import CrmDriveDocuments from "./crm-drive-documents";
+import CrmStoredDocument from "./crm-stored-document";
+import {downloadNasFile,isNasFile,nasIdFromUrl,storedDocumentUrl} from "@/lib/crm-nas-client";
 import { authorizeDrive, downloadDriveFile, loadGoogle } from "@/lib/crm-drive-client";
 import { driveDocumentTypes } from "@/lib/crm-drive-picker";
 import type { BookingDetails } from "@/lib/crm-booking-details";
@@ -11,7 +13,7 @@ import type { ServiceFinance } from "@/lib/crm-service-finance";
 import { insurancePlans as plans, readInsuranceCertificate } from "@/lib/crm-insurance-certificate";
 
 type InsuranceDraft = { id: string; name: string; plan: string; reference: string };
-const policyUrl = (id: string) => "https://drive.google.com/file/d/" + encodeURIComponent(id) + "/view";
+const policyUrl = storedDocumentUrl;
 type Insurance = Partial<ServiceFinance> & { booking?: BookingDetails; id: string; title: string; reference: string | null; provider: string | null; details: string | null; starts_on: string | null; ends_on: string | null };
 const cents = (value: string) => Math.round(Number(value) * 100);
 const amount = (value: number) => (value / 100).toFixed(2);
@@ -36,6 +38,7 @@ async function readPolicyFile(file: File, onProgress: (message: string) => void)
 }
 
 async function getPolicyFile(authorizedFetch: AuthorizedFetch, id: string) {
+  if(isNasFile(id))return downloadNasFile(authorizedFetch,id,15*1024*1024);
   const response = await authorizedFetch("/api/crm/drive?picker=1");
   const { clientId } = await response.json();
   if (!response.ok || typeof clientId !== "string") throw new Error("A ligação ao Google Drive não está disponível.");
@@ -101,7 +104,7 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
     finally { setBusy(false); }
   }
   async function readLinkedPolicy() {
-    const linkedId = /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view(?:[?#].*)?$/.exec(saved?.booking?.drive_url ?? "")?.[1];
+    const linkedId = nasIdFromUrl(saved?.booking?.drive_url) || /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)\/view(?:[?#].*)?$/.exec(saved?.booking?.drive_url ?? "")?.[1];
     if (!linkedId) return;
     setBusy(true); setError(""); setNotice("A ler apólice…");
     try {
@@ -143,7 +146,7 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
   }
   return <div className="space-y-2"><form onSubmit={save} className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
     <h4 className="font-semibold sm:col-span-2">{service ? "Seguro registado" : draft ? "Rever dados da apólice" : "Adicionar seguro"}</h4>
-    {draft && <p className="text-sm sm:col-span-2"><a className="underline" href={policyUrl(draft.id)} target="_blank" rel="noreferrer">{draft.name}</a> · Confirma o NET Insure e o preço de venda.</p>}
+    {draft && <p className="text-sm sm:col-span-2"><CrmStoredDocument className="underline" id={draft.id} authorizedFetch={authorizedFetch}>{draft.name}</CrmStoredDocument> · Confirma o NET Insure e o preço de venda.</p>}
     <label className="text-sm">Seguro<select className={officeInput} value={plan} onChange={e => setPlan(e.target.value)} required>
       <option value="">Selecionar seguro</option>{plan && !plans.includes(plan) && <option value={plan}>{plan} (seleciona o plano)</option>}
       {plans.map(p => <option key={p}>{p}</option>)}
@@ -169,7 +172,7 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
     <div className="flex flex-wrap gap-2">
       <button type="button" className={officeSecondary} disabled={busy} onClick={() => setShowDrive(v => !v)}>{showDrive ? "Fechar documentos" : saved.booking?.drive_url ? "Substituir apólice" : "Adicionar apólice"}</button>
       {saved.booking?.drive_url && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void readLinkedPolicy()}>Ler apólice</button>}
-      {saved.booking?.drive_url && <a className={officeSecondary} href={saved.booking.drive_url} target="_blank" rel="noreferrer">Abrir apólice</a>}
+      {saved.booking?.drive_url && (nasIdFromUrl(saved.booking.drive_url) ? <CrmStoredDocument className={officeSecondary} id={nasIdFromUrl(saved.booking.drive_url)!} authorizedFetch={authorizedFetch}>Abrir apólice</CrmStoredDocument> : <a className={officeSecondary} href={saved.booking.drive_url} target="_blank" rel="noreferrer">Abrir apólice</a>)}
     </div>
     {showDrive && <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={title} onUploaded={linkPolicy} onChooseLinked={file => { void linkPolicy(file); }}/>}
   </div>}
@@ -184,10 +187,10 @@ export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onC
     const id = file.drive_file_id;
     if (services.some(service => service.booking?.drive_url === policyUrl(id))) return;
     let fields = { plan: "", reference: "" };
-    if (original) {
+    if (original || isNasFile(id)) {
       setReading("A ler " + file.file_name + "…");
       try {
-        fields = await readPolicyFile(original, setReading);
+        fields = await readPolicyFile(original || await getPolicyFile(authorizedFetch,id), setReading);
       } catch {
         // Keep any partial PDF fields so the remaining values can be entered in the draft.
       } finally {
