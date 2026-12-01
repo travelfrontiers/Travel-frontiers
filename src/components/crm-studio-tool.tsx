@@ -448,6 +448,23 @@ export default function CrmStudioTool() {
     goToView("clients"); setFocused(target);
     setClientSearch("");setClientFilter("");setClientLanguage("");
   }
+  // Notification URLs only navigate after the usual CRM login.
+  useEffect(()=>{
+    if(loading||!token||user?.email?.toLowerCase()!==adminEmail)return;
+    const url=new URL(window.location.href),type=url.searchParams.get("tf_action"),id=url.searchParams.get("tf_id"),tab=url.searchParams.get("tf_tab"),task=url.searchParams.get("tf_task");
+    const valid=(value:string|null):value is string=>Boolean(value&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value));
+    if(!type||!valid(id)||!["trip","lead","proposal"].includes(type))return;
+    if(type==="trip"){
+      if(!trips.some(t=>t.id===id)){setError("Esta viagem já não está disponível.");return;}
+      const targetTab:TripTab=tab==="payments"?"payments":tab==="flights"?"flights":tab==="tasks"?"tasks":"summary";
+      openTrip(id,targetTab,valid(task)&&targetTab==="tasks"?task:undefined);
+    }else if(type==="lead"){
+      if(!leads.some(l=>l.id===id)){setError("Este pedido já não está disponível.");return;}
+      goToView("pipeline");openTarget({type:"lead",id});
+    }else openTarget({type:"proposal",id});
+    for(const key of ["tf_action","tf_id","tf_tab","tf_task"])url.searchParams.delete(key);
+    window.history.replaceState(window.history.state,"",url.pathname+url.search+url.hash);
+  },[loading,token,user?.email,leads,trips]);
   function openTripProposals(id: string) {
     setProposalContext(null); setProposalId(""); setProposalStatusFilter(""); setProposalTripId(id); goToView("proposals");
   }

@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { supabaseAdminConfig } from "@/lib/crm-api";
 import { addDays, lisbonDay } from "@/lib/crm-calendar";
 import { privateJson, rows } from "@/lib/crm-office-api";
+import {operationsConfigured,deliverOperations} from "@/lib/crm-operations";
 
 export const runtime = "nodejs";
 
@@ -46,6 +47,11 @@ export async function GET(request: NextRequest) {
     return privateJson({error: "Acesso não autorizado."}, 401);
   }
   if (process.env.VERCEL_ENV !== "production") return privateJson({skipped: true});
+  // Existing cron provides fallback delivery if the NAS is offline. No second payment digest once the new bot is enabled.
+  if(operationsConfigured()){
+    const db=supabaseAdminConfig();if(!db)return privateJson({error:"CRM indisponível."},503);
+    try{return privateJson(await deliverOperations(db));}catch{return privateJson({error:"Entrega de operações não confirmada."},502);}
+  }
 
   const token = process.env.CRM_TELEGRAM_BOT_TOKEN?.trim();
   const chat = process.env.CRM_TELEGRAM_CHAT_ID?.trim();
