@@ -125,3 +125,8 @@ O CRM está publicado em `https://promo.travelfrontiers.pt/admin/crm`. O [guia d
   produção e o domínio público ficam fora desta entrega. A bateria SQL usa dados
   sintéticos numa base PostgreSQL descartável e inclui o teste
   `supabase/tests/crm_operational_trip_regression.sql`.
+
+
+## Nota de planeamento — 1 de dezembro de 2026 (sem entrega)
+
+A evolução da homepage/SEO foi aprovada apenas como direção visual; a execução permanece adiada a pedido do titular. Atribuição de origem do pedido, destino pré-preenchido e aviso pós-viagem para pedir feedback são propostas futuras, não funcionalidades entregues. Nenhuma alteração ao CRM, produção ou workflows nesta atualização documental. Consultar [plano website/SEO](TRAVEL_FRONTIERS_WEBSITE_SEO_PLAN.md) e [dependências de bots](TRAVEL_FRONTIERS_BOTS_ROADMAP.md). Confirmar a versão real de produção e dependências ao retomar; esta nota não certifica o estado das entregas posteriores ao histórico acima.
