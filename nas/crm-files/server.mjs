@@ -12,6 +12,11 @@ const types = new Set(['application/pdf','image/jpeg','image/png']);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 if (!/^[a-f0-9]{64}$/i.test(key) || !/^https:\/\/[^/]+$/.test(origin)) throw Error('Configure CRM_NAS_SIGNING_KEY and CRM_ORIGIN');
 await mkdir(root,{recursive:true,mode:0o700});
+// Fail at startup if the dedicated data mount is not writable by the non-root user.
+const probe=join(root,'.startup-'+randomUUID());
+const probeHandle=await open(probe,'wx',0o600);
+await probeHandle.close();
+await unlink(probe);
 function sign(payload) {
   const b = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return b+'.'+createHmac('sha256',key).update(b).digest('base64url');
