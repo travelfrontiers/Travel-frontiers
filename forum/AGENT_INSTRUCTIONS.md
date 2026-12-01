@@ -136,3 +136,8 @@ const posts = files.map(f => {
 fs.writeFileSync("./forum/posts/index.json", JSON.stringify(posts, null, 2));
 '
 ```
+
+
+## Decision log — 2026-12-01: deferred website/SEO evolution
+
+**NOT IMPLEMENTED; do not change the current publication contract yet.** The owner approved the editorial direction of the new homepage, but paused implementation until dependencies are resolved. Continue to use the current JSON + image + index contract and existing human review. The future static HTML generator must consume this existing source of truth, generate unique crawlable article URLs and real translated pages, metadata, canonical/hreflang, Article/BreadcrumbList and sitemap automatically. Validate old URL redirects, comments and social sharing, and do not change the bot before compatibility is verified. Tourism intelligence remains a separate input workflow, with genuinely new verified news, event-level multilingual deduplication and drafts for human approval. Do not invent personal travel experiences, photos, reviews, prices or translations; avoid automatic publishing without approval. Local agent documentation still needs synchronization when the Mac mini is available. See [website plan](../TRAVEL_FRONTIERS_WEBSITE_SEO_PLAN.md) and [bot roadmap](../TRAVEL_FRONTIERS_BOTS_ROADMAP.md). No agency changes or new APIs/accounts authorized.
