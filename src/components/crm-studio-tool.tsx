@@ -1444,7 +1444,7 @@ export default function CrmStudioTool() {
                 <CrmExistingTripPdf key={trip.id} tripId={trip.id} tripDates={trip} authorizedFetch={authorizedFetch}
                   onServicesImported={reloadTrips} />
               </div>
-              <CrmOperationalServices type={type} items={trip.services} tasks={trip.tasks} saving={saving} now={tripClock}
+              <CrmOperationalServices authorizedFetch={authorizedFetch} type={type} items={trip.services} tasks={trip.tasks} saving={saving} now={tripClock}
                 onSave={(event, service) => void saveTripService(event, trip, service)}
                 onDelete={service => void deleteTripService(trip, service)}
                 onCheckin={(id, completed) => void toggleCheckin(trip, id, completed)}
