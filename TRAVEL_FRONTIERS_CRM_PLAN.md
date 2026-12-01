@@ -248,3 +248,10 @@ A tarefa atual exclui SMTP/IMAP, templates de email e envio de comunicações. A
 - Retirar uma ligação do CRM mantém o ficheiro no Drive. A eliminação de uma ficha remove associações do CRM, não apaga ficheiros do Drive silenciosamente.
 - Não alterar nem limpar o PDF existente no Git, por instrução explícita do utilizador.
 - Consultar CRM_DELIVERY_STATUS.md para o estado e lacunas remanescentes; esta entrega não representa a conclusão de todo o plano.
+
+
+## Decisão de 1 de dezembro de 2026 — evolução do website e CRM (adiada)
+
+O titular aprovou a direção editorial da homepage, mas **não autorizou a implementação** enquanto resolve dependências. Consultar [plano de website e SEO](TRAVEL_FRONTIERS_WEBSITE_SEO_PLAN.md) e [mapa de bots](TRAVEL_FRONTIERS_BOTS_ROADMAP.md).
+
+Para uma fase futura, avaliar: destino pré-preenchido no pedido de orçamento existente; atribuição de origem (página, artigo, promoção/campanha) com consentimento e minimização; associação ao lead sem alterar o pipeline nem duplicar dados; tarefa privada de follow-up de opinião pós-viagem (proposta +2 dias, a confirmar) via assistente operacional, sem envio automático ao cliente. Preservar todas as rotinas atuais de finanças, comissões, OCR, documentos, pagamentos, autenticação e alertas. Não criar motores de pesquisa/reservas, alterações à agência, novas APIs ou despesas. Revalidar schema, permissões, dependências e produção antes de executar. Este registo não altera o estado funcional nem autoriza migrações/deploys.
