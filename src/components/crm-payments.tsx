@@ -320,7 +320,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
           <p className="text-sm text-slate-500">{currency==="EUR"?"Usa a calculadora para guardar a estimativa nesta viagem.":"A calculadora está disponível para viagens em euros."}</p></div>
         {currency==="EUR"&&<button className={primary} disabled={busy} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever cálculo":"Abrir calculadora"}</button>}
       </div>
-      <CrmCommissionReview detail={detail} today={today} busy={busy} onSave={mutate} onServices={onOpenServices}/>
+      <CrmCommissionReview authorizedFetch={authorizedFetch} detail={detail} today={today} busy={busy} onSave={mutate} onServices={onOpenServices}/>
       {detail.commission && <p className="text-sm font-semibold">Preço net da viagem · {formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</p>}
       {suggestEstimate && editor?.type!=="commission" && <div className="rounded-xl border border-slate-200 p-4">
         <p className="font-semibold">Comissão total sugerida · {formatMoney(initialValues.commission,currency)}</p>
