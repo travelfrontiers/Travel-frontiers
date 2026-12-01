@@ -1,5 +1,5 @@
-import CrmStoredDocument from "./crm-stored-document";
 "use client";
+import CrmStoredDocument from "./crm-stored-document";
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
 import {officeInput as input,officeButton as button,officeSecondary as secondary,proposalStatusLabels,type AuthorizedFetch,type OfficeClient,type OfficeLead,type OfficeTrip,type Proposal,type ProposalVersion,type EntityContext,type OpenTarget} from "@/lib/crm-office-types";
 import CrmEmailPanel, { type CrmEmailMessage } from "./crm-email-panel";
