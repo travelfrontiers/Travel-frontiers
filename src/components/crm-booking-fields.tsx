@@ -7,7 +7,7 @@ const labels = {
   flight_number: "N.º do voo", origin: "Aeroporto de origem", destination_airport: "Aeroporto de destino",
   pnr: "Localizador do voo / PNR", departure_time: "Hora local de partida", arrival_time: "Hora local de chegada",
   departure_zone: "Fuso da partida", arrival_zone: "Fuso da chegada", checkin_local: "Abertura confirmada do check-in (hora da partida)",
-  checkin_url: "Link oficial de check-in", checkin_verified: "Confirmei que é o site oficial da companhia", drive_url: "Link do documento no Google Drive",
+  checkin_url: "Link oficial de check-in", checkin_verified: "Confirmei que é o site oficial da companhia", drive_url: "Link do documento associado",
 };
 const inputTypes: Partial<Record<keyof typeof labels, string>> = {
   confirmed_on: "date", email: "email", phone: "tel", departure_time: "time", arrival_time: "time",
