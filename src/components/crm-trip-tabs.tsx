@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 
 const groups = [
@@ -30,6 +30,8 @@ export function CrmTripTabs({ id, active, onChange }: { id: string; active: Trip
 
 // Keep mounted editors alive when switching sections of the same trip.
 export function CrmTripPanel({ id, tab, active, children }: { id: string; tab: TripTab; active: TripTab; children: ReactNode }) {
+  const [visited,setVisited]=useState(active===tab||tab==="summary");
+  useEffect(()=>{if(active===tab)setVisited(true);},[active,tab]);
   return <section id={id + "-panel-" + tab} aria-label={sections.find(([key]) => key === tab)?.[1]}
-    hidden={active !== tab}>{children}</section>;
+    hidden={active !== tab}>{(visited||active===tab||tab==="summary")?children:null}</section>;
 }

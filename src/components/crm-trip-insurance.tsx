@@ -213,7 +213,10 @@ export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onC
     {showImport && <CrmDriveDocuments tripId={tripId} title={title} authorizedFetch={authorizedFetch} multiple onUploaded={preparePolicy} onChooseLinked={file => { void preparePolicy(file); }}/>}
     {reading && <p role="status" className="text-sm">{reading}</p>}
     {drafts.map(draft => <InsuranceEditor key={draft.id} tripId={tripId} title={title} draft={draft} authorizedFetch={authorizedFetch} onChanged={onChanged} onDraftSaved={() => dismiss(draft.id)} onDiscard={() => dismiss(draft.id)}/>)}
-    {services.map(service => <InsuranceEditor key={service.id} tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/>)}
-    <InsuranceEditor key={tripId + "-new"} tripId={tripId} title={title} authorizedFetch={authorizedFetch} onChanged={onChanged}/>
+    {services.map(service => <details key={service.id} className="rounded-xl border border-slate-200 p-3">
+      <summary className="cursor-pointer"><span className="font-semibold">{service.title}</span><span className="block text-xs text-slate-500">{service.reference||"Sem referência"} · {service.service_status==="cancelled"?"Cancelado":service.service_status==="completed"?"Comissão recebida":"Comissão por receber"}</span><span className="mt-1 block text-sm">Venda: <strong>{formatMoney(service.sale_price??null,service.finance_currency||"EUR")}</strong> · Comissão: <strong>{service.service_commission==null?"Por definir":formatMoney(insuranceCommission(service),service.finance_currency||"EUR")}</strong> · Editar</span></summary>
+      <div className="mt-3"><InsuranceEditor tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/></div>
+    </details>)}
+    <details className="rounded-xl border border-slate-200 p-3" open={!services.length&&!drafts.length}><summary className="cursor-pointer font-semibold">+ Adicionar seguro manualmente</summary><div className="mt-3"><InsuranceEditor key={tripId+"-new"} tripId={tripId} title={title} authorizedFetch={authorizedFetch} onChanged={onChanged}/></div></details>
   </section>;
 }

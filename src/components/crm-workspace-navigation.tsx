@@ -1,9 +1,9 @@
 const primary = [
-  ["dashboard", "Início"], ["pipeline", "Pedidos"], ["trips", "Viagens"], ["clients", "Clientes"], ["commissions", "Comissões"],
+  ["dashboard", "Início"], ["pipeline", "Pedidos"], ["trips", "Viagens"], ["clients", "Clientes"], ["payments", "Pagamentos"], ["commissions", "Comissões"],
 ] as const;
 const secondary = [
   ["calendar", "Calendário"], ["proposals", "Propostas"], ["email-templates", "Modelos de email"],
-  ["activity", "Histórico"], ["templates", "Templates e checklists"], ["duplicates", "Duplicados"], ["payments", "Pagamentos"],
+  ["activity", "Histórico"], ["templates", "Templates e checklists"], ["duplicates", "Duplicados"],
 ] as const;
 export type CrmView = (typeof primary | typeof secondary)[number][0];
 
