@@ -29,6 +29,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
   const names=parent.traveler_names??{};
   const feedback=error && <p role="alert" className="text-sm text-red-700">{error} <button className="underline" type="button" disabled={busy||financeBusy} onClick={()=>void onRefresh()}>Atualizar divisão</button></p>;
   if(!settings)return <div className="mt-3 rounded-xl border border-slate-200 p-3"><h4 className="font-semibold">Pagamentos por viajante</h4><p role="alert" className="mt-1 text-sm">Não foi possível consultar as quotas guardadas. Não foi aplicada nenhuma divisão automática. <button className="underline font-semibold" type="button" disabled={financeBusy} onClick={()=>void onRefresh()}>Tentar novamente</button></p></div>;
+  const revision=settings.revision;
   const detail=parent;
   const staleSettings=financeBusy;
   const editBlocked=busy||financeBusy;
@@ -57,7 +58,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
     setBusy(true);setError("");
     try {
       const response=await authorizedFetch("/api/crm/finance",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({trip_id:detail.summary.trip_id,expected_version:detail.summary.version,revision:settings.revision,
+        body:JSON.stringify({trip_id:detail.summary.trip_id,expected_version:detail.summary.version,revision,
           action:receipt?"split_receipt":"split_quotas",id:receipt?.id ?? null,shares})});
       const result=await response.json();
       if(!response.ok) throw new Error(result.error || "Não foi possível guardar.");
