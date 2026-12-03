@@ -35,8 +35,8 @@ Module._load=function(id,parent,main){
         privateItineraryDraft:async(id,draft)=> draft ? (stored=JSON.parse(draft)) : stored,
     };
     if(id==="@/lib/gemini")return {generateText:async (prompt, options)=>{
-        if(calls.length>=2 || options.model!==model)throw new Error("Bounded probe: two calls to the selected model only");
-        const call={stage:calls.length===0?"facts":"plan",model:options.model};
+        if(calls.length>=4 || options.model!==model)throw new Error("Bounded probe: four calls to the selected model only");
+        const call={stage:options.maxTokens===4200?"facts":"plan",model:options.model};
         calls.push(call);
         try {
             const answer=await generate(prompt,options);
@@ -44,7 +44,7 @@ Module._load=function(id,parent,main){
         }catch(e){
             call.provider=Number.isInteger(e?.status)?e.status:"local-error";
             call.errorName=e instanceof Error?e.name:"unknown";
-            throw new Error("Probe stopped without retries");
+            throw e;
         }
     }};
     if(/^@\/lib\/itinerary-(images|pdf|word)$/.test(id))return {};
