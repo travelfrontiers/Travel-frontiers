@@ -31,7 +31,7 @@ export async function generateGroqItinerary(
         body: JSON.stringify({
             model: groqItineraryModel, messages: [{ role: "user", content: prompt }],
             reasoning_effort: "none", reasoning_format: "hidden", temperature: 0.3,
-            max_completion_tokens: stage === "facts" ? 1400 : 4600,
+            max_completion_tokens: stage === "facts" ? 1400 : 3450,
             response_format: { type: "json_schema", json_schema: {
                 name: stage === "facts" ? "travel_facts" : "itinerary", strict: true, schema: closeSchema(schema),
             } },
