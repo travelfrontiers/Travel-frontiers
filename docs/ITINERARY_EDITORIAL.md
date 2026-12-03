@@ -1,0 +1,11 @@
+# Roteiros Travel Frontiers: edição editorial
+
+No Sanity Studio, abre o roteiro e escolhe **Rever e exportar PDF ou Word**. Abre o rascunho existente ou gera o primeiro rascunho a partir da origem. Depois, corrige os dias, transportes e refeições no editor e escolhe **Pré-visualizar PDF** ou **Descarregar Word**. Ambos exportam as alterações que estão no editor, mesmo antes de as guardares; exportar não substitui o rascunho guardado nem volta a consultar o gerador de texto.
+
+O PDF usa uma capa fotográfica, apresenta uma síntese em «O dia em 30 segundos» e dá prioridade aos transportes nos dias de transferência. Quando houver espaço, os blocos de manhã e tarde aparecem em duas colunas. O Word conserva o mesmo conteúdo em elementos editáveis, com paginação própria. Os rascunhos anteriores continuam válidos e o lanche é opcional.
+
+As exportações usam o mesmo conjunto de pesquisas de fotografia, até 16 imagens distintas. Em roteiros mais longos, o gerador dá prioridade a uma imagem por base onde exista uma pesquisa utilizável. As fotos do Commons podem faltar se não houver uma imagem elegível ou se o serviço estiver indisponível. Deixa a pesquisa em branco para omitir uma imagem. As fotos que aparecem no PDF incluem créditos.
+
+Os links das refeições mostram o nome do estabelecimento. Confirma o local no Google Maps e substitui a pesquisa automática pela ligação exata no campo respetivo, sobretudo se houver vários estabelecimentos com o mesmo nome. Nos deslocamentos, mantém separados o operador e terminal de ida e de regresso e identifica os horários ainda por confirmar.
+
+Verificação local: `node scripts/check-site-operations.cjs` e `npm run build`. O primeiro usa um rascunho e serviços simulados para verificar as duas exportações, a autenticação, os hiperlinks e a compatibilidade.

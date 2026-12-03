@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useClient } from "sanity";
+import { itineraryPhotoLimit } from "@/lib/itinerary-guide";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
 import { studioFetch } from "../studio-fetch";
 
@@ -36,7 +37,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
     const [preview, setPreview] = useState("");
     useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
-    async function operate(operation: "load" | "generate" | "save" | "preview") {
+    async function operate(operation: "load" | "generate" | "save" | "preview" | "exportWord") {
         setBusy(operation);
         setMessage("");
         try {
@@ -50,6 +51,15 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
             }
             if (operation === "preview") {
                 setPreview(URL.createObjectURL(await response.blob()));
+                return;
+            }
+            if (operation === "exportWord") {
+                const url = URL.createObjectURL(await response.blob());
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = `Itinerario_${safeName || "Travel_Frontiers"}.docx`;
+                link.click();
+                window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
                 return;
             }
             const result = await response.json();
@@ -91,7 +101,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
         {busy && <p role="status">{busy === "generate" ? "A gerar o rascunho. Pode demorar alguns minutos." : "A preparar a revisão…"}</p>}
         {!loaded && <button className={buttonClass} disabled={!!busy} onClick={() => void operate("load")}>Abrir revisão</button>}
         {loaded && !draft && <div className="space-y-3">
-            <p>Gera um primeiro rascunho a partir do ficheiro da viagem. Depois podes corrigir e guardar o conteúdo antes de criar o PDF.</p>
+            <p>Gera um primeiro rascunho a partir do ficheiro da viagem. Depois podes corrigir e guardar o conteúdo antes de exportar o PDF ou o Word.</p>
             <button className={buttonClass} disabled={!!busy || !source} onClick={() => void operate("generate")}>Gerar rascunho</button>
             {!source && <p>Adiciona o ficheiro de origem ao roteiro para começares.</p>}
         </div>}
@@ -151,9 +161,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
                     <input type="checkbox" checked={draft.transitDates.includes(day.date)}
                         onChange={event => update({ ...draft, transitDates: event.target.checked
                             ? [...draft.transitDates, day.date] : draft.transitDates.filter(date => date !== day.date) })} />
-                    Mostrar a logística deste dia na secção de transportes
+                    Marcar como dia de transferência
                 </label>
-                {([["lunch", "Almoço"], ["dinner", "Jantar"]] as const).map(([key, label]) =>
+                {([["lunch", "Almoço"], ["snack", "Lanche"], ["dinner", "Jantar"]] as const).map(([key, label]) =>
                     <details className="rounded border border-gray-500/40 p-3" key={key}>
                         <summary className="cursor-pointer">{label}{day[key]?.nome ? " · " + day[key].nome : ""}</summary>
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -165,10 +175,11 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
                     </details>)}
                 <Field label="Pesquisa da fotografia do dia (local público em inglês)" value={draft.photoQueries[index + 1]} onChange={value => updatePhoto(index + 1, value)} />
             </>}
-            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. O PDF usa até oito fotografias do Wikimedia Commons. Confirma o resultado na pré-visualização.</p>}
+            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. As exportações usam até {itineraryPhotoLimit} fotografias distintas do Wikimedia Commons. Confirma o resultado na pré-visualização.</p>}
             <div className="flex flex-wrap gap-2">
                 <button className={buttonClass} onClick={() => void operate("save")}>Guardar rascunho</button>
                 <button className={buttonClass} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
+                <button className={buttonClass} onClick={() => void operate("exportWord")}>Descarregar Word</button>
                 {source && <button className={buttonClass} onClick={() => {
                     if (window.confirm("Gerar um novo rascunho com as preferências atuais? O rascunho guardado só é substituído se guardares a nova versão.")) {
                         void operate("generate");

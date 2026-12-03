@@ -4,21 +4,21 @@ import {
 } from "docx";
 import type { ItineraryPhoto } from "./itinerary-images";
 
-import { guideSections, transportDetails, type Stay } from "./itinerary-guide";
+import { activityParts, editorialDay, guideSections, transportDetails, type Stay } from "./itinerary-guide";
 
 type Meal = { nome: string; porque: string; morada: string; preco: string; maps: string };
 export type Transport = { route: string; departure: string; arrival: string; tips: string };
 type Day = {
     number: number; date: string; title: string; base: string; highlight: string; logistics: string;
     transports?: Transport[];
-    morning: string[]; afternoon: string[]; evening: string[]; alternatives: string[]; lunch: Meal | null; dinner: Meal | null;
+    morning: string[]; afternoon: string[]; evening: string[]; alternatives: string[]; lunch: Meal | null; dinner: Meal | null; snack?: Meal | null;
 };
 export type Itinerary = { title: string; introduction: string; route: string[]; tips: string[]; days: Day[] };
 
-const ink = "0D2334";
-const muted = "456071";
-const accent = "9C410D";
-const border = "E8E3DC";
+const ink = "132B2A";
+const muted = "455752";
+const accent = "A0472F";
+const border = "D3C9B9";
 
 function text(value: string, options: { color?: string; size?: number; bold?: boolean; font?: string } = {}) {
     return new TextRun({ text: value, font: "Calibri", size: 21, color: ink, ...options });
@@ -64,7 +64,7 @@ function meal(caption: string, value: Meal | null) {
         text(caption + " · ", { bold: true, color: accent, size: 20 }),
         text(value.nome, { bold: true, size: 20 }),
         ...(details.length ? [text("  " + details.join(" · "), { size: 20 })] : []),
-        ...(value.maps ? [text("  "), link("Abrir no Google Maps", value.maps)] : []),
+        ...(value.maps ? [text("  "), link(value.nome + " no Google Maps", value.maps)] : []),
     ] })];
 }
 
@@ -76,12 +76,9 @@ function bullet(value: string) {
 function period(title: string, items: string[]) {
     const entries = items.filter(item => item.trim());
     return entries.length ? [label(title, 100), ...entries.map(value => {
-        const separator = value.indexOf(" — ");
-        const hasTitle = separator > 0 && separator < 110;
+        const { name, description } = activityParts(value);
         return new Paragraph({ keepLines: true, spacing: { after: 100, line: 265 },
-            children: hasTitle
-                ? [text(value.slice(0, separator), { bold: true }), text("  " + value.slice(separator + 3))]
-                : [text(value)] });
+            children: description ? [text(name, { bold: true }), text("  " + description)] : [text(name)] });
     })] : [];
 }
 
@@ -98,14 +95,14 @@ function panel(columns: Paragraph[][], fill: string) {
     });
 }
 
-function heading(title: string) {
-    return new Paragraph({ pageBreakBefore: true, heading: HeadingLevel.HEADING_1, keepNext: true,
-        spacing: { after: 240 }, children: [text(title, { size: 44, bold: true })] });
+function heading(title: string, pageBreakBefore = true) {
+    return new Paragraph({ pageBreakBefore, heading: HeadingLevel.HEADING_1, keepNext: true,
+        spacing: { after: 240 }, children: [text(title, { size: 54, font: "Georgia" })] });
 }
 
 function card(caption: string, title: string, detail: string) {
     return [panel([[label(caption, 40), new Paragraph({ keepNext: true, children: [text(title, { size: 26, bold: true })] }),
-        new Paragraph({ spacing: { after: 160 }, children: [text(detail, { color: muted })] })]], "F8F5ED"), new Paragraph({ spacing: { after: 0, line: 100 } })];
+        new Paragraph({ spacing: { after: 160 }, children: [text(detail, { color: muted })] })]], "F5F0E7"), new Paragraph({ spacing: { after: 0, line: 100 } })];
 }
 
 function photoCredits(images: (ItineraryPhoto | null)[]) {
@@ -121,18 +118,19 @@ function photoCredits(images: (ItineraryPhoto | null)[]) {
 
 export async function createItineraryWord(itinerary: Itinerary, images: (ItineraryPhoto | null)[], logo: Buffer | null,
     stays: Stay[] = [], transitDates: string[] = []) {
-    const cover = images[0] ?? images.find(Boolean);
+    const cover = images[0];
     const dates = [...new Set([itinerary.days[0]?.date, itinerary.days.at(-1)?.date].filter(Boolean))]
         .map(date => formatDate(date!, true)).join(" – ");
     const { groups, hotels, transfers } = guideSections(itinerary, stays, transitDates);
-    function coverLine(value: string, size: number, color = "FFFFFF", bold = false) {
-        return new Paragraph({ spacing: { after: 150 }, children: [text(value, { size, color, bold })] });
+    function coverLine(value: string, size: number, color = "FFFFFF", bold = false, font?: string) {
+        return new Paragraph({ spacing: { after: 150 }, children: [text(value, { size, color, bold, ...(font ? { font } : {}) })] });
     }
     const children: (Paragraph | Table)[] = [panel([[
         ...(logo ? [new Paragraph({ children: [new ImageRun({ data: logo, type: "png", transformation: { width: 68, height: 68 } })] })] : []),
         coverLine("TRAVEL FRONTIERS", 26, "FFFFFF", true), coverLine("GUIA DE VIAGEM", 20, "F4D191", true),
-        coverLine(itinerary.title.toLocaleUpperCase("pt-PT"), 54, "FFFFFF", true),
-        ...(cover ? photo(cover, 320).slice(0, 1) : []), coverLine(dates, 30),
+        ...(cover ? photo(cover, 285).slice(0, 1) : []),
+        coverLine(itinerary.title, 80, "FFF9E9", false, "Georgia"),
+        coverLine(dates, 26),
         coverLine(itinerary.days.length + " dias", 22, "F4D191"), coverLine(itinerary.route.join("  ·  "), 22),
         coverLine(itinerary.introduction, 22),
     ]], ink), heading("A viagem num relance")];
@@ -140,32 +138,43 @@ export async function createItineraryWord(itinerary: Itinerary, images: (Itinera
         const range = [...new Set([group.from, group.to].filter(Boolean))].map(date => formatDate(date)).join(" – ");
         children.push(...card(range || "Percurso", group.base || "Etapa da viagem", group.days.join(" · ")));
     }
-    if (hotels.length) children.push(heading("Onde vais ficar"));
+    if (hotels.length) children.push(heading("Onde vais ficar", false));
     for (const hotel of hotels) children.push(...card("Alojamento", hotel.nome,
         ["Entrada " + formatDate(hotel.entrada), "Saída " + formatDate(hotel.saida),
             hotel.nights > 0 ? hotel.nights + (hotel.nights === 1 ? " noite" : " noites") : ""].filter(Boolean).join(" · ")));
-    if (transfers.length) children.push(heading("De etapa em etapa"));
+    if (transfers.length) children.push(heading("De etapa em etapa", false));
     for (const day of transfers) {
         const date = formatDate(day.date);
         if (day.logistics) children.push(...card(date, day.base || day.title, day.logistics));
         for (const segment of day.transports ?? []) children.push(...card(date, segment.route, transportDetails(segment)));
     }
     for (const [index, day] of itinerary.days.entries()) {
-        children.push(heading(["Dia " + day.number, formatDate(day.date), day.base].filter(Boolean).join(" · ")),
-            new Paragraph({ keepNext: true, spacing: { after: 100 }, children: [text(day.title, { size: 30, bold: true })] }));
-        const image = images[index + 1] ?? images.slice(1, index + 2).findLast((item, i) => item && itinerary.days[i].base === day.base);
-        if (image) children.push(...photo(image, 100));
+        const { isTransfer, periods, highlights } = editorialDay(day, transitDates);
+        children.push(heading(day.title || day.base || "Dia " + day.number),
+            label(["Dia " + day.number, formatDate(day.date), isTransfer ? "Dia de transferência" : "Roteiro do dia", day.base]
+                .filter(Boolean).join(" / ")));
+        const image = images[index + 1];
+        if (image) children.push(...photo(image, isTransfer ? 148 : 170));
         if (day.highlight) children.push(new Paragraph({ children: [text(day.highlight, { color: muted })] }));
-        children.push(...period("Manhã", day.morning), ...period("Tarde", day.afternoon),
-            ...period("Noite", day.evening), ...period("Alternativas", day.alternatives));
-        const meals = [meal("Almoço", day.lunch), meal("Jantar", day.dinner)].filter(items => items.length);
-        if (meals.length) children.push(panel(meals, "F8F5ED"));
-        for (const segment of day.transports ?? []) children.push(...card("Transporte", segment.route, transportDetails(segment)));
+        if (highlights.length) children.push(panel([[
+            new Paragraph({ keepNext: true, spacing: { after: 75 }, children: [text("O DIA EM 30 SEGUNDOS", { size: 17, color: "D5B578", bold: true })] }),
+            ...highlights.map((value, i) => new Paragraph({ spacing: { after: 50 }, children: [
+                text(String(i + 1).padStart(2, "0") + "   ", { color: "D5B578", bold: true }), text(value, { color: "FFF9E9" }),
+            ] })),
+        ]], ink));
+        const appendTransport = () => {
+            for (const segment of day.transports ?? []) children.push(...card("Transporte", segment.route, transportDetails(segment)));
+        };
+        if (isTransfer) appendTransport();
+        children.push(...periods.flatMap(({ label, items }) => period(label, items)), ...period("Alternativas", day.alternatives));
+        const meals = [meal("Almoço", day.lunch), meal("Lanche", day.snack ?? null), meal("Jantar", day.dinner)].filter(items => items.length);
+        for (let start = 0; start < meals.length; start += 2) children.push(panel(meals.slice(start, start + 2), "F5F0E7"));
+        if (!isTransfer) appendTransport();
         if (day.logistics) children.push(panel([[label("Logística", 40),
-            new Paragraph({ children: [text(day.logistics)] })]], "E5F1EF"));
+            new Paragraph({ children: [text(day.logistics)] })]], "E1EDE5"));
     }
     if (itinerary.tips.length) children.push(
-        new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: true, keepNext: true, spacing: { before: 0, after: 160 },
+        new Paragraph({ heading: HeadingLevel.HEADING_1, keepNext: true, spacing: { before: 250, after: 160 },
             children: [text("Antes de partir", { size: 38, bold: true })] }),
         ...itinerary.tips.map(bullet),
     );

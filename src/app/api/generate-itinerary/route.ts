@@ -91,6 +91,7 @@ const dayProperties = {
     alternativas: activitySchema,
     sugestao_almoco: mealSchema,
     sugestao_jantar: mealSchema,
+    sugestao_lanche: mealSchema,
     imagem_nome_ingles: stringSchema,
     transportes: { type: "array", items: { type: "object",
         properties: { route: stringSchema, departure: stringSchema, arrival: stringSchema, tips: stringSchema },
@@ -141,9 +142,9 @@ function validatedItinerary(value: unknown, dates: string[], transitDates: strin
             if (!day || typeof day !== "object") throw new TypeError("Resposta inválida.");
             if (dates.length > 0 && day.data !== dates[index]) throw new TypeError("Datas do roteiro inválidas.");
             const base = textField(day.local ?? "", 90);
-            const morning = textList(day.manha, 4, 500);
-            const afternoon = textList(day.tarde, 4, 500);
-            const evening = textList(day.noite, 3, 500);
+            const morning = textList(day.manha, 4, 500).map(item => item.trim()).filter(Boolean);
+            const afternoon = textList(day.tarde, 4, 500).map(item => item.trim()).filter(Boolean);
+            const evening = textList(day.noite, 3, 500).map(item => item.trim()).filter(Boolean);
             const alternatives = textList(day.alternativas, 3, 500);
             const logistics = textField(day.logistica ?? "", 420);
             const isFullDay = dates.length > 0
@@ -165,6 +166,7 @@ function validatedItinerary(value: unknown, dates: string[], transitDates: strin
                 logistics,
                 morning, afternoon, evening, alternatives, transports,
                 lunch: meal(day.sugestao_almoco, base), dinner: meal(day.sugestao_jantar, base, true),
+                snack: day.sugestao_lanche ? meal(day.sugestao_lanche, base) : null,
                 imagem_nome_ingles: textField(day.imagem_nome_ingles, 150),
             };
         }),
@@ -177,7 +179,7 @@ export async function POST(request: Request) {
     catch { return NextResponse.json({ error: "Pedido inválido." }, { status: 400 }); }
     const { key, title, notes, format = "docx" } = input;
     const { operation, draftId } = input;
-    const isReview = operation === "load" || operation === "save" || operation === "preview";
+    const isReview = operation === "load" || operation === "save" || operation === "preview" || operation === "exportWord";
     const denied = await authorizeTool(request, isReview ? "itinerary-review" : "itinerary");
     if (denied) return denied;
     if (isReview) {
@@ -192,10 +194,17 @@ export async function POST(request: Request) {
                 return NextResponse.json({ draft }, { headers: { "Cache-Control": "private, no-store" } });
             }
             const [cover, ...days] = draft.photoQueries;
-            const photos = await loadItineraryPhotos(cover, days);
+            const photos = await loadItineraryPhotos(cover, days, draft.itinerary.days.map(day => day.base));
             const logo = await readFile(join(process.cwd(), "public", "logo.png"));
-            const file = await createItineraryPdf(draft.itinerary, photos, logo, draft.stays, draft.transitDates, draft.photoQueries);
-            return new NextResponse(new Uint8Array(file), { headers: { "Content-Type": "application/pdf", "Cache-Control": "private, no-store" } });
+            const word = operation === "exportWord";
+            const file = word
+                ? await createItineraryWord(draft.itinerary, photos, logo, draft.stays, draft.transitDates)
+                : await createItineraryPdf(draft.itinerary, photos, logo, draft.stays, draft.transitDates, draft.photoQueries);
+            return new NextResponse(new Uint8Array(file), { headers: {
+                "Content-Type": word ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf",
+                "Cache-Control": "private, no-store",
+                ...(word ? { "Content-Disposition": "attachment; filename=itinerario.docx" } : {}),
+            } });
         } catch (error) {
             return NextResponse.json({ error: error instanceof TypeError ? error.message : "Não foi possível preparar ou guardar a revisão do roteiro." },
                 { status: error instanceof TypeError ? 422 : 502 });
@@ -254,12 +263,12 @@ ${allowFreeDays ? "Respeita o tempo livre pedido nas preferências do viajante."
 Alojamentos extraídos da origem, com datas obrigatórias de entrada e saída: ${JSON.stringify(stays)}. Só indica check-in na data de entrada e check-out na data de saída. Nunca antecipes a chegada ao hotel para o dia de partida de um voo noturno. Nos dias sem alojamento indicado, descreve apenas a viagem e as opções compatíveis, sem inventar uma estadia.
 Cada titulo_dia deve indicar o local ou tema, sem número de dia nem data.
 Classifica tipo como visita para dias completos de exploração, transito quando os transportes ou a chegada limitarem o tempo e livre apenas quando o viajante pedir tempo livre ou descanso. Uma excursão de dia inteiro é visita. Nos dias de visita, verifica que existem pelo menos cinco paragens concretas no total das listas manha, tarde e noite.
-Nos dias completos de visita, inclui cinco a sete atividades principais: duas ou três de manhã, duas ou três à tarde e uma à noite. Usa as listas manha, tarde e noite, sem repetir o nome do período em cada item. Inclui uma ou duas alternativas opcionais para quem tiver mais tempo, quiser um ritmo mais calmo ou apanhar chuva. Não contes refeições como atividades.
+Nos dias completos de cidade aponta para seis a oito paragens concretas, agrupadas em duas a três zonas próximas. Usa até quatro de manhã, quatro à tarde e três à noite, sem encher o dia. Em natureza privilegia uma experiência coerente com paragens no mesmo percurso, e em transferências preserva tempo realista para transportes. Usa as listas manha, tarde e noite, sem repetir o nome do período em cada item. Inclui uma ou duas alternativas opcionais para quem tiver mais tempo, quiser um ritmo mais calmo ou apanhar chuva. Não contes refeições como atividades.
 Dá um nome concreto a cada paragem e explica em uma ou duas frases o que fazer, o que merece atenção e como a visita encaixa na zona ou no percurso. Agrupa paragens próximas. Nos dias de natureza, usa troços, miradouros ou experiências dentro da mesma área em vez de forçar deslocações adicionais. Nos dias de trânsito ou em que as notas peçam tempo livre, reduz o plano aos compromissos reais e a opções plausíveis, com listas vazias nos períodos sem programa. Inclui pelo menos um passo concreto do percurso nesses dias, mesmo se for só embarque, escala ou chegada; se não souberes o período, indica-o em logistica. Quando a chegada permitir, acrescenta uma opção leve perto do alojamento. Respeita as datas dos voos, as estadias e os pedidos nas notas. Encaixa os passeios de um dia durante a estadia na respetiva cidade base. Em logistica, distingue serviços que constam da proposta de sugestões e transportes por reservar. Nos dias de voo, inclui a companhia, o número de voo e horas locais de partida e chegada quando constarem dos dados. Nos dias com mudança de alojamento, indica o nome e a data de check-in ou check-out quando constarem dos dados. Evita inventar horários de voos, reservas, moradas ou horários de abertura.
-Na lista transportes regista cada segmento com route (modo, origem, destino e número do serviço se conhecido), departure e arrival (data e hora locais tal como indicadas na origem, incluindo data de chegada no dia seguinte), e tips (uma ou duas ações concretas para esse segmento). Nos transportes internos inclui dicas específicas sobre estação/terminal, como reservar, margem para embarque, bagagem ou ligação seguinte, conforme o percurso. Quando o documento indica que não há transporte selecionado, podes indicar uma opção como sugestão em route, com horários vazios. Se a origem indicar apenas uma data, indica essa data sem inventar a hora. Deixa departure ou arrival em branco quando não constarem do documento. Inclui ferries, comboios, transfers e excursões a outras cidades, mesmo que não haja mudança de hotel. Não repitas a mesma dica genérica em todos os segmentos. Usa uma lista vazia quando não houver um segmento pertinente.
+Na lista transportes regista cada segmento com route (modo, origem, destino e número do serviço se conhecido), departure e arrival (data e hora locais tal como indicadas na origem, incluindo data de chegada no dia seguinte), e tips (uma ou duas ações concretas para esse segmento). Distingue claramente o operador e terminal de ida do operador e terminal de regresso, se forem diferentes. Nos transportes internos inclui dicas específicas sobre estação/terminal, como reservar, margem para embarque, bagagem ou ligação seguinte, conforme o percurso. Quando o documento indica que não há transporte selecionado, podes indicar uma opção como sugestão em route, com horários vazios. Se a origem indicar apenas uma data, indica essa data sem inventar a hora. Deixa departure ou arrival em branco quando não constarem do documento. Inclui ferries, comboios, transfers e excursões a outras cidades, mesmo que não haja mudança de hotel. Não repitas a mesma dica genérica em todos os segmentos. Usa uma lista vazia quando não houver um segmento pertinente.
 Escreve cada atividade no formato Nome do local — explicação. A explicação deve orientar a visita, indicar o que observar ou fazer e, quando útil, uma duração aproximada assumida como sugestão. Coloca deslocações entre zonas no período correspondente e evita atravessar a cidade repetidamente. Alternativas devem substituir parte do percurso em caso de chuva, cansaço ou preferência, com o critério de escolha. Não repitas as atividades principais nas alternativas.
 Nos dias de visita, desenvolve cada atividade em duas frases, cerca de 25 a 40 palavras, abaixo de 500 caracteres. Uma frase deve explicar a experiência concreta e a outra orientar a visita ou a ligação à paragem seguinte. Antes de devolver o JSON, revê cada dia: cinco nomes seguidos de uma descrição de cinco palavras são insuficientes. Nos dias de trânsito, mantém a explicação proporcional ao tempo disponível. Corrige os títulos genéricos, as repetições e as atividades que sejam apenas refeições antes de contar as cinco visitas. Uma travessia, um percurso urbano ou uma experiência cultural concreta podem ser uma atividade noturna.
-Para almoço e jantar, quando fizer sentido, indica um restaurante concreto e identificável perto do percurso do dia. Preenche localidade com a cidade onde fica o restaurante, mesmo que seja diferente da base de estadia. Indica a morada apenas quando conhecida com confiança e explica em poucas palavras o que experimentar. Para cadeias, identifica a zona ou filial apropriada. Se não tiveres confiança num nome real, deixa os campos dessa refeição vazios. Não inventes nomes, endereços, preços exatos nem links. Usa capa_nome_ingles e imagem_nome_ingles como pesquisas curtas em inglês com o nome exato de um ponto turístico público e respetiva cidade. Escolhe locais distintos sempre que possível. Deixa em branco nos dias em trânsito. Nunca uses nomes de pessoas, hotéis privados, códigos de reserva ou contactos nas pesquisas de imagem. Inclui dicas específicas para os destinos, com o que convém confirmar perto da partida. Evita afirmar requisitos de entrada ou horários atuais sem confirmação.
+Para almoço e jantar, quando fizer sentido, indica um restaurante concreto e identificável perto do percurso do dia. Reserva sugestao_lanche para um café, pastelaria ou outra paragem gastronómica nomeada que faça sentido no percurso. Deixa a sugestão de lanche vazia se não houver uma boa opção concreta. Preenche localidade com a cidade onde fica o restaurante, mesmo que seja diferente da base de estadia. Indica a morada apenas quando conhecida com confiança e explica em poucas palavras o que experimentar. Para cadeias, identifica a zona ou filial apropriada. Se não tiveres confiança num nome real, deixa os campos dessa refeição vazios. Não inventes nomes, endereços, preços exatos nem links. Usa capa_nome_ingles e imagem_nome_ingles como pesquisas curtas em inglês com o nome exato de um ponto turístico público e respetiva cidade. Escolhe locais distintos sempre que possível. Nos dias de transferência podes ilustrar o ponto de partida ou chegada com uma paisagem relevante, sem repetir a fotografia de outro dia. Nunca uses nomes de pessoas, hotéis privados, códigos de reserva ou contactos nas pesquisas de imagem. Inclui dicas específicas para os destinos, com o que convém confirmar perto da partida. Evita afirmar requisitos de entrada ou horários atuais sem confirmação.
 Não uses rótulos vagos como Local Street Food Market, Park View Bistro ou Mountain Top Cafe como se fossem restaurantes identificados. Uma pastelaria ou café só deve ser sugerida como refeição se a sugestão explicar uma refeição plausível. Nas dicas, inclui transportes e pagamentos locais, conectividade, reservas a tratar e cuidados práticos adequados aos destinos. Assinala o que exige confirmação perto da partida, incluindo entrada nos territórios e funcionamento dos serviços.
 Para os restaurantes, devolve campos vazios em vez de uma categoria como cantina do parque, restaurantes da aldeia, restaurante de peixe ou várias localizações. Uma cadeia precisa de filial ou bairro conhecido. Para dicas de dinheiro, privilegia preparativos concretos sobre cartões, aplicações e numerário. Trata separadamente países e territórios com regras próprias, evitando generalizar moedas ou requisitos de entrada. Não atribuas prémios, estrelas ou recordes de dimensão a restaurantes ou atrações.
 
@@ -280,7 +289,7 @@ ${notes || "Nenhuma"}
         const photoQueries = [itineraryData.capa_nome_ingles, ...itineraryData.dias.map(day => day.imagem_nome_ingles)];
         if (operation === "generate") return NextResponse.json({ draft: { itinerary, stays, transitDates, photoQueries } },
             { headers: { "Cache-Control": "private, no-store" } });
-        const photos = await loadItineraryPhotos(photoQueries[0], photoQueries.slice(1));
+        const photos = await loadItineraryPhotos(photoQueries[0], photoQueries.slice(1), itinerary.days.map(day => day.base));
         const logo = await readFile(join(process.cwd(), "public", "logo.png"));
         const file = format === "pdf"
             ? await createItineraryPdf(itinerary, photos, logo, stays, transitDates)

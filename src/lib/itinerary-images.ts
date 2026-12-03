@@ -1,4 +1,5 @@
 import { readBounded } from "./studio-request";
+import { itineraryPhotoLimit } from "./itinerary-guide";
 
 type CommonsMetadata = Record<string, { value?: string }>;
 type CommonsPage = {
@@ -18,7 +19,6 @@ const headers = { "User-Agent": "TravelFrontiersItinerary/1.0 (https://www.trave
 const photoHosts = new Set(["https://upload.wikimedia.org", "https://thumb.wikimedia.org"]);
 const sourceHost = "https://commons.wikimedia.org";
 const maxPhotoBytes = 400 * 1024;
-const maxPhotos = 8;
 
 function photoQuery(value: string) {
     const query = value.trim().replace(/\s+/g, " ");
@@ -84,23 +84,42 @@ async function photoFor(query: string, signal: AbortSignal): Promise<ItineraryPh
     return null;
 }
 
-export async function loadItineraryPhotos(cover: string, days: string[]) {
+export function selectItineraryPhotoQueries(cover: string, days: string[], bases: readonly string[] = []) {
     const requested = [cover, ...days].map(photoQuery);
     const coverQuery = requested[0];
-    const dayQueries = [...new Map(requested.slice(1).filter(query => query && query.toLowerCase() !== coverQuery.toLowerCase())
-        .map(query => [query.toLowerCase(), query])).values()];
-    const dayLimit = maxPhotos - (coverQuery ? 1 : 0);
-    const sampled = dayQueries.length <= dayLimit ? dayQueries : Array.from({ length: dayLimit }, (_, index) =>
-        dayQueries[Math.round(index * (dayQueries.length - 1) / (dayLimit - 1))]);
+    const seen = new Set([coverQuery.toLowerCase(), ""]);
+    const byBase = new Set<string>();
+    const candidates = requested.slice(1).flatMap((query, index) => {
+        const key = query.toLowerCase();
+        if (seen.has(key)) return [];
+        seen.add(key);
+        const base = (bases[index] ?? "").trim().toLowerCase();
+        const representative = !!base && !byBase.has(base);
+        if (base) byBase.add(base);
+        return [{ query, representative }];
+    });
+    const dayLimit = itineraryPhotoLimit - (coverQuery ? 1 : 0);
+    const takeEvenly = <T>(items: T[], limit: number) => limit < 1 ? [] : items.length <= limit ? items
+        : limit === 1 ? [items[0]] : Array.from({ length: limit }, (_, index) =>
+            items[Math.round(index * (items.length - 1) / (limit - 1))]);
+    const priority = takeEvenly(candidates.filter(({ representative }) => representative), dayLimit);
+    const rest = takeEvenly(candidates.filter(({ representative }) => !representative), dayLimit - priority.length);
+    return { requested, coverQuery, sampled: [...priority, ...rest].map(({ query }) => query) };
+}
+
+export async function loadItineraryPhotos(cover: string, days: string[], bases: readonly string[] = []) {
+    const { requested, coverQuery, sampled } = selectItineraryPhotoQueries(cover, days, bases);
     const queries = [coverQuery, ...sampled].filter(Boolean);
     const results = new Map<string, ItineraryPhoto>();
-    const signal = AbortSignal.timeout(13_000);
-    for (let index = 0; index < queries.length && !signal.aborted; index += 3) {
-        await Promise.all(queries.slice(index, index + 3).map(async query => {
-            const image = await photoFor(query, signal);
+    const signal = AbortSignal.timeout(22_000);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(4, queries.length) }, async () => {
+        while (!signal.aborted && next < queries.length) {
+            const query = queries[next++];
+            const image = await photoFor(query, AbortSignal.any([signal, AbortSignal.timeout(6_000)]));
             if (image) results.set(query.toLowerCase(), image);
-        }));
-    }
+        }
+    }));
     const used = new Set<string>();
     return requested.map(query => {
         const photo = results.get(query.toLowerCase());

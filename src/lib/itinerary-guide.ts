@@ -1,5 +1,7 @@
 import type { Itinerary, Transport } from "./itinerary-word";
 
+export const itineraryPhotoLimit = 16;
+
 export type Stay = { nome: string; entrada: string; saida: string };
 
 export function guideSections(itinerary: Itinerary, stays: Stay[], transitDates: string[]) {
@@ -32,4 +34,24 @@ export function transportDetails(segment: Transport) {
         segment.arrival ? "Chegada: " + segment.arrival : "Chegada: a confirmar",
         segment.tips && "Dica: " + segment.tips,
     ].filter(Boolean).join("\n");
+}
+
+export function activityParts(activity: string) {
+    const separator = activity.indexOf(" — ");
+    return separator > 0 && separator < 110
+        ? { name: activity.slice(0, separator), description: activity.slice(separator + 3) }
+        : { name: activity, description: "" };
+}
+
+export function editorialDay(day: Itinerary["days"][number], transitDates: string[]) {
+    const isTransfer = transitDates.includes(day.date);
+    const periods = [
+        { label: "Manhã", items: day.morning },
+        { label: "Tarde", items: day.afternoon },
+        { label: "Noite", items: day.evening },
+    ].filter(({ items }) => items.length);
+    const highlights = isTransfer
+        ? [...new Set((day.transports ?? []).map(segment => segment.route).filter(Boolean))].slice(0, 3)
+        : [...new Set(periods.map(({ items }) => activityParts(items[0]).name).filter(Boolean))];
+    return { isTransfer, periods, highlights: highlights.length ? highlights : [day.base || day.title].filter(Boolean) };
 }
