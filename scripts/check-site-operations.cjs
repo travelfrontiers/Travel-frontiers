@@ -75,6 +75,9 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     days[14] = { ...days[14], tipo: "transito", manha: [], tarde: [], noite: [], alternativas: [], logistica: "Chegada e recolha de bagagem." };
     let planMode = "complete";
     let itineraryGeminiCalls = 0;
+    let itineraryRetryWaits = [];
+    let transientRejections = 0;
+    const providerError = status => Object.assign(new Error("Provider test failure"), { status });
     const guideHelpers = load("src/lib/itinerary-guide.ts");
     const guide = { "./itinerary-guide": guideHelpers };
     const word = load("src/lib/itinerary-word.ts", guide);
@@ -82,6 +85,10 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     let itineraryForWord;
     let savedDraft;
     const newItineraryRoute = () => load("src/app/api/generate-itinerary/route.ts", {
+        "node:timers/promises": { setTimeout: async (delay, _, { signal }) => {
+            assert.equal(signal.aborted, false);
+            itineraryRetryWaits.push(delay);
+        } },
         "@/lib/studio-request": load("src/lib/studio-request.ts", { "./crm-api": auth }),
         "@/lib/itinerary-source": { sourceExtension: () => "txt", loadPrivateSource: async () => Buffer.from("Viagem fictícia"),
             privateItineraryDraft: async (_id, value) => value === undefined ? savedDraft ?? null : (savedDraft = JSON.parse(value)) },
@@ -92,6 +99,9 @@ function load(file, mocks = {}, env = {}, network = fetch) {
         "@/lib/gemini": { generateText: async (prompt, options) => {
             itineraryGeminiCalls++;
             if (options.schema.properties.resumo) {
+                if (planMode === "factsUnavailable") throw providerError(503);
+                if (planMode === "quota") throw providerError(429);
+                if (planMode === "factsBrieflyUnavailable" && transientRejections++ === 0) throw providerError(503);
                 return JSON.stringify({ partida: "2030-04-06", regresso: "2030-04-20", resumo: "Viagem fictícia",
                     dias_transito: ["2030-04-20"], visitas_previstas: [{ data: "2030-04-08", paragens: "Miradouro e muralhas" }], alojamentos: planMode === "wrongStay" ? [{ nome: "Hotel de Teste", entrada: "2030-04-07", saida: "2030-04-10" }] : [{ nome: "Hotel do Circuito", entrada: "2030-04-06", saida: "2030-04-08" }] });
             }
@@ -101,6 +111,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
             assert.match(prompt, /<SOURCE_VISITS>[\s\S]*Miradouro e muralhas/);
             assert.match(prompt, /não reutilizes prazos de vistos/);
             if (planMode === "timeout") throw new DOMException("timeout", "AbortError");
+            if (planMode === "planBrieflyUnavailable" && transientRejections++ === 0) throw providerError(503);
             const plan = days.map((day, index) => {
                 if (planMode === "thin" && index === 1) return { ...day, tipo: "livre", manha: ["Visita"], tarde: [], noite: [] };
                 if (planMode === "wrongStay" && index === 0) return { ...day, logistica: "Check-in no Hotel de Teste." };
@@ -220,6 +231,32 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     planMode = "timeout";
     assert.equal((await generate()).status, 504);
 
+    itinerary = newItineraryRoute();
+    planMode = "complete";
+    for (const mode of ["factsBrieflyUnavailable", "planBrieflyUnavailable"]) {
+        planMode = mode;
+        itineraryRetryWaits = [];
+        transientRejections = 0;
+        const before = itineraryGeminiCalls;
+        assert.equal((await review("generate")).status, 200);
+        assert.equal(itineraryGeminiCalls, before + 3);
+        assert.equal(itineraryRetryWaits.length, 1);
+    }
+    planMode = "factsUnavailable";
+    itineraryRetryWaits = [];
+    const beforeUnavailable = itineraryGeminiCalls;
+    const unavailable = await review("generate");
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers.get("retry-after"), "30");
+    assert.match((await unavailable.json()).error, /não foram alterados/);
+    assert.equal(itineraryGeminiCalls, beforeUnavailable + 3);
+    assert.equal(itineraryRetryWaits.length, 2);
+    assert.ok(itineraryRetryWaits[1] > itineraryRetryWaits[0]);
+    assert.equal(savedDraft.itinerary.days[0].title, "Partida revista");
+    planMode = "quota";
+    const beforeQuota = itineraryGeminiCalls;
+    assert.equal((await review("generate")).status, 429);
+    assert.equal(itineraryGeminiCalls, beforeQuota + 1);
     itinerary = newItineraryRoute();
     planMode = "complete";
     const pdfExport = await generate("pdf");
