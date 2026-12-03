@@ -9,3 +9,10 @@ As exportações usam o mesmo conjunto de pesquisas de fotografia, até 16 image
 Os links das refeições mostram o nome do estabelecimento. Confirma o local no Google Maps e substitui a pesquisa automática pela ligação exata no campo respetivo, sobretudo se houver vários estabelecimentos com o mesmo nome. Nos deslocamentos, mantém separados o operador e terminal de ida e de regresso e identifica os horários ainda por confirmar.
 
 Verificação local: `node scripts/check-site-operations.cjs` e `npm run build`. O primeiro usa um rascunho e serviços simulados para verificar as duas exportações, a autenticação, os hiperlinks e a compatibilidade.
+
+### Modelos de geração
+
+O construtor usa `gemini-3.5-flash-lite` para extrair factos e
+`gemini-4-hydrogen` com raciocínio baixo para redigir o roteiro. Isto não
+altera o modelo por omissão das outras ferramentas nem a chave ou a faturação.
+As duas etapas mantêm a validação de JSON e as tentativas limitadas apenas em caso de 503.
