@@ -19,7 +19,7 @@ const progressFile=path.join(temp,"progress.json");
 const quotaWaits=[];
 
 require.extensions[".ts"]=(mod,file)=>mod._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{
-    compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true},
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},
 }).outputText,file);
 function strictSchema(schema){
     if(schema.type==="object"){
