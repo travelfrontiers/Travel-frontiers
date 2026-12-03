@@ -17,6 +17,7 @@ export const maxDuration = 150;
 const itineraryModels = {
     facts: "gemini-3.5-flash-lite",
     plan: "gemini-4-hydrogen",
+    planFallback: "gemini-3.8-flash",
 } as const;
 
 const unavailableDelays = [1800, 4800];
@@ -25,8 +26,11 @@ function geminiStatus(error: unknown) {
     return error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : undefined;
 }
 
-async function generateItineraryText(prompt: string, options: Parameters<typeof generateText>[1], signal?: AbortSignal) {
-    const deadline = Date.now() + (options.timeoutMs ?? 24_000);
+async function generateItineraryText(
+    prompt: string, options: Parameters<typeof generateText>[1], signal?: AbortSignal,
+    policy?: { deadline: number; retryUnavailable?: boolean },
+) {
+    const deadline = policy?.deadline ?? (Date.now() + (options.timeoutMs ?? 24_000));
     for (let attempt = 0; ; attempt++) {
         signal?.throwIfAborted();
         const remaining = Math.max(1, deadline - Date.now());
@@ -34,7 +38,7 @@ async function generateItineraryText(prompt: string, options: Parameters<typeof 
             return await generateText(prompt, { ...options, timeoutMs: remaining });
         } catch (error) {
             // Retry only a temporary provider rejection. Quotas, bad inputs, and local validation are not retried.
-            const delay = unavailableDelays[attempt];
+            const delay = policy?.retryUnavailable === false ? undefined : unavailableDelays[attempt];
             if (geminiStatus(error) !== 503 || delay === undefined || deadline - Date.now() < delay + 2000) throw error;
             await wait(delay + Math.floor(Math.random() * 400), undefined, { signal });
         }
@@ -251,6 +255,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Descarrega o ficheiro e converte-o para DOCX, PDF ou TXT." }, { status: 422 });
     }
     let stage = "source";
+    let planModel: string = itineraryModels.plan;
     const startedAt = Date.now();
     try {
         const source = await loadPrivateSource(key);
@@ -322,11 +327,26 @@ ${JSON.stringify(sourceVisits)}
 ${notes || "Nenhuma"}
 </TRAVEL_PREFERENCES>`;
 
-        const itineraryData = validatedItinerary(JSON.parse(await generateItineraryText(itineraryPrompt, {
-            model: itineraryModels.plan, thinkingLevel: ThinkingLevel.LOW,
-            schema: itinerarySchema, maxTokens: 20_000, timeoutMs: 90_000,
-        }, request.signal)), dates, transitDates, allowFreeDays, stays);
-        console.info("itinerary_generation_succeeded", { models: itineraryModels, elapsedMs: Date.now() - startedAt });
+        // Share one deadline across primary and backup, without re-running extraction.
+        const planDeadline = Date.now() + 90_000;
+        const generatePlan = (retryUnavailable: boolean) => generateItineraryText(itineraryPrompt, {
+            model: planModel, thinkingLevel: ThinkingLevel.LOW,
+            schema: itinerarySchema, maxTokens: 20_000,
+        }, request.signal, { deadline: planDeadline, retryUnavailable });
+        let planText: string;
+        try {
+            planText = await generatePlan(false);
+        } catch (error) {
+            if (geminiStatus(error) !== 503 || planDeadline - Date.now() < 2000) throw error;
+            request.signal.throwIfAborted();
+            planModel = itineraryModels.planFallback;
+            console.info("itinerary_generation_fallback", { from: itineraryModels.plan, to: planModel, providerStatus: 503 });
+            planText = await generatePlan(true);
+        }
+        const itineraryData = validatedItinerary(JSON.parse(planText), dates, transitDates, allowFreeDays, stays);
+        console.info("itinerary_generation_succeeded", {
+            models: { facts: itineraryModels.facts, plan: planModel }, elapsedMs: Date.now() - startedAt,
+        });
         stage = "export";
         const itinerary = {
             title: title.trim(), introduction: itineraryData.introducao, route: itineraryData.percurso, tips: itineraryData.dicas, days: itineraryData.dias,
@@ -354,7 +374,7 @@ ${notes || "Nenhuma"}
         const timedOut = name === "AbortError" || name === "TimeoutError" || providerStatus === 504;
         console.warn("itinerary_generation_failed", {
             stage, name, elapsedMs: Date.now() - startedAt, timedOut,
-            model: stage === "facts" || stage === "plan" ? itineraryModels[stage] : undefined,
+            model: stage === "facts" ? itineraryModels.facts : stage === "plan" ? planModel : undefined,
             providerStatus: typeof providerStatus === "number" ? providerStatus : undefined,
         });
         if (timedOut) return NextResponse.json({ error: "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." }, { status: 504 });

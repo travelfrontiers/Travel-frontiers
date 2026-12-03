@@ -15,4 +15,7 @@ Verificação local: `node scripts/check-site-operations.cjs` e `npm run build`.
 O construtor usa `gemini-3.5-flash-lite` para extrair factos e
 `gemini-4-hydrogen` com raciocínio baixo para redigir o roteiro. Isto não
 altera o modelo por omissão das outras ferramentas nem a chave ou a faturação.
-As duas etapas mantêm a validação de JSON e as tentativas limitadas apenas em caso de 503.
+Se o Hydrogen devolver HTTP 503, a redação passa automaticamente para
+`gemini-3.8-flash` com raciocínio baixo, sem repetir a extração. A alternativa
+partilha o limite de tempo da redação. A validação de JSON mantém-se; erros
+de quota (429) não disparam esta alternativa.
