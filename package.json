@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "prebuild": "node scripts/prepare-ocr-assets.mjs",
+    "prebuild": "node scripts/prepare-ocr-assets.mjs && node scripts/itinerary-diagnostic/run.cjs",
     "predev": "node scripts/prepare-ocr-assets.mjs"
   },
   "dependencies": {
