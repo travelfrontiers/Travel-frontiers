@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { type SanityClient, useClient } from "sanity";
-import { itineraryPhotoLimit } from "@/lib/itinerary-guide";
+import { useEffect, useState } from "react";
+import { useClient } from "sanity";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
 import { studioFetch } from "../studio-fetch";
 
@@ -27,178 +26,49 @@ function Field({ label, value, onChange, multiline = false, type = "text" }: {
     </label>;
 }
 
-type Operation = "load" | "generate" | "save" | "preview" | "exportWord";
-type RequestContext = { client: SanityClient; id: string; title: string; source?: string; notes: string };
-const progress: Record<Operation, string> = {
-    load: "A procurar um rascunho guardado…",
-    generate: "A gerar o rascunho. Pode demorar alguns minutos. Não precisas de clicar novamente.",
-    save: "A guardar o rascunho…",
-    preview: "A preparar o PDF…",
-    exportWord: "A preparar o Word…",
-};
-
-function waitForGeneration(ms: number, signal: AbortSignal) {
-    return new Promise<void>((resolve, reject) => {
-        if (signal.aborted) { reject(signal.reason); return; }
-        const abort = () => { clearTimeout(timer); reject(signal.reason); };
-        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, ms);
-        signal.addEventListener("abort", abort, { once: true });
-    });
-}
-
-async function generateByBlocks(
-    context: RequestContext, signal: AbortSignal, onProgress: (message: string) => void, restart = false,
-) {
-    const { client, id, source, title, notes } = context;
-    const deadline = Date.now() + 12 * 60_000;
-    while (Date.now() < deadline) {
-        signal.throwIfAborted();
-        const response = await studioFetch(client, "/api/generate-itinerary", {
-            method: "POST", headers: { "Content-Type": "application/json" }, signal,
-            body: JSON.stringify({ operation: "generate", draftId: id, key: source, title, notes, chunked: true, reset: restart }),
-        });
-        if (response.status === 429 && response.headers.has("Retry-After")) {
-            onProgress("A aguardar para retomar o roteiro. O progresso fica guardado.");
-            const seconds = Number(response.headers.get("Retry-After")) || 30;
-            await waitForGeneration(Math.min(65, Math.max(2, seconds + 1)) * 1000, signal);
-            continue;
-        }
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || "Não foi possível gerar o roteiro.");
-        restart = false;
-        if (response.status !== 202) {
-            if (!result.draft) throw new Error("O servidor não devolveu um rascunho.");
-            return result.draft as ItineraryDraft;
-        }
-        const { progress } = result;
-        if (!progress || typeof progress.retryMs !== "number") throw new Error("Não foi possível retomar o roteiro.");
-        const detail = progress.total > 0 ? ` ${progress.completed} de ${progress.total} dias concluídos.` : "";
-        onProgress(progress.status === "retry"
-            ? "A aguardar pelo serviço de geração. O progresso fica guardado." + detail
-            : progress.status === "facts" ? "A ler as partes do ficheiro de origem." : "A gerar o roteiro por blocos." + detail);
-        await waitForGeneration(Math.min(70_000, Math.max(100, progress.retryMs)), signal);
-    }
-    throw new Error("A geração demorou mais do que o previsto. Volta a abrir o roteiro para retomar o progresso.");
-}
-
-async function reviewRequest(context: RequestContext, operation: Operation, signal: AbortSignal, draft?: ItineraryDraft | null) {
-    const { client, id, source, title, notes } = context;
-    const response = await studioFetch(client, "/api/generate-itinerary", {
-        method: "POST", headers: { "Content-Type": "application/json" }, signal,
-        body: JSON.stringify({ operation, draftId: id, key: source, title, notes, draft }),
-    });
-    if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.error || "Não foi possível continuar.");
-    }
-    return response;
-}
-
 export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props) {
     const client = useClient({ apiVersion: "2024-01-18" });
-    // The parent keys the dialog by document ID. Auto-open once with the details at the time of the click.
-    const [opening] = useState(() => ({ client, id, title, source, notes, onDirty }));
-    const active = useRef<AbortController | null>(null);
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
     const [loaded, setLoaded] = useState(false);
-    const [busy, setBusy] = useState<Operation | null>("load");
-    const [notice, setNotice] = useState("");
-    const [generationStatus, setGenerationStatus] = useState("");
-    const [error, setError] = useState("");
+    const [busy, setBusy] = useState("");
+    const [message, setMessage] = useState("");
     const [section, setSection] = useState("cover");
     const [preview, setPreview] = useState("");
-    const safeName = (draft?.itinerary.title || title).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80);
     useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
-    const run = useCallback(async (operation: Operation, work: (signal: AbortSignal) => Promise<void>) => {
-        if (active.current) return;
-        const controller = new AbortController();
-        active.current = controller;
+    async function operate(operation: "load" | "generate" | "save" | "preview") {
         setBusy(operation);
-        setGenerationStatus("");
-        setError("");
-        setNotice("");
+        setMessage("");
         try {
-            await work(controller.signal);
-        } catch (error) {
-            if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Não foi possível continuar.");
-        } finally {
-            if (active.current === controller) {
-                active.current = null;
-                if (!controller.signal.aborted) setBusy(null);
+            const response = await studioFetch(client, "/api/generate-itinerary", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ operation, draftId: id, key: source, title, notes, draft }),
+            });
+            if (!response.ok) {
+                const result = await response.json().catch(() => ({}));
+                throw new Error(result.error || "Não foi possível continuar.");
             }
-        }
-    }, []);
-
-    const openReview = useCallback(() => run("load", async signal => {
-        const response = await reviewRequest(opening, "load", signal);
-        const { draft: saved } = await response.json() as { draft: ItineraryDraft | null };
-        if (signal.aborted) return;
-        setDraft(saved);
-        setLoaded(true);
-        if (saved || !opening.source || !opening.title.trim()) return;
-
-        setBusy("generate");
-        const generated = await generateByBlocks(opening, signal, setGenerationStatus);
-        if (signal.aborted) return;
-        setDraft(generated);
-        setSection("0");
-        opening.onDirty(true);
-        setNotice("Rascunho criado. Revê o conteúdo e guarda-o ou exporta-o.");
-    }), [opening, run]);
-
-    useEffect(() => {
-        // Defer until mount settles so React's development mount/cleanup cycle cannot send two requests.
-        let current = true;
-        queueMicrotask(() => { if (current) void openReview(); });
-        return () => {
-            current = false;
-            active.current?.abort();
-            active.current = null;
-        };
-    }, [openReview]);
-
-    function operate(operation: Exclude<Operation, "load">, restart = false) {
-        return run(operation, async signal => {
-            if (operation === "generate") {
-                const generated = await generateByBlocks({ client, id, source, title, notes }, signal, setGenerationStatus, restart);
-                if (signal.aborted) return;
-                setDraft(generated);
-                setPreview("");
-                setSection("0");
-                onDirty(true);
-                setNotice("Rascunho criado. Revê o conteúdo e guarda-o ou exporta-o.");
+            if (operation === "preview") {
+                setPreview(URL.createObjectURL(await response.blob()));
                 return;
             }
-            const response = await reviewRequest({ client, id, source, title, notes }, operation, signal, draft);
-            if (operation === "preview" || operation === "exportWord") {
-                const blob = await response.blob();
-                if (signal.aborted) return;
-                const url = URL.createObjectURL(blob);
-                if (operation === "preview") {
-                    setPreview(url);
-                } else {
-                    const link = document.createElement("a");
-                    link.href = url;
-                    link.download = `Itinerario_${safeName || "Travel_Frontiers"}.docx`;
-                    link.click();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-                }
-                return;
-            }
-            const result = await response.json() as { draft: ItineraryDraft };
-            if (signal.aborted) return;
+            const result = await response.json();
             setDraft(result.draft);
-            onDirty(false);
-            setNotice("Rascunho guardado.");
-        });
+            if (operation === "generate") { setPreview(""); setSection("cover"); }
+            setLoaded(true);
+            onDirty(operation === "generate");
+            if (operation === "save") setMessage("Rascunho guardado.");
+        } catch (error) {
+            setMessage(error instanceof Error ? error.message : "Não foi possível continuar.");
+        } finally {
+            setBusy("");
+        }
     }
 
     function update(value: ItineraryDraft) {
         setDraft(value);
         setPreview("");
-        setError("");
-        setNotice("");
+        setMessage("");
         onDirty(true);
     }
 
@@ -214,16 +84,16 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
         update({ ...draft, photoQueries: draft.photoQueries.map((query, i) => i === index ? value : query) });
     };
     const lines = (value: string) => value.split("\n");
+    const safeName = (draft?.itinerary.title || title).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80);
+
     return <div className="mx-auto max-w-5xl space-y-4 p-4">
-        {error && <p role="alert">{error}</p>}
-        <p role="status" aria-live="polite" className={busy || notice ? "text-sm" : "sr-only"}>
-            {busy ? (busy === "generate" && generationStatus ? generationStatus : progress[busy]) : notice}
-        </p>
-        {!loaded && !busy && <button type="button" className={buttonClass} onClick={() => void openReview()}>Tentar abrir novamente</button>}
-        {loaded && !draft && !busy && <div className="space-y-3">
-            {source && title.trim() ? (
-                <button type="button" className={buttonClass} onClick={() => void operate("generate")}>Tentar gerar novamente</button>
-            ) : <p>{!source ? "Adiciona o ficheiro de origem ao roteiro para começar." : "Preenche o nome do roteiro para começar."}</p>}
+        {message && <p role="status">{message}</p>}
+        {busy && <p role="status">{busy === "generate" ? "A gerar o rascunho. Pode demorar alguns minutos." : "A preparar a revisão…"}</p>}
+        {!loaded && <button className={buttonClass} disabled={!!busy} onClick={() => void operate("load")}>Abrir revisão</button>}
+        {loaded && !draft && <div className="space-y-3">
+            <p>Gera um primeiro rascunho a partir do ficheiro da viagem. Depois podes corrigir e guardar o conteúdo antes de criar o PDF.</p>
+            <button className={buttonClass} disabled={!!busy || !source} onClick={() => void operate("generate")}>Gerar rascunho</button>
+            {!source && <p>Adiciona o ficheiro de origem ao roteiro para começares.</p>}
         </div>}
         {draft && <fieldset className="space-y-4" disabled={!!busy}>
             <label className="block space-y-1 text-sm">
@@ -248,9 +118,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
                         {(["entrada", "saida"] as const).map(key => <Field key={key} label={key === "entrada" ? "Entrada" : "Saída"} type="date" value={stay[key]}
                             onChange={value => update({ ...draft, stays: draft.stays.map((item, j) => i === j ? { ...item, [key]: value } : item) })} />)}
                     </div>
-                    <button type="button" className={buttonClass + " justify-self-start"} onClick={() => update({ ...draft, stays: draft.stays.filter((_, j) => i !== j) })}>Retirar alojamento</button>
+                    <button className={buttonClass + " justify-self-start"} onClick={() => update({ ...draft, stays: draft.stays.filter((_, j) => i !== j) })}>Retirar alojamento</button>
                 </div>)}
-                <button type="button" className={buttonClass} onClick={() => update({ ...draft, stays: [...draft.stays, { nome: "", entrada: "", saida: "" }] })}>Adicionar alojamento</button>
+                <button className={buttonClass} onClick={() => update({ ...draft, stays: [...draft.stays, { nome: "", entrada: "", saida: "" }] })}>Adicionar alojamento</button>
             </>}
             {day && <>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -268,11 +138,11 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
                             <Field key={key} label={label} multiline={key === "tips"} value={segment[key]} onChange={value => updateDay({
                                 transports: day.transports?.map((item, j) => i === j ? { ...item, [key]: value } : item),
                             })} />)}
-                        <button type="button" className={buttonClass + " justify-self-start"} onClick={() => updateDay({
+                        <button className={buttonClass + " justify-self-start"} onClick={() => updateDay({
                             transports: day.transports?.filter((_, j) => i !== j),
                         })}>Retirar transporte</button>
                     </div>)}
-                    <button type="button" className={buttonClass} disabled={(day.transports?.length ?? 0) >= 12} onClick={() => updateDay({
+                    <button className={buttonClass} disabled={(day.transports?.length ?? 0) >= 12} onClick={() => updateDay({
                         transports: [...day.transports ?? [], { route: "", departure: "", arrival: "", tips: "" }],
                     })}>Adicionar transporte</button>
                 </div>
@@ -281,28 +151,27 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
                     <input type="checkbox" checked={draft.transitDates.includes(day.date)}
                         onChange={event => update({ ...draft, transitDates: event.target.checked
                             ? [...draft.transitDates, day.date] : draft.transitDates.filter(date => date !== day.date) })} />
-                    Marcar como dia de transferência
+                    Mostrar a logística deste dia na secção de transportes
                 </label>
-                {([["lunch", "Almoço"], ["snack", "Lanche"], ["dinner", "Jantar"]] as const).map(([key, label]) =>
+                {([["lunch", "Almoço"], ["dinner", "Jantar"]] as const).map(([key, label]) =>
                     <details className="rounded border border-gray-500/40 p-3" key={key}>
                         <summary className="cursor-pointer">{label}{day[key]?.nome ? " · " + day[key].nome : ""}</summary>
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
                             {([["nome", "Restaurante"], ["porque", "Sugestão"], ["morada", "Morada"], ["preco", "Preço"], ["maps", "Link do Google Maps"]] as const)
                                 .map(([field, title]) => <Field key={field} label={title} value={day[key]?.[field] ?? ""}
                                     onChange={value => updateDay({ [key]: { ...(day[key] ?? emptyMeal), [field]: value } })} />)}
-                            <button type="button" className={buttonClass + " self-end"} onClick={() => updateDay({ [key]: null })}>Retirar sugestão de {label.toLowerCase()}</button>
+                            <button className={buttonClass + " self-end"} onClick={() => updateDay({ [key]: null })}>Retirar sugestão de {label.toLowerCase()}</button>
                         </div>
                     </details>)}
                 <Field label="Pesquisa da fotografia do dia (local público em inglês)" value={draft.photoQueries[index + 1]} onChange={value => updatePhoto(index + 1, value)} />
             </>}
-            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. As exportações usam até {itineraryPhotoLimit} fotografias distintas do Wikimedia Commons. Confirma o resultado na pré-visualização.</p>}
+            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. O PDF usa até oito fotografias do Wikimedia Commons. Confirma o resultado na pré-visualização.</p>}
             <div className="flex flex-wrap gap-2">
-                <button type="button" className={buttonClass} onClick={() => void operate("save")}>Guardar rascunho</button>
-                <button type="button" className={buttonClass} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
-                <button type="button" className={buttonClass} onClick={() => void operate("exportWord")}>Descarregar Word</button>
-                {source && title.trim() && <button type="button" className={buttonClass} onClick={() => {
+                <button className={buttonClass} onClick={() => void operate("save")}>Guardar rascunho</button>
+                <button className={buttonClass} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
+                {source && <button className={buttonClass} onClick={() => {
                     if (window.confirm("Gerar um novo rascunho com as preferências atuais? O rascunho guardado só é substituído se guardares a nova versão.")) {
-                        void operate("generate", true);
+                        void operate("generate");
                     }
                 }}>Gerar novo rascunho</button>}
                 {preview && <a className={buttonClass} href={preview} download={`Itinerario_${safeName}.pdf`}>Descarregar este PDF</a>}

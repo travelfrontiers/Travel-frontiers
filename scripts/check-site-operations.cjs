@@ -74,23 +74,13 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     days[0].transportes = [{ route: "Voo Lisboa a Cantão", departure: "06/04 16:05", arrival: "07/04 18:40", tips: "Confirmar o terminal da ligação." }];
     days[14] = { ...days[14], tipo: "transito", manha: [], tarde: [], noite: [], alternativas: [], logistica: "Chegada e recolha de bagagem." };
     let planMode = "complete";
-    let itineraryGeminiCalls = 0;
-    let itineraryRetryWaits = [];
-    let transientRejections = 0;
-    const providerError = status => Object.assign(new Error("Provider test failure"), { status });
-    const guideHelpers = load("src/lib/itinerary-guide.ts");
-    const guide = { "./itinerary-guide": guideHelpers };
+    const guide = { "./itinerary-guide": load("src/lib/itinerary-guide.ts") };
     const word = load("src/lib/itinerary-word.ts", guide);
     const pdf = load("src/lib/itinerary-pdf.ts", { ...guide, pdfkit: { default: require("pdfkit") } });
     let itineraryForWord;
     let savedDraft;
     const newItineraryRoute = () => load("src/app/api/generate-itinerary/route.ts", {
-        "node:timers/promises": { setTimeout: async (delay, _, { signal }) => {
-            assert.equal(signal.aborted, false);
-            itineraryRetryWaits.push(delay);
-        } },
         "@/lib/studio-request": load("src/lib/studio-request.ts", { "./crm-api": auth }),
-        "@/lib/itinerary-groq": load("src/lib/itinerary-groq.ts"),
         "@/lib/itinerary-source": { sourceExtension: () => "txt", loadPrivateSource: async () => Buffer.from("Viagem fictícia"),
             privateItineraryDraft: async (_id, value) => value === undefined ? savedDraft ?? null : (savedDraft = JSON.parse(value)) },
         "@/lib/itinerary-images": { loadItineraryPhotos: async () => [] },
@@ -98,21 +88,14 @@ function load(file, mocks = {}, env = {}, network = fetch) {
         "@/lib/itinerary-draft": load("src/lib/itinerary-draft.ts"),
         "@/lib/itinerary-word": { createItineraryWord: (value, ...args) => { itineraryForWord = value; return word.createItineraryWord(value, ...args); } },
         "@/lib/gemini": { generateText: async (prompt, options) => {
-            itineraryGeminiCalls++;
             if (options.schema.properties.resumo) {
-                if (planMode === "factsUnavailable") throw providerError(503);
-                if (planMode === "quota") throw providerError(429);
-                if (planMode === "factsBrieflyUnavailable" && transientRejections++ === 0) throw providerError(503);
                 return JSON.stringify({ partida: "2030-04-06", regresso: "2030-04-20", resumo: "Viagem fictícia",
-                    dias_transito: ["2030-04-20"], visitas_previstas: [{ data: "2030-04-08", paragens: "Miradouro e muralhas" }], alojamentos: planMode === "wrongStay" ? [{ nome: "Hotel de Teste", entrada: "2030-04-07", saida: "2030-04-10" }] : [{ nome: "Hotel do Circuito", entrada: "2030-04-06", saida: "2030-04-08" }] });
+                    dias_transito: ["2030-04-20"], alojamentos: planMode === "wrongStay" ? [{ nome: "Hotel de Teste", entrada: "2030-04-07", saida: "2030-04-10" }] : [{ nome: "Hotel do Circuito", entrada: "2030-04-06", saida: "2030-04-08" }] });
             }
             assert.ok(options.timeoutMs > 20_000);
             assert.match(prompt, /2030-04-06.*2030-04-20/);
             assert.match(prompt, /pelo menos cinco paragens concretas/);
-            assert.match(prompt, /<SOURCE_VISITS>[\s\S]*Miradouro e muralhas/);
-            assert.match(prompt, /não reutilizes prazos de vistos/);
             if (planMode === "timeout") throw new DOMException("timeout", "AbortError");
-            if (planMode === "planBrieflyUnavailable" && transientRejections++ === 0) throw providerError(503);
             const plan = days.map((day, index) => {
                 if (planMode === "thin" && index === 1) return { ...day, tipo: "livre", manha: ["Visita"], tarde: [], noite: [] };
                 if (planMode === "wrongStay" && index === 0) return { ...day, logistica: "Check-in no Hotel de Teste." };
@@ -144,52 +127,8 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     const preview = await review("preview", reopened);
     assert.equal(preview.status, 200);
     assert.match(Buffer.from(await preview.arrayBuffer()).toString("latin1"), /maps.app.goo.gl\/teste/);
-    const callsBeforeExports = itineraryGeminiCalls;
-    const edited = structuredClone(reopened);
-    edited.itinerary.days[0].title = "Correção em revisão";
-    edited.itinerary.days[0].snack = {
-        nome: "Café de Lanche", porque: "Pausa junto ao percurso", morada: "", preco: "",
-        maps: "https://www.google.com/maps/search/?api=1&query=local-de-lanche",
-    };
-    const editedPdf = await review("preview", edited);
-    assert.equal(editedPdf.status, 200);
-    assert.match(Buffer.from(await editedPdf.arrayBuffer()).toString("latin1"), /local-de-lanche/);
-    const reviewedWord = await review("exportWord", edited);
-    assert.equal(reviewedWord.status, 200);
-    assert.match(reviewedWord.headers.get("content-type"), /wordprocessingml/);
-    assert.match(reviewedWord.headers.get("cache-control"), /no-store/);
-    const reviewedZip = await require("jszip").loadAsync(Buffer.from(await reviewedWord.arrayBuffer()));
-    const reviewedXml = await reviewedZip.file("word/document.xml").async("string");
-    assert.match(reviewedXml, /Correção em revisão/);
-    assert.match(reviewedXml, /Café de Lanche no Google Maps/);
-    assert.match(reviewedXml, /Chegada: 07\/04 19:10/);
-    assert.equal(itineraryGeminiCalls, callsBeforeExports);
-    assert.equal(savedDraft.itinerary.days[0].title, "Partida revista");
-    assert.equal((await itinerary.POST(request("generate-itinerary", null, {
-        draftId: "roteiro-teste", operation: "exportWord", draft: edited,
-    }))).status, 401);
-    assert.equal(guideHelpers.editorialDay(edited.itinerary.days[0], ["2030-04-06"]).isTransfer, true);
-    assert.deepEqual(guideHelpers.editorialDay(edited.itinerary.days[1], []).highlights, ["Passeio de teste", "Mercado", "Passeio noturno"]);
-    assert.deepEqual(guideHelpers.editorialDay({
-        ...edited.itinerary.days[1], morning: ["09:00 — Parque Yuexiu: passeio inicial."],
-        afternoon: ["14h30, indicativo — Mercado da vila; explora as bancas."], evening: ["Praça central — Passeio noturno."],
-    }, []).highlights, ["Parque Yuexiu", "Mercado da vila", "Praça central"]);
-    const fixture = structuredClone(edited);
-    fixture.itinerary.days = fixture.itinerary.days.map((item, index) => ({
-        ...item, title: "Circuito de teste " + (index + 1), base: "Base de teste",
-        morning: Array.from({ length: 3 }, (_, n) => "Templo " + n + " — " + "Percurso a pé entre ruelas e pátios. ".repeat(3)),
-        afternoon: Array.from({ length: 3 }, (_, n) => "Museu " + n + " — " + "Escolhe uma área e evita desviar-te da rota. ".repeat(3)),
-        evening: ["Passeio — Uma volta curta antes de jantar."],
-        logistics: "Locais e horários indicativos. Confirmar abertura.",
-    }));
-    const longPreview = await review("preview", fixture);
-    assert.equal(longPreview.status, 200);
-    const longPages = (Buffer.from(await longPreview.arrayBuffer()).toString("latin1").match(/\/Type\s+\/Page\b/g) ?? []).length;
-    assert.ok(longPages >= 15 && longPages <= 26, "Evitar páginas de continuação quase vazias num roteiro de 15 dias: " + longPages);
-    assert.equal(itineraryGeminiCalls, callsBeforeExports);
     reopened.itinerary.days[0].lunch.maps = "javascript:alert(1)";
     assert.equal((await review("save", reopened)).status, 422);
-    assert.equal((await review("exportWord", reopened)).status, 422);
     assert.equal(savedDraft.itinerary.days[0].lunch.maps, "https://maps.app.goo.gl/teste");
     planMode = "complete";
     itinerary = newItineraryRoute();
@@ -208,14 +147,14 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     const documentXml = await generatedZip.file("word/document.xml").async("string");
     const documentLinks = await generatedZip.file("word/_rels/document.xml.rels").async("string");
     assert.match(documentXml, /A viagem num relance/);
-    const headings = ["A viagem num relance", "Onde vais ficar", "Hotel do Circuito", "De etapa em etapa", "Dia 1 /"];
+    const headings = ["A viagem num relance", "Onde vais ficar", "Hotel do Circuito", "De etapa em etapa", "Dia 1 ·"];
     let position = -1;
     for (const title of headings) {
         position = documentXml.indexOf(title, position + 1);
         assert.ok(position >= 0, title);
     }
     assert.match(documentXml, /<w:tbl>/);
-    assert.match(documentXml, /Café de Teste no Google Maps/);
+    assert.match(documentXml, /Abrir no Google Maps/);
     assert.match(documentXml, /Chegada: 07\/04 18:40/);
     assert.match(documentXml, /Confirmar o terminal da ligação/);
     assert.match(documentLinks, /google.com\/maps\/search/);
@@ -234,32 +173,6 @@ function load(file, mocks = {}, env = {}, network = fetch) {
 
     itinerary = newItineraryRoute();
     planMode = "complete";
-    for (const mode of ["factsBrieflyUnavailable", "planBrieflyUnavailable"]) {
-        planMode = mode;
-        itineraryRetryWaits = [];
-        transientRejections = 0;
-        const before = itineraryGeminiCalls;
-        assert.equal((await review("generate")).status, 200);
-        assert.equal(itineraryGeminiCalls, before + 3);
-        assert.equal(itineraryRetryWaits.length, mode === "factsBrieflyUnavailable" ? 1 : 0);
-    }
-    planMode = "factsUnavailable";
-    itineraryRetryWaits = [];
-    const beforeUnavailable = itineraryGeminiCalls;
-    const unavailable = await review("generate");
-    assert.equal(unavailable.status, 503);
-    assert.equal(unavailable.headers.get("retry-after"), "30");
-    assert.match((await unavailable.json()).error, /não foram alterados/);
-    assert.equal(itineraryGeminiCalls, beforeUnavailable + 3);
-    assert.equal(itineraryRetryWaits.length, 2);
-    assert.ok(itineraryRetryWaits[1] > itineraryRetryWaits[0]);
-    assert.equal(savedDraft.itinerary.days[0].title, "Partida revista");
-    planMode = "quota";
-    const beforeQuota = itineraryGeminiCalls;
-    assert.equal((await review("generate")).status, 429);
-    assert.equal(itineraryGeminiCalls, beforeQuota + 1);
-    itinerary = newItineraryRoute();
-    planMode = "complete";
     const pdfExport = await generate("pdf");
     assert.equal(pdfExport.status, 200);
     assert.equal(pdfExport.headers.get("content-type"), "application/pdf");
@@ -269,7 +182,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     assert.equal((await generate("html")).status, 400);
 
     let photoRequests = 0;
-    const commons = load("src/lib/itinerary-images.ts", { "./studio-request": controls, ...guide }, {}, async (url, options) => {
+    const commons = load("src/lib/itinerary-images.ts", { "./studio-request": controls }, {}, async (url, options) => {
         assert.match(options.headers["User-Agent"], /TravelFrontiersItinerary/);
         if (String(url).startsWith("https://thumb.wikimedia.org/")) {
             photoRequests++;
@@ -285,10 +198,6 @@ function load(file, mocks = {}, env = {}, network = fetch) {
             },
         }] }] } });
     });
-    const photoSelection = commons.selectItineraryPhotoQueries("Capa", Array.from({ length: 24 }, (_, i) =>
-        "Local " + (i + 1)), Array.from({ length: 24 }, (_, i) => i < 23 ? "Macau" : "Taipa"));
-    assert.equal(photoSelection.sampled.length + 1, guideHelpers.itineraryPhotoLimit);
-    assert.deepEqual(photoSelection.sampled.slice(0, 2), ["Local 1", "Local 24"]);
     const photos = await commons.loadItineraryPhotos("Victoria Harbour", ["Victoria Harbour", "Lisbon Airport", "private@example.invalid"]);
     assert.equal(photos[0].author, "Example Author");
     assert.equal(photos[0].license, "CC BY-SA 4.0");

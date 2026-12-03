@@ -1,5 +1,4 @@
 import { readBounded } from "./studio-request";
-import { itineraryPhotoLimit } from "./itinerary-guide";
 
 type CommonsMetadata = Record<string, { value?: string }>;
 type CommonsPage = {
@@ -18,17 +17,8 @@ export type ItineraryPhoto = {
 const headers = { "User-Agent": "TravelFrontiersItinerary/1.0 (https://www.travelfrontiers.pt)" };
 const photoHosts = new Set(["https://upload.wikimedia.org", "https://thumb.wikimedia.org"]);
 const sourceHost = "https://commons.wikimedia.org";
-const maxPhotoBytes = 500 * 1024;
-const photoBatchTimeout = 36_000;
-const photoAttemptTimeout = 7_000;
-
-// Broaden only by removing photographic qualifiers, never by substituting a different destination.
-function simplerPhotoQuery(query: string) {
-    return photoQuery(query
-        .replace(/\([^)]*\)/g, " ")
-        .replace(/\s+(?:at sunset|at sunrise|by night|at night|aerial view|panoramic view|skyline view|daytime view)\b/gi, " ")
-        .trim());
-}
+const maxPhotoBytes = 400 * 1024;
+const maxPhotos = 8;
 
 function photoQuery(value: string) {
     const query = value.trim().replace(/\s+/g, " ");
@@ -42,11 +32,11 @@ function plainMetadata(value: string) {
     }).replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
-async function photoFor(query: string, signal: AbortSignal, used: Set<string>, firstPass = true): Promise<ItineraryPhoto | null> {
+async function photoFor(query: string, signal: AbortSignal): Promise<ItineraryPhoto | null> {
     try {
         const params = new URLSearchParams({
-            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + " filetype:bitmap", gsrlimit: firstPass ? "10" : "8",
-            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: firstPass ? "800" : "640",
+            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + " filetype:bitmap", gsrlimit: "4",
+            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "960",
             iiextmetadatafilter: "Artist|Attribution|LicenseShortName|LicenseUrl|Restrictions",
             format: "json", formatversion: "2",
         });
@@ -68,7 +58,7 @@ async function photoFor(query: string, signal: AbortSignal, used: Set<string>, f
             const licenseLink = licenseUrl?.origin === "https://creativecommons.org" ? licenseUrl.href : undefined;
             if (/^CC BY/i.test(license) && !licenseLink) continue;
             if (!imageUrl || !photoHosts.has(imageUrl.origin) || !source || source.origin !== sourceHost ||
-                !image.thumbwidth || !image.thumbheight || image.thumbwidth / image.thumbheight < 1.05 || used.has(source.href)) continue;
+                !image.thumbwidth || !image.thumbheight || image.thumbwidth / image.thumbheight < 1.15) continue;
             const response = await fetch(imageUrl, { headers, redirect: "error", signal });
             const type = response.headers.get("content-type")?.split(";")[0];
             if (!response.ok || (type !== "image/jpeg" && type !== "image/png")) {
@@ -79,8 +69,7 @@ async function photoFor(query: string, signal: AbortSignal, used: Set<string>, f
                 const buffer = await readBounded(response.body, maxPhotoBytes);
                 const valid = type === "image/jpeg" ? buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
                     : buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-                if (!valid || used.has(source.href)) continue;
-                used.add(source.href);
+                if (!valid) continue;
                 return {
                     buffer, type: type === "image/jpeg" ? "jpg" : "png", width: image.thumbwidth, height: image.thumbheight,
                     location: query, author, license, source: source.href, licenseUrl: licenseLink,
@@ -95,58 +84,28 @@ async function photoFor(query: string, signal: AbortSignal, used: Set<string>, f
     return null;
 }
 
-export function selectItineraryPhotoQueries(cover: string, days: string[], bases: readonly string[] = []) {
+export async function loadItineraryPhotos(cover: string, days: string[]) {
     const requested = [cover, ...days].map(photoQuery);
     const coverQuery = requested[0];
-    const seen = new Set([coverQuery.toLowerCase(), ""]);
-    const byBase = new Set<string>();
-    const candidates = requested.slice(1).flatMap((query, index) => {
-        const key = query.toLowerCase();
-        if (seen.has(key)) return [];
-        seen.add(key);
-        const base = (bases[index] ?? "").trim().toLowerCase();
-        const representative = !!base && !byBase.has(base);
-        if (base) byBase.add(base);
-        return [{ query, representative }];
-    });
-    const dayLimit = itineraryPhotoLimit - (coverQuery ? 1 : 0);
-    const takeEvenly = <T>(items: T[], limit: number) => limit < 1 ? [] : items.length <= limit ? items
-        : limit === 1 ? [items[0]] : Array.from({ length: limit }, (_, index) =>
-            items[Math.round(index * (items.length - 1) / (limit - 1))]);
-    const priority = takeEvenly(candidates.filter(({ representative }) => representative), dayLimit);
-    const rest = takeEvenly(candidates.filter(({ representative }) => !representative), dayLimit - priority.length);
-    return { requested, coverQuery, sampled: [...priority, ...rest].map(({ query }) => query) };
-}
-
-export async function loadItineraryPhotos(cover: string, days: string[], bases: readonly string[] = []) {
-    const { requested, coverQuery, sampled } = selectItineraryPhotoQueries(cover, days, bases);
+    const dayQueries = [...new Map(requested.slice(1).filter(query => query && query.toLowerCase() !== coverQuery.toLowerCase())
+        .map(query => [query.toLowerCase(), query])).values()];
+    const dayLimit = maxPhotos - (coverQuery ? 1 : 0);
+    const sampled = dayQueries.length <= dayLimit ? dayQueries : Array.from({ length: dayLimit }, (_, index) =>
+        dayQueries[Math.round(index * (dayQueries.length - 1) / (dayLimit - 1))]);
     const queries = [coverQuery, ...sampled].filter(Boolean);
     const results = new Map<string, ItineraryPhoto>();
-    const signal = AbortSignal.timeout(photoBatchTimeout);
+    const signal = AbortSignal.timeout(13_000);
+    for (let index = 0; index < queries.length && !signal.aborted; index += 3) {
+        await Promise.all(queries.slice(index, index + 3).map(async query => {
+            const image = await photoFor(query, signal);
+            if (image) results.set(query.toLowerCase(), image);
+        }));
+    }
     const used = new Set<string>();
-    let next = 0;
-    await Promise.all(Array.from({ length: Math.min(4, queries.length) }, async () => {
-        while (!signal.aborted && next < queries.length) {
-            const query = queries[next++];
-            const attempt = () => AbortSignal.any([signal, AbortSignal.timeout(photoAttemptTimeout)]);
-            const image = await photoFor(query, attempt(), used);
-            if (image) {
-                results.set(query.toLowerCase(), image);
-                continue;
-            }
-            if (signal.aborted) break;
-            const simplified = simplerPhotoQuery(query);
-            if (simplified && simplified !== query) {
-                const alternate = await photoFor(simplified, attempt(), used, false);
-                if (alternate) results.set(query.toLowerCase(), alternate);
-            }
-        }
-    }));
-    const placed = new Set<string>();
     return requested.map(query => {
         const photo = results.get(query.toLowerCase());
-        if (!photo || placed.has(photo.source)) return null;
-        placed.add(photo.source);
+        if (!photo || used.has(photo.source)) return null;
+        used.add(photo.source);
         return photo;
     });
 }
