@@ -28,7 +28,7 @@ async function generate(prompt,options){
     const isChunk=options.chunk===true;
     const body={
         model,messages:[{role:"user",content:prompt}],reasoning_effort:"none",reasoning_format:"hidden",
-        max_completion_tokens:isFacts?950:isControl?1700:isChunk?3250:5500,temperature:0.3,
+        max_completion_tokens:isFacts?950:isControl?1700:isChunk?4600:5500,temperature:0.3,
         response_format:{type:"json_schema",json_schema:{name:isFacts?"travel_facts":"itinerary",strict:true,schema:strictSchema(options.schema)}},
     };
     for(let i=0;i<2;i++){
@@ -88,8 +88,9 @@ async function generatePlanInChunks(prompt,options){
         let scoped=prompt.replace(schedule[0],`Neste bloco, devolve dias apenas para estas datas, na mesma ordem: ${selected.join(", ")}.`)
             .replace(/Desenvolve obrigatoriamente um dia completo de visita, com pelo menos cinco paragens, para cada uma destas datas: ([0-9, -]+)\./,
                 (_,v)=>`Neste bloco, desenvolve um dia de visita completo com cinco a seis paragens para estas datas: ${v.split(", ").filter(d=>selected.includes(d)).join(", ")}.`)
-            .replace("seis a oito paragens concretas","cinco a seis paragens concretas");
-        scoped+=`\nFecha o JSON depois de ${selected.at(-1)}. A viagem inteira é de ${dates[0]} a ${dates.at(-1)}: em percurso devolve o percurso global, mas em dias só as cinco datas pedidas. Evita repetir paragens entre datas próximas.`;
+            .replace("seis a oito paragens concretas","cinco paragens concretas")
+            .replace("duas frases, cerca de 25 a 40 palavras, abaixo de 500 caracteres", "uma frase concreta de 15 a 25 palavras, abaixo de 170 caracteres");
+        scoped+=`\nFecha o JSON depois de ${selected.at(-1)}. A viagem inteira é de ${dates[0]} a ${dates.at(-1)}: em percurso devolve o percurso global, mas em dias só as cinco datas pedidas. Por dia de visita, dá cinco paragens com uma frase útil cada; usa até 150 caracteres em destaque e logistica. Usa no máximo uma alternativa curta. Para almoço, jantar e lanche, privilegia um nome verificável e mantém descrições em até 90 caracteres. Usa apenas segmentos de transporte pertinentes. Mantém dicas e introdução breves. Evita repetir paragens entre datas próximas.`;
         const call={stage:"plan-chunk",dates:selected.length,model};calls.push(call);
         try {
             const response=JSON.parse(await generate(scoped,{...options,chunk:true}));
