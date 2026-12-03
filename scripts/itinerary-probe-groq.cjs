@@ -1,5 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const os = require("node:os");
+const JSZip = require("jszip");
 const Module = require("node:module");
 const ts = require("typescript");
 if (process.env.VERCEL_ENV !== "preview" || process.env.VERCEL_GIT_COMMIT_REF !== "dot-itinerary-groq-free") {
@@ -11,6 +13,11 @@ if (!process.env.GROQ_API_KEY) {
     process.exit(0);
 }
 const root=path.resolve(__dirname,"..");
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),"groq-itinerary-preview-"));
+const draftFile=path.join(temp,"draft.json");
+const progressFile=path.join(temp,"progress.json");
+const quotaWaits=[];
+
 require.extensions[".ts"]=(mod,file)=>mod._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,esModuleInterop:true},
 }).outputText,file);
@@ -38,8 +45,12 @@ async function generate(prompt,options){
         });
         if(!response.ok){
             const retry=Number(response.headers.get("retry-after"));
-            if(response.status===429 && i===0 && retry>0 && retry<=65){
-                await new Promise(resolve=>setTimeout(resolve,(retry+0.25)*1000));continue;
+            if(response.status===429 && i===0 && quotaWaits.length<3 && !(retry>65)){
+                const seconds=retry>0?Math.ceil(retry)+1:62;
+                const completed=fs.existsSync(progressFile)?JSON.parse(fs.readFileSync(progressFile,"utf8")).length:0;
+                quotaWaits.push({seconds,completed});
+                console.log("itinerary_groq_progress",JSON.stringify({quotaWait:seconds,completed}));
+                await new Promise(resolve=>setTimeout(resolve,seconds*1000));continue;
             }
             const data=await response.json().catch(()=>({}));
             const e=data.error??{};
@@ -69,7 +80,7 @@ Dias 13 a 15: Coimbra, com Universidade, Jardim Botânico, Santa Clara e Conímb
 Dias 17 a 20: Lisboa, com Belém, Alfama e Parque das Nações como sugestões; inclui uma excursão a Sintra.
 21 abril: check-out em Lisboa às 11:00 e fim da viagem às 16:00.
 Nenhum transporte intermédio confirmado nem horários a inventar.`;
-let stored=null;
+
 const calls=[];
 function capture(call,e){
     call.provider=Number.isInteger(e?.status)?e.status:"local-error";
@@ -82,8 +93,9 @@ async function generatePlanInChunks(prompt,options){
     const schedule=prompt.match(/Usa exatamente estas datas, na mesma ordem: ([0-9, -]+)\./);
     if(!schedule)throw new Error("Cannot identify plan dates");
     const dates=schedule[1].split(", ");
-    const plans=[];
+    fs.writeFileSync(progressFile,"[]",{mode:0o600});
     for(let i=0;i<dates.length;i+=5){
+        const plans=JSON.parse(fs.readFileSync(progressFile,"utf8"));
         const selected=dates.slice(i,i+5);
         let scoped=prompt.replace(schedule[0],`Neste bloco, devolve dias apenas para estas datas, na mesma ordem: ${selected.join(", ")}.`)
             .replace(/Desenvolve obrigatoriamente um dia completo de visita, com pelo menos cinco paragens, para cada uma destas datas: ([0-9, -]+)\./,
@@ -96,8 +108,11 @@ async function generatePlanInChunks(prompt,options){
             const response=JSON.parse(await generate(scoped,{...options,chunk:true}));
             if(!Array.isArray(response.dias)||response.dias.length!==selected.length||response.dias.some((day,j)=>day.data!==selected[j]))throw new Error("Chunk dates differ from request");
             call.provider="ok";plans.push(response);
+            fs.writeFileSync(progressFile,JSON.stringify(plans),{mode:0o600});
+            console.log("itinerary_groq_progress",JSON.stringify({completed:plans.length,days:plans.flatMap(x=>x.dias).length}));
         } catch(e){capture(call,e);throw e;}
     }
+    const plans=JSON.parse(fs.readFileSync(progressFile,"utf8"));
     const first=plans[0];
     return JSON.stringify({...first,dias:plans.flatMap(x=>x.dias),dicas:[...new Set(plans.flatMap(x=>x.dicas))].slice(0,12)});
 }
@@ -105,7 +120,10 @@ Module._load=function(id,parent,main){
     if(id==="@/lib/studio-request")return {authorizeTool:async()=>null,studioJson:r=>r.json()};
     if(id==="@/lib/itinerary-source")return {
         loadPrivateSource:async()=>Buffer.from(data),sourceExtension:()=>"txt",
-        privateItineraryDraft:async(id,draft)=> draft ? (stored=JSON.parse(draft)) : stored,
+        privateItineraryDraft:async(id,draft)=> {
+            if(draft)fs.writeFileSync(draftFile,draft,{mode:0o600});
+            return fs.existsSync(draftFile)?JSON.parse(fs.readFileSync(draftFile,"utf8")):null;
+        },
     };
     if(id==="@/lib/gemini")return {generateText:async (prompt, options)=>{
         const isFacts=options.maxTokens===4200;
@@ -122,7 +140,7 @@ Module._load=function(id,parent,main){
             throw new Error("Groq test stopped");
         }
     }};
-    if(/^@\/lib\/itinerary-(images|pdf|word)$/.test(id))return {};
+    if(id==="@/lib/itinerary-images")return {loadItineraryPhotos:async(cover,days)=>Array(days.length+1).fill(null)};
     if(id.startsWith("@/"))id=path.join(root,"src",id.slice(2));
     return original.call(this,id,parent,main);
 };
@@ -139,14 +157,27 @@ Module._load=function(id,parent,main){
     const exactDates=days.length===15&&days.every((d,i)=>d.date===`2027-04-${String(7+i).padStart(2,"0")}`);
     const fullVisits=days.filter((d,i)=>i>0&&i<14&&!draft.transitDates.includes(d.date));
     const minimumActivities=fullVisits.length?Math.min(...fullVisits.map(d=>d.morning.length+d.afternoon.length+d.evening.length)):0;
-    let saved=false,reopened=false;
+    let saved=false,reopened=false;let pdf=null,word=null;
     if(exactDates){
         const write=await request("save",{draft});saved=write.status===200;
         const read=await request("load");const restored=(await read.json()).draft;
-        reopened=read.status===200&&saved&&JSON.stringify(restored)===JSON.stringify(stored);
+        reopened=read.status===200&&saved&&JSON.stringify(restored)===JSON.stringify((await write.json()).draft);
+        if(reopened){
+            const pv=await request("preview",{draft:restored});const b=Buffer.from(await pv.arrayBuffer());
+            const pages=(b.toString("latin1").match(/\/Type\s*\/Page\b/g)||[]).length;
+            pdf={status:pv.status,valid:pv.status===200&&b.subarray(0,5).toString()==="%PDF-"&&pages>=15,pages,bytes:b.length};
+            const dw=await request("exportWord",{draft:restored});const w=Buffer.from(await dw.arrayBuffer());
+            word={status:dw.status,valid:false,linkedRestaurants:0,bytes:w.length};
+            if(dw.status===200){
+                const zip=await JSZip.loadAsync(w),xml=await zip.file("word/document.xml").async("string");
+                const rel=await zip.file("word/_rels/document.xml.rels").async("string");
+                word.linkedRestaurants=(rel.match(/google\.com\/maps/g)||[]).length;
+                word.valid=xml.includes("Portugal em 15 dias") && restored.itinerary.days.every(d=>xml.includes(d.title.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")));
+            }
+        }
     }
     console.log("itinerary_groq15",JSON.stringify({
-        calls,status:response.status,days:days.length,exactDates,minimumActivities,saved,reopened,elapsedMs:Date.now()-start,
+        calls,status:response.status,days:days.length,exactDates,minimumActivities,saved,reopened,pdf,word,quotaWaits,elapsedMs:Date.now()-start,
         failure:response.status!==200?result.error:undefined,
     }));
-})().catch(err=>{console.log("itinerary_groq15 local failure",err instanceof Error?err.name:"unknown");process.exitCode=1;});
+})().catch(err=>{console.log("itinerary_groq15 local failure",err instanceof Error?err.name:"unknown");process.exitCode=1;}).finally(()=>fs.rmSync(temp,{recursive:true,force:true}));
