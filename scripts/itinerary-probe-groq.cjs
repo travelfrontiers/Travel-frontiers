@@ -24,9 +24,10 @@ function strictSchema(schema){
 }
 async function generate(prompt,options){
     const isFacts=options.maxTokens===4200;
+    const isControl=options.control===true;
     const body={
         model,messages:[{role:"user",content:prompt}],reasoning_effort:"none",reasoning_format:"hidden",
-        max_completion_tokens:isFacts?950:5500,temperature:0.3,
+        max_completion_tokens:isFacts?950:isControl?1700:5500,temperature:0.3,
         response_format:{type:"json_schema",json_schema:{name:isFacts?"travel_facts":"itinerary",strict:true,schema:strictSchema(options.schema)}},
     };
     for(let i=0;i<2;i++){
@@ -39,7 +40,15 @@ async function generate(prompt,options){
             if(response.status===429 && i===0 && retry>0 && retry<=65){
                 await new Promise(resolve=>setTimeout(resolve,(retry+0.25)*1000));continue;
             }
-            throw Object.assign(new Error("Groq request failed"),{status:response.status});
+            const data=await response.json().catch(()=>({}));
+            const e=data.error??{};
+            const raw=typeof e.message==="string"?e.message:"";
+            const kind=/max.completion|token.limit|token budget|truncat|finish.reason/i.test(raw)?"token-budget"
+                : /json|schema|validat/i.test(raw)?"structured-output"
+                : /unsupported|not supported|invalid parameter/i.test(raw)?"unsupported-parameter":"other";
+            const code=typeof e.code==="string"&&/^[a-z0-9_]{1,60}$/i.test(e.code)?e.code:undefined;
+            throw Object.assign(new Error("Groq request failed"),{status:response.status,providerCode:code,kind,
+                failedGenerationChars:typeof e.failed_generation==="string"?e.failed_generation.length:0});
         }
         const data=await response.json(), choice=data.choices?.[0];
         if(choice?.finish_reason==="length")throw new RangeError("Groq response reached the test token limit");
@@ -61,6 +70,21 @@ Dias 17 a 20: Lisboa, com Belém, Alfama e Parque das Nações como sugestões; 
 Nenhum transporte intermédio confirmado nem horários a inventar.`;
 let stored=null;
 const calls=[];
+function capture(call,e){
+    call.provider=Number.isInteger(e?.status)?e.status:"local-error";
+    call.errorName=e instanceof Error?e.name:"unknown";
+    call.code=e?.providerCode;
+    call.kind=e?.kind;
+    call.failedGenerationChars=e?.failedGenerationChars;
+}
+async function control(schema){
+    const c={stage:"plan-control",model};calls.push(c);
+    try {
+        const text=await generate("Escreve um roteiro em português de Portugal para dois dias fictícios no Porto: 10 e 11 de abril de 2027. Usa exatamente as duas datas no campo data e preenche o esquema. Não inventes moradas, reservas ou horários. Dá três visitas concretas por dia. Usa listas vazias e campos vazios para o que não se aplicar.",{schema,control:true});
+        const data=JSON.parse(text);
+        c.provider="ok";c.days=data.dias?.length??0;
+    } catch(e){capture(c,e);}
+}
 Module._load=function(id,parent,main){
     if(id==="@/lib/studio-request")return {authorizeTool:async()=>null,studioJson:r=>r.json()};
     if(id==="@/lib/itinerary-source")return {
@@ -69,14 +93,15 @@ Module._load=function(id,parent,main){
     };
     if(id==="@/lib/gemini")return {generateText:async (prompt, options)=>{
         if(calls.length>=2)throw new Error("Bounded probe: two Groq stages only");
-        const call={stage:options.maxTokens===4200?"facts":"plan",model};
+        const isFacts=options.maxTokens===4200;
+        if(!isFacts)await control(options.schema);
+        const call={stage:isFacts?"facts":"plan",model};
         calls.push(call);
         try {
             const answer=await generate(prompt,options);
             call.provider="ok";return answer;
         }catch(e){
-            call.provider=Number.isInteger(e?.status)?e.status:"local-error";
-            call.errorName=e instanceof Error?e.name:"unknown";
+            capture(call,e);
             throw new Error("Groq test stopped");
         }
     }};
