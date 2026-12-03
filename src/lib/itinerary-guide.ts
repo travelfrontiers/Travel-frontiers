@@ -43,6 +43,17 @@ export function activityParts(activity: string) {
         : { name: activity, description: "" };
 }
 
+function shortStop(activity: string) {
+    const { name, description } = activityParts(activity);
+    const bare = name.replace(/^\s*(?:[01]?\d|2[0-3])[:h][0-5]\d(?:\s*[-–]\s*(?:[01]?\d|2[0-3])[:h][0-5]\d)?\s*\*?\s*/, "")
+        .replace(/^[·,–: -]+/, "").trim();
+    const namedStop = /^(?:indicativ[oa]|estimad[oa]|a confirmar)?$/i.test(bare) ? "" : bare;
+    if (namedStop && namedStop.length <= 60) return namedStop;
+    const candidate = (namedStop || description || name).split(/[:;.!?]/, 1)[0].trim();
+    if (candidate.length <= 60) return candidate;
+    return candidate.slice(0, 60).replace(/\s+\S*$/, "").trim() + "…";
+}
+
 export function editorialDay(day: Itinerary["days"][number], transitDates: string[]) {
     const isTransfer = transitDates.includes(day.date);
     const periods = [
@@ -52,6 +63,6 @@ export function editorialDay(day: Itinerary["days"][number], transitDates: strin
     ].filter(({ items }) => items.length);
     const highlights = isTransfer
         ? [...new Set((day.transports ?? []).map(segment => segment.route).filter(Boolean))].slice(0, 3)
-        : [...new Set(periods.map(({ items }) => activityParts(items[0]).name).filter(Boolean))];
+        : [...new Set(periods.map(({ items }) => shortStop(items[0])).filter(Boolean))];
     return { isTransfer, periods, highlights: highlights.length ? highlights : [day.base || day.title].filter(Boolean) };
 }

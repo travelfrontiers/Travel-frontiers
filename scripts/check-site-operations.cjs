@@ -93,11 +93,13 @@ function load(file, mocks = {}, env = {}, network = fetch) {
             itineraryGeminiCalls++;
             if (options.schema.properties.resumo) {
                 return JSON.stringify({ partida: "2030-04-06", regresso: "2030-04-20", resumo: "Viagem fictícia",
-                    dias_transito: ["2030-04-20"], alojamentos: planMode === "wrongStay" ? [{ nome: "Hotel de Teste", entrada: "2030-04-07", saida: "2030-04-10" }] : [{ nome: "Hotel do Circuito", entrada: "2030-04-06", saida: "2030-04-08" }] });
+                    dias_transito: ["2030-04-20"], visitas_previstas: [{ data: "2030-04-08", paragens: "Miradouro e muralhas" }], alojamentos: planMode === "wrongStay" ? [{ nome: "Hotel de Teste", entrada: "2030-04-07", saida: "2030-04-10" }] : [{ nome: "Hotel do Circuito", entrada: "2030-04-06", saida: "2030-04-08" }] });
             }
             assert.ok(options.timeoutMs > 20_000);
             assert.match(prompt, /2030-04-06.*2030-04-20/);
             assert.match(prompt, /pelo menos cinco paragens concretas/);
+            assert.match(prompt, /<SOURCE_VISITS>[\s\S]*Miradouro e muralhas/);
+            assert.match(prompt, /não reutilizes prazos de vistos/);
             if (planMode === "timeout") throw new DOMException("timeout", "AbortError");
             const plan = days.map((day, index) => {
                 if (planMode === "thin" && index === 1) return { ...day, tipo: "livre", manha: ["Visita"], tarde: [], noite: [] };
@@ -156,6 +158,23 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     }))).status, 401);
     assert.equal(guideHelpers.editorialDay(edited.itinerary.days[0], ["2030-04-06"]).isTransfer, true);
     assert.deepEqual(guideHelpers.editorialDay(edited.itinerary.days[1], []).highlights, ["Passeio de teste", "Mercado", "Passeio noturno"]);
+    assert.deepEqual(guideHelpers.editorialDay({
+        ...edited.itinerary.days[1], morning: ["09:00 — Parque Yuexiu: passeio inicial."],
+        afternoon: ["14h30, indicativo — Mercado da vila; explora as bancas."], evening: ["Praça central — Passeio noturno."],
+    }, []).highlights, ["Parque Yuexiu", "Mercado da vila", "Praça central"]);
+    const fixture = structuredClone(edited);
+    fixture.itinerary.days = fixture.itinerary.days.map((item, index) => ({
+        ...item, title: "Circuito de teste " + (index + 1), base: "Base de teste",
+        morning: Array.from({ length: 3 }, (_, n) => "Templo " + n + " — " + "Percurso a pé entre ruelas e pátios. ".repeat(3)),
+        afternoon: Array.from({ length: 3 }, (_, n) => "Museu " + n + " — " + "Escolhe uma área e evita desviar-te da rota. ".repeat(3)),
+        evening: ["Passeio — Uma volta curta antes de jantar."],
+        logistics: "Locais e horários indicativos. Confirmar abertura.",
+    }));
+    const longPreview = await review("preview", fixture);
+    assert.equal(longPreview.status, 200);
+    const longPages = (Buffer.from(await longPreview.arrayBuffer()).toString("latin1").match(/\/Type\s+\/Page\b/g) ?? []).length;
+    assert.ok(longPages >= 15 && longPages <= 26, "Evitar páginas de continuação quase vazias num roteiro de 15 dias: " + longPages);
+    assert.equal(itineraryGeminiCalls, callsBeforeExports);
     reopened.itinerary.days[0].lunch.maps = "javascript:alert(1)";
     assert.equal((await review("save", reopened)).status, 422);
     assert.equal((await review("exportWord", reopened)).status, 422);

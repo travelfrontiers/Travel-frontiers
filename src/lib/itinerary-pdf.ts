@@ -43,6 +43,7 @@ export async function createItineraryPdf(
     let y = 0;
     let section = "";
     let bandBackground = sand;
+    let dayContinuation = false;
     const write = (value: string, x: number, top: number, options: {
         size?: number; bold?: boolean; font?: string; color?: string; width?: number; link?: string;
         align?: "left" | "right" | "center";
@@ -62,14 +63,15 @@ export async function createItineraryPdf(
     function ruleAt(x: number, end: number, top: number, color = rule) {
         pdf.moveTo(x, top).lineTo(end, top).strokeColor(color).lineWidth(0.65).stroke();
     }
-    function addPage(label: string, background = sand) {
+    function addPage(label: string, background = sand, continuing = false) {
         pdf.addPage();
         page++;
         section = label;
         bandBackground = background;
+        dayContinuation = continuing && label.startsWith("DIA ");
         pdf.rect(0, 0, pdf.page.width, pdf.page.height).fill(background);
         write("TRAVEL FRONTIERS", margin, 26, { size: 9, bold: true, width: 180 });
-        write(label, margin + 180, 26, { size: 8, bold: true, color: muted, width: width - 180, align: "right" });
+        write(dayContinuation ? "ROTEIRO  /  CONTINUAÇÃO" : label, margin + 180, 26, { size: 8, bold: true, color: muted, width: width - 180, align: "right" });
         ruleAt(margin, margin + width, 43);
         ruleAt(margin, margin + width, 804);
         write("TRAVEL FRONTIERS  /  GUIA DE VIAGEM", margin, 814, { size: 8, color: muted });
@@ -77,7 +79,7 @@ export async function createItineraryPdf(
         y = 64;
     }
     function fit(height: number) {
-        if (y + height > bottom) addPage(section, bandBackground);
+        if (y + height > bottom) addPage(section, bandBackground, true);
     }
     function heading(title: string, subtitle?: string) {
         y = write(title, margin, y, { size: 34, font: "Editorial" }) + 8;
@@ -158,7 +160,7 @@ export async function createItineraryPdf(
 
     if (stays.length) {
         if (y + 230 > bottom) addPage("ALOJAMENTO");
-        else y += 14;
+        else { y += 14; section = "ALOJAMENTO"; }
         heading("Onde vais ficar", "Alojamentos identificados no documento da viagem.");
         for (const stay of hotels) {
             const { nights } = stay;
@@ -169,7 +171,7 @@ export async function createItineraryPdf(
 
     if (transfers.length) {
         if (y + 230 > bottom) addPage("TRANSPORTES");
-        else y += 14;
+        else { y += 14; section = "TRANSPORTES"; }
         heading("De etapa em etapa", "Consulta os bilhetes para confirmar os horários e as ligações previstas.");
         for (const day of transfers) {
             const date = dateLabel(day.date);
@@ -181,10 +183,21 @@ export async function createItineraryPdf(
     for (const [index, day] of itinerary.days.entries()) {
         const { isTransfer, periods, highlights } = editorialDay(day, transitDates);
         const kind = isTransfer ? "DIA DE TRANSFERÊNCIA" : "ROTEIRO DO DIA";
-        addPage("DIA " + String(day.number).padStart(2, "0") + "  /  " + kind);
+        const daySection = "DIA " + String(day.number).padStart(2, "0") + "  /  " + kind;
+        // A short overflow should not leave most of its page empty before the next day.
+        // On these shared continuation pages the generic running header covers both days.
+        if (dayContinuation && y <= 280) {
+            y += 17;
+            ruleAt(margin, margin + width, y, orange);
+            y += 15;
+            section = daySection;
+            dayContinuation = false;
+        } else {
+            addPage(daySection);
+        }
         const dayTitle = day.title || day.base || "Dia " + day.number;
         const dayTitleSize = measure(dayTitle, 43, width, false, "Editorial") > 104 ? 34 : 43;
-        y = write([dateLabel(day.date, longDate), kind].filter(Boolean).join("  /  ").toLocaleUpperCase("pt-PT"),
+        y = write(["Dia " + String(day.number).padStart(2, "0"), dateLabel(day.date, longDate), kind].filter(Boolean).join("  /  ").toLocaleUpperCase("pt-PT"),
             margin, y, { size: 9, bold: true, color: orange }) + 8;
         y = write(dayTitle, margin, y, { size: dayTitleSize, font: "Editorial" }) + 7;
         if (day.base && day.base !== dayTitle) y = write(day.base, margin, y, { size: 12, color: muted }) + 8;
@@ -256,7 +269,7 @@ export async function createItineraryPdf(
             for (const [i, item] of group.items.entries()) {
                 const height = itemHeight(item, width);
                 if (i > 0 && y + height > bottom) {
-                    addPage(section);
+                    addPage(section, bandBackground, true);
                     y = writeGroupLabel(group.label + " (continuação)", margin, y, width);
                 }
                 y = writeActivity(item, margin, y, width);
@@ -292,7 +305,7 @@ export async function createItineraryPdf(
             fit(height);
             pdf.roundedRect(margin, y, width, height, 9).fill(teal);
             const top = write("LOGÍSTICA", margin + 14, y + 10, { size: 9, bold: true, color: orange }) + 3;
-            y = write(day.logistics, margin + 14, top, { size: 10, width: width - 28 });
+            y = write(day.logistics, margin + 14, top, { size: 10, width: width - 28 }) + 8;
         }
     }
 
