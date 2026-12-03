@@ -405,7 +405,7 @@ ${notes || "Nenhuma"}
         const blockPrompt = checkpoint && segmentDates.length
             ? `${itineraryPrompt}
 
-Gera apenas os dias de ${segmentDates.join(", ")} pelo mesmo esquema. A viagem inteira vai de ${dates[0]} a ${dates.at(-1)}; a introdução e o percurso descrevem o todo. Não repitas as paragens já cobertas: ${checkpoint.blocks.flatMap(block => block.dias).map(day => {
+Gera apenas os dias de ${segmentDates.join(", ")} pelo mesmo esquema. A viagem inteira vai de ${dates[0]} a ${dates.at(-1)}; a introdução e o percurso descrevem o todo. Mantém cinco ou seis paragens nos dias completos, com uma descrição concreta de 15 a 25 palavras por paragem para não cortar a resposta. Mantém as dicas e sugestões de refeição concisas. Não repitas as paragens já cobertas: ${checkpoint.blocks.flatMap(block => block.dias).map(day => {
                 const d = day as { manha?: string[]; tarde?: string[]; noite?: string[] };
                 return [d.manha, d.tarde, d.noite].flatMap(items => items ?? []).map(item => item.split(" — ")[0]);
             }).flat().slice(-28).join("; ").slice(0, 1400) || "nenhuma"}.`
@@ -414,7 +414,7 @@ Gera apenas os dias de ${segmentDates.join(", ")} pelo mesmo esquema. A viagem i
         const planDeadline = Date.now() + (checkpoint ? 65_000 : 90_000);
         const generatePlan = (retryUnavailable: boolean) => generateItineraryText(blockPrompt, {
             model: planModel, ...(planModel !== itineraryModels.facts ? { thinkingLevel: ThinkingLevel.LOW } : {}),
-            schema: itinerarySchema, maxTokens: checkpoint && segmentDates.length ? 6500 : 20_000,
+            schema: itinerarySchema, maxTokens: checkpoint && segmentDates.length ? 4600 : 20_000,
         }, request.signal, { deadline: planDeadline, retryUnavailable });
         let planText: string;
         if (checkpoint && (completed >= total && (total > 0 || checkpoint.blocks.length > 0))) {
@@ -428,7 +428,7 @@ Gera apenas os dias de ${segmentDates.join(", ")} pelo mesmo esquema. A viagem i
             request.signal.throwIfAborted();
             planModel = itineraryModels.planFallback;
             console.info("itinerary_generation_fallback", { from: primaryPlanModel, to: planModel, providerStatus: 503 });
-            planText = await generatePlan(true);
+            planText = await generatePlan(!checkpoint);
         }
         if (checkpoint) {
             const block = JSON.parse(planText) as GenerationRecord["blocks"][number];
