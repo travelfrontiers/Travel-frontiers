@@ -191,7 +191,8 @@ export async function createItineraryPdf(
 
         const picture = images[index + 1];
         if (picture) {
-            const imageHeight = isTransfer ? 168 : 195;
+            const activityCount = periods.reduce((count, period) => count + period.items.length, 0);
+            const imageHeight = isTransfer ? 128 : activityCount >= 6 ? 150 : 195;
             if (showPhoto(picture, margin, y, width, imageHeight)) {
                 y = write(picture.location, margin, y + imageHeight + 5, { size: 8, color: muted, align: "right" }) + 10;
             }
