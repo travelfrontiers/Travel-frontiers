@@ -295,7 +295,8 @@ export async function POST(request: Request) {
         await privateItineraryProgress(progressId, JSON.stringify({ ...rest, updatedAt: Date.now() }));
     }
     let stage = "source";
-    let planModel: string = itineraryModels.plan;
+    const primaryPlanModel = resumable ? itineraryModels.facts : itineraryModels.plan;
+    let planModel: string = primaryPlanModel;
     const startedAt = Date.now();
     try {
         if (resumable) {
@@ -412,7 +413,7 @@ Gera apenas os dias de ${segmentDates.join(", ")} pelo mesmo esquema. A viagem i
         // Share one deadline across primary and backup, without re-running extraction.
         const planDeadline = Date.now() + (checkpoint ? 65_000 : 90_000);
         const generatePlan = (retryUnavailable: boolean) => generateItineraryText(blockPrompt, {
-            model: planModel, thinkingLevel: ThinkingLevel.LOW,
+            model: planModel, ...(planModel !== itineraryModels.facts ? { thinkingLevel: ThinkingLevel.LOW } : {}),
             schema: itinerarySchema, maxTokens: checkpoint && segmentDates.length ? 6500 : 20_000,
         }, request.signal, { deadline: planDeadline, retryUnavailable });
         let planText: string;
@@ -426,7 +427,7 @@ Gera apenas os dias de ${segmentDates.join(", ")} pelo mesmo esquema. A viagem i
             if (geminiStatus(error) !== 503 || planDeadline - Date.now() < 2000) throw error;
             request.signal.throwIfAborted();
             planModel = itineraryModels.planFallback;
-            console.info("itinerary_generation_fallback", { from: itineraryModels.plan, to: planModel, providerStatus: 503 });
+            console.info("itinerary_generation_fallback", { from: primaryPlanModel, to: planModel, providerStatus: 503 });
             planText = await generatePlan(true);
         }
         if (checkpoint) {
