@@ -16,7 +16,7 @@ export const maxDuration = 150;
 
 const itineraryModels = {
     facts: "gemini-3.5-flash-lite",
-    plan: "gemini-4-hydrogen",
+    plan: "gemini-3.5-flash-lite",
     planFallback: "gemini-3.8-flash",
 } as const;
 
@@ -330,7 +330,8 @@ ${notes || "Nenhuma"}
         // Share one deadline across primary and backup, without re-running extraction.
         const planDeadline = Date.now() + 90_000;
         const generatePlan = (retryUnavailable: boolean) => generateItineraryText(itineraryPrompt, {
-            model: planModel, thinkingLevel: ThinkingLevel.LOW,
+            model: planModel,
+            ...(planModel === itineraryModels.planFallback ? { thinkingLevel: ThinkingLevel.LOW } : {}),
             schema: itinerarySchema, maxTokens: 20_000,
         }, request.signal, { deadline: planDeadline, retryUnavailable });
         let planText: string;
