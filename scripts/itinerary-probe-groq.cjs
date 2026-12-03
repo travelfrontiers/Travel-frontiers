@@ -17,6 +17,7 @@ const temp=fs.mkdtempSync(path.join(os.tmpdir(),"groq-itinerary-preview-"));
 const draftFile=path.join(temp,"draft.json");
 const progressFile=path.join(temp,"progress.json");
 const quotaWaits=[];
+const testDeadline=Date.now()+285_000;
 
 require.extensions[".ts"]=(mod,file)=>mod._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},
@@ -38,15 +39,16 @@ async function generate(prompt,options){
         max_completion_tokens:isFacts?950:isControl?1700:isChunk?4600:5500,temperature:0.3,
         response_format:{type:"json_schema",json_schema:{name:isFacts?"travel_facts":"itinerary",strict:true,schema:strictSchema(options.schema)}},
     };
-    for(let i=0;i<2;i++){
+    for(let i=0;i<4;i++){
         const response=await fetch("https://api.groq.com/openai/v1/chat/completions",{
             method:"POST",headers:{authorization:`Bearer ${process.env.GROQ_API_KEY}`,"content-type":"application/json"},
             body:JSON.stringify(body),signal:AbortSignal.timeout(45_000),
         });
         if(!response.ok){
             const retry=Number(response.headers.get("retry-after"));
-            if(response.status===429 && i===0 && quotaWaits.length<3 && !(retry>65)){
-                const seconds=retry>0?Math.ceil(retry)+1:62;
+            if(response.status===429 && i<3 && quotaWaits.length<7 && !(retry>65)){
+                const seconds=i>0?Math.max(62,Math.ceil(retry)+1):retry>0?Math.max(8,Math.ceil(retry)+2):62;
+                if(Date.now()+seconds*1000>=testDeadline)throw Object.assign(new Error('Preview time budget reached'),{status:429});
                 const completed=fs.existsSync(progressFile)?JSON.parse(fs.readFileSync(progressFile,"utf8")).length:0;
                 quotaWaits.push({seconds,completed});
                 console.log("itinerary_groq_progress",JSON.stringify({quotaWait:seconds,completed}));
