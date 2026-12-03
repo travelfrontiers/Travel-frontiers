@@ -90,6 +90,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
             itineraryRetryWaits.push(delay);
         } },
         "@/lib/studio-request": load("src/lib/studio-request.ts", { "./crm-api": auth }),
+        "@/lib/itinerary-groq": load("src/lib/itinerary-groq.ts"),
         "@/lib/itinerary-source": { sourceExtension: () => "txt", loadPrivateSource: async () => Buffer.from("Viagem fictícia"),
             privateItineraryDraft: async (_id, value) => value === undefined ? savedDraft ?? null : (savedDraft = JSON.parse(value)) },
         "@/lib/itinerary-images": { loadItineraryPhotos: async () => [] },
@@ -240,7 +241,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
         const before = itineraryGeminiCalls;
         assert.equal((await review("generate")).status, 200);
         assert.equal(itineraryGeminiCalls, before + 3);
-        assert.equal(itineraryRetryWaits.length, 1);
+        assert.equal(itineraryRetryWaits.length, mode === "factsBrieflyUnavailable" ? 1 : 0);
     }
     planMode = "factsUnavailable";
     itineraryRetryWaits = [];

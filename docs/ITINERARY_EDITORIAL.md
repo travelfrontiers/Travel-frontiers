@@ -19,3 +19,19 @@ Se o Hydrogen devolver HTTP 503, a redação passa automaticamente para
 `gemini-3.8-flash` com raciocínio baixo, sem repetir a extração. A alternativa
 partilha o limite de tempo da redação. A validação de JSON mantém-se; erros
 de quota (429) não disparam esta alternativa.
+
+### Groq e cobertura de imagens
+
+No Studio de produção, a geração em blocos usa a chave de servidor Groq existente
+e o modelo Qwen 3.8 27B. O texto passa pela remoção de identificadores rotulados e
+contactos comuns antes da extração. O plano é composto em blocos de até três dias
+para caber no escalão gratuito. Os 429 são tratados com espera limitada e
+continuação sem repetir blocos concluídos; o utilizador não precisa de novo clique.
+O rascunho revisto só é substituído por «Guardar rascunho» e as exportações mantêm
+o formato atual.
+
+Na capa e nos dias de visita, o gerador procura um local público concreto e
+distinto. O Wikimedia consulta mais opções, tenta uma pesquisa mais curta para o
+mesmo local se necessário e procura alternativas quando encontra uma fotografia
+já usada. Não usa imagens sem licença verificada nem adiciona imagens a campos
+deliberadamente deixados em branco. PDF e Word partilham a seleção de fotografias.
