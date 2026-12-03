@@ -19,3 +19,16 @@ Se o Hydrogen devolver HTTP 503, a redação passa automaticamente para
 `gemini-3.8-flash` com raciocínio baixo, sem repetir a extração. A alternativa
 partilha o limite de tempo da redação. A validação de JSON mantém-se; erros
 de quota (429) não disparam esta alternativa.
+
+### Geração faseada no Admin
+
+O botão continua a iniciar a geração com um clique. O 3.5 Flash-Lite é o modelo
+principal em ambas as etapas; a alternativa de redação em caso de 503 continua
+a ser o 3.8 Flash. A extração só é executada antes
+do primeiro bloco; roteiros com datas conhecidas são redigidos em blocos de até
+cinco dias. Cada bloco é validado em relação às datas e aos alojamentos de toda a
+viagem e guardado separadamente do rascunho revisto, no mesmo armazenamento privado.
+O Admin pede o passo seguinte automaticamente e apresenta os dias concluídos.
+Erros temporários têm esperas e tentativas limitadas. Se o diálogo fechar, a geração
+não continua em segundo plano: volta a abri-lo para retomar o progresso recente.
+Um rascunho que já foi guardado abre sem gastar pedidos de geração.

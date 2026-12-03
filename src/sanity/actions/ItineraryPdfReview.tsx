@@ -37,6 +37,50 @@ const progress: Record<Operation, string> = {
     exportWord: "A preparar o Word…",
 };
 
+function waitForGeneration(ms: number, signal: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+        if (signal.aborted) { reject(signal.reason); return; }
+        const abort = () => { clearTimeout(timer); reject(signal.reason); };
+        const timer = setTimeout(() => { signal.removeEventListener("abort", abort); resolve(); }, ms);
+        signal.addEventListener("abort", abort, { once: true });
+    });
+}
+
+async function generateByBlocks(
+    context: RequestContext, signal: AbortSignal, onProgress: (message: string) => void, restart = false,
+) {
+    const { client, id, source, title, notes } = context;
+    const deadline = Date.now() + 12 * 60_000;
+    while (Date.now() < deadline) {
+        signal.throwIfAborted();
+        const response = await studioFetch(client, "/api/generate-itinerary", {
+            method: "POST", headers: { "Content-Type": "application/json" }, signal,
+            body: JSON.stringify({ operation: "generate", draftId: id, key: source, title, notes, chunked: true, reset: restart }),
+        });
+        if (response.status === 429 && response.headers.has("Retry-After")) {
+            onProgress("A aguardar para retomar o roteiro. O progresso fica guardado.");
+            const seconds = Number(response.headers.get("Retry-After")) || 30;
+            await waitForGeneration(Math.min(65, Math.max(2, seconds + 1)) * 1000, signal);
+            continue;
+        }
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Não foi possível gerar o roteiro.");
+        restart = false;
+        if (response.status !== 202) {
+            if (!result.draft) throw new Error("O servidor não devolveu um rascunho.");
+            return result.draft as ItineraryDraft;
+        }
+        const { progress } = result;
+        if (!progress || typeof progress.retryMs !== "number") throw new Error("Não foi possível retomar o roteiro.");
+        const detail = progress.total > 0 ? ` ${progress.completed} de ${progress.total} dias concluídos.` : "";
+        onProgress(progress.status === "retry"
+            ? "A aguardar pelo serviço de geração. O progresso fica guardado." + detail
+            : "A gerar o roteiro por blocos." + detail);
+        await waitForGeneration(Math.min(70_000, Math.max(100, progress.retryMs)), signal);
+    }
+    throw new Error("A geração demorou mais do que o previsto. Volta a abrir o roteiro para retomar o progresso.");
+}
+
 async function reviewRequest(context: RequestContext, operation: Operation, signal: AbortSignal, draft?: ItineraryDraft | null) {
     const { client, id, source, title, notes } = context;
     const response = await studioFetch(client, "/api/generate-itinerary", {
@@ -59,6 +103,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
     const [loaded, setLoaded] = useState(false);
     const [busy, setBusy] = useState<Operation | null>("load");
     const [notice, setNotice] = useState("");
+    const [generationStatus, setGenerationStatus] = useState("");
     const [error, setError] = useState("");
     const [section, setSection] = useState("cover");
     const [preview, setPreview] = useState("");
@@ -70,6 +115,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
         const controller = new AbortController();
         active.current = controller;
         setBusy(operation);
+        setGenerationStatus("");
         setError("");
         setNotice("");
         try {
@@ -93,10 +139,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
         if (saved || !opening.source || !opening.title.trim()) return;
 
         setBusy("generate");
-        const generated = await reviewRequest(opening, "generate", signal);
-        const result = await generated.json() as { draft: ItineraryDraft };
+        const generated = await generateByBlocks(opening, signal, setGenerationStatus);
         if (signal.aborted) return;
-        setDraft(result.draft);
+        setDraft(generated);
         setSection("0");
         opening.onDirty(true);
         setNotice("Rascunho criado. Revê o conteúdo e guarda-o ou exporta-o.");
@@ -113,8 +158,18 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
         };
     }, [openReview]);
 
-    function operate(operation: Exclude<Operation, "load">) {
+    function operate(operation: Exclude<Operation, "load">, restart = false) {
         return run(operation, async signal => {
+            if (operation === "generate") {
+                const generated = await generateByBlocks({ client, id, source, title, notes }, signal, setGenerationStatus, restart);
+                if (signal.aborted) return;
+                setDraft(generated);
+                setPreview("");
+                setSection("0");
+                onDirty(true);
+                setNotice("Rascunho criado. Revê o conteúdo e guarda-o ou exporta-o.");
+                return;
+            }
             const response = await reviewRequest({ client, id, source, title, notes }, operation, signal, draft);
             if (operation === "preview" || operation === "exportWord") {
                 const blob = await response.blob();
@@ -134,15 +189,8 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
             const result = await response.json() as { draft: ItineraryDraft };
             if (signal.aborted) return;
             setDraft(result.draft);
-            if (operation === "generate") {
-                setPreview("");
-                setSection("0");
-                onDirty(true);
-                setNotice("Rascunho criado. Revê o conteúdo e guarda-o ou exporta-o.");
-            } else {
-                onDirty(false);
-                setNotice("Rascunho guardado.");
-            }
+            onDirty(false);
+            setNotice("Rascunho guardado.");
         });
     }
 
@@ -169,7 +217,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
     return <div className="mx-auto max-w-5xl space-y-4 p-4">
         {error && <p role="alert">{error}</p>}
         <p role="status" aria-live="polite" className={busy || notice ? "text-sm" : "sr-only"}>
-            {busy ? progress[busy] : notice}
+            {busy ? (busy === "generate" && generationStatus ? generationStatus : progress[busy]) : notice}
         </p>
         {!loaded && !busy && <button type="button" className={buttonClass} onClick={() => void openReview()}>Tentar abrir novamente</button>}
         {loaded && !draft && !busy && <div className="space-y-3">
@@ -254,7 +302,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
                 <button type="button" className={buttonClass} onClick={() => void operate("exportWord")}>Descarregar Word</button>
                 {source && title.trim() && <button type="button" className={buttonClass} onClick={() => {
                     if (window.confirm("Gerar um novo rascunho com as preferências atuais? O rascunho guardado só é substituído se guardares a nova versão.")) {
-                        void operate("generate");
+                        void operate("generate", true);
                     }
                 }}>Gerar novo rascunho</button>}
                 {preview && <a className={buttonClass} href={preview} download={`Itinerario_${safeName}.pdf`}>Descarregar este PDF</a>}
