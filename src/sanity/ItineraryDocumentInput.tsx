@@ -13,7 +13,7 @@ export function ItineraryDocumentInput(props: ObjectInputProps) {
 
     return <div className="space-y-4">
         <Flex gap={2} wrap="wrap">
-            <Button text="Rever e exportar PDF ou Word" tone="primary" disabled={!id} onClick={() => setReview(true)} />
+            <Button type="button" text={source ? "Gerar ou rever roteiro" : "Rever roteiro"} tone="primary" disabled={!id} onClick={() => setReview(true)} />
         </Flex>
         {props.renderDefault(props)}
         {review && <Dialog id="itinerary-review" header="Rever guia de viagem" width={4}

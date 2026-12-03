@@ -1,6 +1,6 @@
 # Roteiros Travel Frontiers: edição editorial
 
-No Sanity Studio, abre o roteiro e escolhe **Rever e exportar PDF ou Word**. Abre o rascunho existente ou gera o primeiro rascunho a partir da origem. Depois, corrige os dias, transportes e refeições no editor e escolhe **Pré-visualizar PDF** ou **Descarregar Word**. Ambos exportam as alterações que estão no editor, mesmo antes de as guardares; exportar não substitui o rascunho guardado nem volta a consultar o gerador de texto.
+No Sanity Studio, abre o roteiro e escolhe **Gerar ou rever roteiro**. O mesmo clique abre o rascunho existente ou, se não houver rascunho e o ficheiro de origem estiver anexado, inicia a primeira geração. O estado aparece no diálogo. Não é preciso clicar enquanto o pedido está em curso. Depois, corrige os dias, transportes e refeições no editor e escolhe **Pré-visualizar PDF** ou **Descarregar Word**. Ambos exportam as alterações que estão no editor, mesmo antes de as guardares; exportar não substitui o rascunho guardado nem volta a consultar o gerador de texto.
 
 O PDF usa uma capa fotográfica, apresenta uma síntese em «O dia em 30 segundos» e dá prioridade aos transportes nos dias de transferência. Quando houver espaço, os blocos de manhã e tarde aparecem em duas colunas. O Word conserva o mesmo conteúdo em elementos editáveis, com paginação própria. Os rascunhos anteriores continuam válidos e o lanche é opcional.
 
