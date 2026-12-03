@@ -25,9 +25,10 @@ function strictSchema(schema){
 async function generate(prompt,options){
     const isFacts=options.maxTokens===4200;
     const isControl=options.control===true;
+    const isChunk=options.chunk===true;
     const body={
         model,messages:[{role:"user",content:prompt}],reasoning_effort:"none",reasoning_format:"hidden",
-        max_completion_tokens:isFacts?950:isControl?1700:5500,temperature:0.3,
+        max_completion_tokens:isFacts?950:isControl?1700:isChunk?3250:5500,temperature:0.3,
         response_format:{type:"json_schema",json_schema:{name:isFacts?"travel_facts":"itinerary",strict:true,schema:strictSchema(options.schema)}},
     };
     for(let i=0;i<2;i++){
@@ -77,13 +78,27 @@ function capture(call,e){
     call.kind=e?.kind;
     call.failedGenerationChars=e?.failedGenerationChars;
 }
-async function control(schema){
-    const c={stage:"plan-control",model};calls.push(c);
-    try {
-        const text=await generate("Escreve um roteiro em português de Portugal para dois dias fictícios no Porto: 10 e 11 de abril de 2027. Usa exatamente as duas datas no campo data e preenche o esquema. Não inventes moradas, reservas ou horários. Dá três visitas concretas por dia. Usa listas vazias e campos vazios para o que não se aplicar.",{schema,control:true});
-        const data=JSON.parse(text);
-        c.provider="ok";c.days=data.dias?.length??0;
-    } catch(e){capture(c,e);}
+async function generatePlanInChunks(prompt,options){
+    const schedule=prompt.match(/Usa exatamente estas datas, na mesma ordem: ([0-9, -]+)\./);
+    if(!schedule)throw new Error("Cannot identify plan dates");
+    const dates=schedule[1].split(", ");
+    const plans=[];
+    for(let i=0;i<dates.length;i+=5){
+        const selected=dates.slice(i,i+5);
+        let scoped=prompt.replace(schedule[0],`Neste bloco, devolve dias apenas para estas datas, na mesma ordem: ${selected.join(", ")}.`)
+            .replace(/Desenvolve obrigatoriamente um dia completo de visita, com pelo menos cinco paragens, para cada uma destas datas: ([0-9, -]+)\./,
+                (_,v)=>`Neste bloco, desenvolve um dia de visita completo com cinco a seis paragens para estas datas: ${v.split(", ").filter(d=>selected.includes(d)).join(", ")}.`)
+            .replace("seis a oito paragens concretas","cinco a seis paragens concretas");
+        scoped+=`\nFecha o JSON depois de ${selected.at(-1)}. A viagem inteira é de ${dates[0]} a ${dates.at(-1)}: em percurso devolve o percurso global, mas em dias só as cinco datas pedidas. Evita repetir paragens entre datas próximas.`;
+        const call={stage:"plan-chunk",dates:selected.length,model};calls.push(call);
+        try {
+            const response=JSON.parse(await generate(scoped,{...options,chunk:true}));
+            if(!Array.isArray(response.dias)||response.dias.length!==selected.length||response.dias.some((day,j)=>day.data!==selected[j]))throw new Error("Chunk dates differ from request");
+            call.provider="ok";plans.push(response);
+        } catch(e){capture(call,e);throw e;}
+    }
+    const first=plans[0];
+    return JSON.stringify({...first,dias:plans.flatMap(x=>x.dias),dicas:[...new Set(plans.flatMap(x=>x.dicas))].slice(0,12)});
 }
 Module._load=function(id,parent,main){
     if(id==="@/lib/studio-request")return {authorizeTool:async()=>null,studioJson:r=>r.json()};
@@ -92,11 +107,12 @@ Module._load=function(id,parent,main){
         privateItineraryDraft:async(id,draft)=> draft ? (stored=JSON.parse(draft)) : stored,
     };
     if(id==="@/lib/gemini")return {generateText:async (prompt, options)=>{
-        if(calls.length>=2)throw new Error("Bounded probe: two Groq stages only");
         const isFacts=options.maxTokens===4200;
-        if(!isFacts)await control(options.schema);
-        const call={stage:isFacts?"facts":"plan",model};
-        calls.push(call);
+        if(!isFacts){
+            try { return await generatePlanInChunks(prompt,options); }
+            catch { throw new Error("Groq chunk test stopped"); }
+        }
+        const call={stage:"facts",model};calls.push(call);
         try {
             const answer=await generate(prompt,options);
             call.provider="ok";return answer;
