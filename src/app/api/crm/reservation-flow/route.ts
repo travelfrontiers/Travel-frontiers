@@ -9,6 +9,24 @@ import { deliveryTaskId } from "@/lib/crm-reservation-flow";
 export async function GET(request: NextRequest) {
   try {
     const config = await crmConfig(request);
+    const params = new URL(request.url).searchParams;
+    if (params.get("archive_trips")==="1") {
+      const query = new URLSearchParams({select:"id,destination,reference,departure_date",archived_at:"is.null",
+        status:"neq.cancelled",order:"departure_date.desc.nullslast,id",limit:"250"});
+      const result = await fetch(config.url+"/rest/v1/crm_trips?"+query,{headers:config.headers,cache:"no-store"});
+      if (!result.ok) throw new CrmError("Não foi possível consultar as viagens.",502);
+      const trips = await result.json() as {id:string;destination:string|null;reference:string|null;departure_date:string|null}[];
+      return privateJson({trips:trips.map(trip=>({id:trip.id,title:[trip.destination || "Viagem",trip.reference,trip.departure_date].filter(Boolean).join(" · ")}))});
+    }
+    const tripId = params.get("trip_id");
+    if (tripId !== null) {
+      if (!uuid(tripId)) throw new CrmError("Viagem inválida.");
+      const [trip] = await rows<{destination:string|null;reference:string|null;customer_received:number;status:string;archived_at:string|null}>(
+        config,"crm_commission_overview",new URLSearchParams({select:"destination,reference,customer_received,status,archived_at",trip_id:"eq."+tripId}));
+      if (!trip) throw new CrmError("Viagem não encontrada.",404);
+      const title = [trip.destination || "Roteiro da viagem", trip.reference].filter(Boolean).join(" · ").slice(0,150);
+      return privateJson({trip:{title,canPrepare:!trip.archived_at && trip.status!=="cancelled" && trip.customer_received>0}});
+    }
     const messages = await rows<{trip_id:string;template_key:string;state:string;occurred_at:string;recipient:string;proposal_version:number|null}>(config,"crm_emails",
       new URLSearchParams({select:"trip_id,template_key,state,occurred_at,recipient,proposal_version",trip_id:"not.is.null",direction:"eq.out",
         template_key:"in.(quote,precontract,booking)",state:"in.(sent,uncertain,sending)",order:"occurred_at.desc,id.desc"}));

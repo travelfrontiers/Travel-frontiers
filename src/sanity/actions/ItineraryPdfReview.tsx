@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "sanity";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
 import { studioFetch } from "../studio-fetch";
+import { ItineraryGenerationSteps } from "@/components/itinerary-generation-steps";
+import { archiveItineraryPdf, ItineraryPdfAssociationError, type ItineraryPdfPending } from "@/lib/crm-itinerary-archive";
 
 type Props = {
     id: string;
@@ -9,10 +11,13 @@ type Props = {
     source?: string;
     notes: string;
     onDirty: (dirty: boolean) => void;
+    tripId?: string;
+    prepareSource?: () => Promise<string>;
+    noSourceMessage?: string;
 };
 
-const fieldClass = "w-full rounded border border-gray-500/40 bg-transparent p-2";
-const buttonClass = "rounded border border-gray-500/40 px-3 py-2 text-sm disabled:opacity-50";
+const fieldClass = "w-full rounded-lg border border-slate-400/45 bg-transparent p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500";
+const buttonClass = "min-h-10 rounded-lg border border-slate-400/45 px-3 py-2 text-sm font-medium hover:border-orange-500 disabled:opacity-50";
 const emptyMeal = { nome: "", porque: "", morada: "", preco: "", maps: "" };
 
 function Field({ label, value, onChange, multiline = false, type = "text" }: {
@@ -26,38 +31,84 @@ function Field({ label, value, onChange, multiline = false, type = "text" }: {
     </label>;
 }
 
-export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props) {
+export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, prepareSource, noSourceMessage }: Props) {
     const client = useClient({ apiVersion: "2024-01-18" });
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
     const [loaded, setLoaded] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [busy, setBusy] = useState("");
     const [message, setMessage] = useState("");
     const [section, setSection] = useState("cover");
-    const [preview, setPreview] = useState("");
-    useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+    const [dirty, setDirty] = useState(false);
+    const [factsDirty, setFactsDirty] = useState(false);
+    const [generationBusy, setGenerationBusy] = useState(false);
+    const locked = Boolean(busy || generationBusy);
+    const [edited, setEdited] = useState<string[]>([]);
+    const [preview, setPreview] = useState<{url:string;blob:Blob;title:string} | null>(null);
+    const [archiveChoices,setArchiveChoices] = useState<{id:string;title:string}[] | null>(null);
+    const [archiveTrip,setArchiveTrip] = useState("");
+    const [archivedPreview, setArchivedPreview] = useState<Blob | null>(null);
+    const [pendingArchive, setPendingArchive] = useState<ItineraryPdfPending | null>(null);
+    const editorTop = useRef<HTMLDivElement>(null);
+    const previewUrl = preview?.url;
+    useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+    useEffect(() => {
+        onDirty(dirty || factsDirty || Boolean(pendingArchive));
+        if (!dirty && !factsDirty && !pendingArchive) return;
+        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, [dirty, factsDirty, onDirty, pendingArchive]);
 
-    async function operate(operation: "load" | "generate" | "save" | "preview") {
+    useEffect(() => {
+        const controller = new AbortController();
+        const open = async () => {
+            try {
+                const response = await studioFetch(client, "/api/generate-itinerary", {
+                    method:"POST", headers:{"Content-Type":"application/json"}, signal:controller.signal,
+                    body:JSON.stringify({operation:"load",draftId:id}),
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || "Não foi possível abrir o rascunho.");
+                if (!controller.signal.aborted) { setDraft(result.draft); setLoaded(true); }
+            } catch (error) {
+                if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Não foi possível abrir o rascunho.");
+            }
+        };
+        void open();
+        return () => controller.abort();
+    }, [client, id, loadAttempt]);
+
+    async function operate(operation: "save" | "preview" | "word") {
         setBusy(operation);
         setMessage("");
         try {
             const response = await studioFetch(client, "/api/generate-itinerary", {
-                method: "POST", headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ operation, draftId: id, key: source, title, notes, draft }),
+                method:"POST", headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({operation,draftId:id,draft}),
             });
             if (!response.ok) {
                 const result = await response.json().catch(() => ({}));
                 throw new Error(result.error || "Não foi possível continuar.");
             }
-            if (operation === "preview") {
-                setPreview(URL.createObjectURL(await response.blob()));
+            if (operation === "preview" || operation === "word") {
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                if (operation === "preview") setPreview({url,blob,title:draft?.itinerary.title || title});
+                else {
+                    const link = document.createElement("a");
+                    link.href = url;
+                    link.download = `Roteiro_${safeName}.docx`;
+                    link.click();
+                    window.setTimeout(() => URL.revokeObjectURL(url),30_000);
+                }
                 return;
             }
             const result = await response.json();
             setDraft(result.draft);
-            if (operation === "generate") { setPreview(""); setSection("cover"); }
-            setLoaded(true);
-            onDirty(operation === "generate");
-            if (operation === "save") setMessage("Rascunho guardado.");
+            setDirty(false);
+            setEdited([]);
+            setMessage("Rascunho guardado.");
         } catch (error) {
             setMessage(error instanceof Error ? error.message : "Não foi possível continuar.");
         } finally {
@@ -65,11 +116,44 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
         }
     }
 
+    async function loadArchiveChoices() {
+        setBusy("archive-list");
+        setMessage("");
+        try {
+            const response = await studioFetch(client,"/api/crm/reservation-flow?archive_trips=1",{});
+            const result = await response.json();
+            if (!response.ok || !Array.isArray(result.trips)) throw new Error(result.error || "Não foi possível consultar as viagens.");
+            setArchiveChoices(result.trips);
+        } catch (error) {
+            setMessage(error instanceof Error ? error.message : "Não foi possível consultar as viagens.");
+        } finally { setBusy(""); }
+    }
+
+    async function archive() {
+        const archiveTripId = pendingArchive?.tripId || tripId || archiveTrip;
+        const blob = pendingArchive?.preview ?? preview?.blob;
+        if (!archiveTripId || !blob || busy) return;
+        setBusy("archive");
+        setMessage("");
+        try {
+            const stored = await archiveItineraryPdf((path, init) => studioFetch(client,path,init??{}),archiveTripId,blob,preview?.title||title,pendingArchive);
+            setPendingArchive(null);
+            setArchivedPreview(blob);
+            setMessage("Cópia guardada no NAS e nos documentos da viagem: " + stored.file_name + ".");
+        } catch (error) {
+            if (error instanceof ItineraryPdfAssociationError) setPendingArchive(error.pending);
+            setMessage(error instanceof Error ? error.message : "Não foi possível guardar a cópia no NAS.");
+        } finally {
+            setBusy("");
+        }
+    }
+
     function update(value: ItineraryDraft) {
         setDraft(value);
-        setPreview("");
+        setPreview(null);
         setMessage("");
-        onDirty(true);
+        setDirty(true);
+        setEdited(previous => previous.includes(section) ? previous : [...previous,section]);
     }
 
     const index = Number(section);
@@ -86,24 +170,66 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
     const lines = (value: string) => value.split("\n");
     const safeName = (draft?.itinerary.title || title).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80);
 
-    return <div className="mx-auto max-w-5xl space-y-4 p-4">
-        {message && <p role="status">{message}</p>}
-        {busy && <p role="status">{busy === "generate" ? "A gerar o rascunho. Pode demorar alguns minutos." : "A preparar a revisão…"}</p>}
-        {!loaded && <button className={buttonClass} disabled={!!busy} onClick={() => void operate("load")}>Abrir revisão</button>}
-        {loaded && !draft && <div className="space-y-3">
-            <p>Gera um primeiro rascunho a partir do ficheiro da viagem. Depois podes corrigir e guardar o conteúdo antes de criar o PDF.</p>
-            <button className={buttonClass} disabled={!!busy || !source} onClick={() => void operate("generate")}>Gerar rascunho</button>
-            {!source && <p>Adiciona o ficheiro de origem ao roteiro para começares.</p>}
-        </div>}
-        {draft && <fieldset className="space-y-4" disabled={!!busy}>
-            <label className="block space-y-1 text-sm">
-                <span>Secção a rever</span>
-                <select className={fieldClass} value={section} onChange={event => setSection(event.target.value)}>
-                    <option value="cover">Capa e informações práticas</option>
-                    <option value="stays">Alojamentos</option>
-                    {draft.itinerary.days.map((item, i) => <option key={i} value={i}>Dia {item.number} · {item.title}</option>)}
-                </select>
-            </label>
+    const sections = useMemo(() => [
+        {key:"cover",label:"Capa e informações",detail:"Introdução e dicas"},
+        {key:"stays",label:"Alojamentos",detail:"Hotéis e datas"},
+        ...(draft?.itinerary.days??[]).map((item,i) => ({key:String(i),label:`Dia ${item.number} · ${item.title || item.base || "Sem título"}`,
+            detail:[item.date ? item.date.slice(8,10)+"/"+item.date.slice(5,7) : "",item.base].filter(Boolean).join(" · ")})),
+    ], [draft]);
+    function selectSection(key: string) {
+        setSection(key);
+        editorTop.current?.scrollIntoView?.({block:"nearest"});
+    }
+    return <div className="space-y-5">
+        <header className="space-y-3 rounded-2xl border border-slate-400/30 bg-[var(--card-bg-color,Canvas)] p-4 sm:p-5 lg:sticky lg:top-0 lg:z-10">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div><p className="text-xs font-semibold uppercase tracking-widest opacity-70">Travel Frontiers · Editor de roteiros</p>
+                    <h1 className="text-2xl font-bold sm:text-3xl">{draft?.itinerary.title || title}</h1></div>
+                {draft && <p className="rounded-full border border-slate-400/40 px-3 py-1 text-xs font-medium">
+                    {dirty ? "Alterações por guardar" : "Rascunho guardado"} · {draft.itinerary.days.length} dias</p>}
+            </div>
+            {draft && <div className="flex flex-wrap gap-2">
+                <button type="button" className={buttonClass+" border-orange-700 bg-orange-700 text-white"} disabled={locked || !dirty} onClick={() => void operate("save")}>Guardar rascunho</button>
+                <button type="button" className={buttonClass} disabled={locked} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
+                <button type="button" className={buttonClass} disabled={locked} onClick={() => void operate("word")}>Descarregar Word</button>
+                {preview && <a className={buttonClass+" inline-flex items-center"} href={preview.url} download={`Roteiro_${safeName}.pdf`}>Descarregar PDF</a>}
+                {(pendingArchive || ((tripId || archiveTrip) && preview && archivedPreview !== preview.blob)) && <button type="button" className={buttonClass} disabled={locked} onClick={() => void archive()}>
+                    {pendingArchive ? "Concluir ligação ao CRM" : "Guardar cópia do PDF no NAS"}</button>}
+            </div>}
+            {!tripId && preview && archivedPreview!==preview.blob && !pendingArchive && <div className="flex flex-wrap items-end gap-3">
+                {archiveChoices ? <label className="block min-w-56 max-w-full space-y-1 text-sm">
+                    <span>Viagem onde guardar a cópia no NAS</span>
+                    <select className={fieldClass} value={archiveTrip} disabled={locked} onChange={event=>setArchiveTrip(event.target.value)}>
+                        <option value="">{archiveChoices.length ? "Seleccionar viagem…" : "Sem viagens disponíveis"}</option>
+                        {archiveChoices.map(choice=><option key={choice.id} value={choice.id}>{choice.title}</option>)}
+                    </select>
+                </label> : <button type="button" className={buttonClass} disabled={locked} onClick={()=>void loadArchiveChoices()}>Escolher viagem para guardar no NAS</button>}
+            </div>}
+            {message && <p role="status">{message}</p>}
+            {busy && <p role="status">A preparar a operação…</p>}
+        </header>
+        {!loaded && (message ? <button className={buttonClass} onClick={() => {setMessage("");setLoadAttempt(v=>v+1);}}>Tentar abrir novamente</button> : <p role="status">A carregar rascunho…</p>)}
+        {loaded && <ItineraryGenerationSteps id={id} title={title} notes={notes} source={source} prepareSource={prepareSource}
+            noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(prepareSource)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
+            onDraft={value=>{setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");}}/>}
+        {draft && <div className="grid items-start gap-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]">
+            <nav aria-label="Secções do roteiro" className="hidden max-h-[72vh] space-y-1 overflow-y-auto rounded-xl border border-slate-400/30 p-2 lg:block">
+                {sections.map(item => <button type="button" key={item.key}
+                    aria-current={section===item.key ? "true" : undefined}
+                    className={"block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-orange-500/10 " + (section===item.key ? "bg-orange-500/15 ring-1 ring-orange-500/50" : "")}
+                    onClick={() => selectSection(item.key)}>
+                    <span className="block font-semibold">{item.label}{edited.includes(item.key) ? " •" : ""}</span>
+                    {item.detail && <span className="block text-xs opacity-70">{item.detail}</span>}
+                </button>)}
+            </nav>
+            <div ref={editorTop} className="min-w-0 rounded-xl border border-slate-400/30 p-4 sm:p-5">
+                <label className="mb-4 block space-y-1 text-sm lg:hidden"><span>Secção a editar</span>
+                    <select className={fieldClass} value={section} onChange={event=>selectSection(event.target.value)}>
+                        {sections.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}
+                    </select>
+                </label>
+                <h2 className="mb-4 text-xl font-bold">{sections.find(item=>item.key===section)?.label}</h2>
+                <fieldset className="min-w-0 space-y-4" disabled={locked}>
             {section === "cover" && <>
                 <Field label="Título" value={draft.itinerary.title} onChange={title => update({ ...draft, itinerary: { ...draft.itinerary, title } })} />
                 <Field label="Introdução" multiline value={draft.itinerary.introduction} onChange={introduction => update({ ...draft, itinerary: { ...draft.itinerary, introduction } })} />
@@ -166,20 +292,15 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty }: Props)
                 <Field label="Pesquisa da fotografia do dia (local público em inglês)" value={draft.photoQueries[index + 1]} onChange={value => updatePhoto(index + 1, value)} />
             </>}
             {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. O PDF usa até oito fotografias do Wikimedia Commons. Confirma o resultado na pré-visualização.</p>}
-            <div className="flex flex-wrap gap-2">
-                <button className={buttonClass} onClick={() => void operate("save")}>Guardar rascunho</button>
-                <button className={buttonClass} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
-                {source && <button className={buttonClass} onClick={() => {
-                    if (window.confirm("Gerar um novo rascunho com as preferências atuais? O rascunho guardado só é substituído se guardares a nova versão.")) {
-                        void operate("generate");
-                    }
-                }}>Gerar novo rascunho</button>}
-                {preview && <a className={buttonClass} href={preview} download={`Itinerario_${safeName}.pdf`}>Descarregar este PDF</a>}
+                </fieldset>
             </div>
-            {preview && <>
-                <a className="text-sm underline" href={preview} target="_blank" rel="noreferrer">Abrir a pré-visualização noutro separador</a>
-                <iframe className="h-[65vh] w-full rounded border border-gray-500/40" src={preview} title="Pré-visualização do guia de viagem" />
-            </>}
-        </fieldset>}
+        </div>}
+        {preview && <section className="space-y-2 rounded-xl border border-slate-400/30 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <a className="text-sm underline" href={preview.url} target="_blank" rel="noreferrer">Abrir PDF noutro separador</a>
+                <button type="button" className={buttonClass} onClick={()=>setPreview(null)}>Fechar pré-visualização</button>
+            </div>
+            <iframe className="h-[68vh] w-full rounded border border-slate-400/30" src={preview.url} title="Pré-visualização do guia de viagem"/>
+        </section>}
     </div>;
 }

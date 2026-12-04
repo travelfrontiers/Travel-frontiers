@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ItineraryPdfReview } from "@/sanity/actions/ItineraryPdfReview";
+import { itineraryWorkspaceUrl } from "@/lib/itinerary-workspace";
 import CrmEmailPanel from "./crm-email-panel";
 import { officeSecondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 
@@ -14,21 +14,19 @@ export function emailStatus(message?: FlowEmail) {
     message.proposal_version && "v" + message.proposal_version].filter(Boolean).join(" · ");
 }
 
-export function ReservationFlow({id,title,paid,delivered,messages,authorizedFetch,onUpdated,onPayment,onProposals}:{
-  id:string;title:string;paid:boolean|null;delivered:boolean;messages:FlowEmail[]|null;authorizedFetch:AuthorizedFetch;
+export function ReservationFlow({id,paid,delivered,messages,authorizedFetch,onUpdated,onPayment,onProposals}:{
+  id:string;paid:boolean|null;delivered:boolean;messages:FlowEmail[]|null;authorizedFetch:AuthorizedFetch;
   onUpdated:()=>Promise<void>;onPayment:()=>void;onProposals:()=>void;
 }) {
-  const [source,setSource]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  async function act(action:"prepare"|"delivered") {
+  async function act() {
     setBusy(true); setError("");
     try {
-      const response=await authorizedFetch("/api/crm/reservation-flow",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,trip_id:id})});
+      const response=await authorizedFetch("/api/crm/reservation-flow",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delivered",trip_id:id})});
       const result=await response.json();
       if(!response.ok) throw new Error(result.error);
-      if(action==="prepare") setSource(result.key);
-      else await onUpdated();
+      await onUpdated();
     } catch(e){setError(e instanceof Error?e.message:"Não foi possível concluir a ação.");}
     finally{setBusy(false);}
   }
@@ -50,10 +48,9 @@ export function ReservationFlow({id,title,paid,delivered,messages,authorizedFetc
       </details>
       <p className="text-sm">Roteiro · {delivered?"Entregue ao cliente":"Por entregar"}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={officeSecondary} disabled={busy} onClick={()=>void act("prepare")}>{source?"Atualizar dados de origem":"Preparar roteiro"}</button>
-        {!delivered && <button type="button" className={officeSecondary} disabled={busy} onClick={()=>void act("delivered")}>Marcar roteiro como entregue</button>}
+        <a className={officeSecondary + " inline-flex items-center"} href={itineraryWorkspaceUrl({type:"trip",id})}>Abrir roteiro</a>
+        {!delivered && <button type="button" className={officeSecondary} disabled={busy} onClick={()=>void act()}>Marcar roteiro como entregue</button>}
       </div>
-      {source && <ItineraryPdfReview id={"crm-"+id} source={source} title={title} notes="" onDirty={()=>{}} />}
     </> : <p className="text-sm">{paid===null?"A confirmar os pagamentos.":"A aguardar o primeiro pagamento para preparar o roteiro e o email pós-contratual."} <button type="button" className="underline" onClick={onPayment}>Ver pagamentos</button></p>}
     {error && <p role="alert">{error}</p>}
   </section>;

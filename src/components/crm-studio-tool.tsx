@@ -1516,7 +1516,7 @@ export default function CrmStudioTool() {
                 finance={service => <CrmServiceFinanceEditor tripId={trip.id} service={service} authorizedFetch={authorizedFetch} onChanged={reloadTrips} />} />
             </CrmTripPanel>)}
             <CrmTripPanel id={trip.id} tab="communications" active={tripTab}>
-            {!trip.archived_at && trip.status!=="cancelled" && <ReservationFlow id={trip.id} title={trip.destination || "Roteiro de viagem"}
+            {!trip.archived_at && trip.status!=="cancelled" && <ReservationFlow id={trip.id}
               paid={financeListStatus==="ready" ? Number(financeByTrip.get(trip.id)?.customer_received)>0 : null}
               delivered={trip.tasks.some(t=>t.completed && t.id===deliveryTaskId(trip.id))}
               messages={flowMessages?.filter(m=>m.trip_id===trip.id) ?? null} authorizedFetch={authorizedFetch}

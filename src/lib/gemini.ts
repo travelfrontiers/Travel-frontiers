@@ -1,8 +1,8 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type ThinkingLevel } from "@google/genai";
 
-export async function generateText(prompt: string, options: { json?: boolean; maxTokens: number; timeoutMs?: number; schema?: Record<string, unknown> }) {
+export async function generateText(prompt: string, options: { json?: boolean; maxTokens: number; timeoutMs?: number; schema?: Record<string, unknown>; model?: string; thinkingLevel?: ThinkingLevel }) {
     const apiKey = process.env.GEMINI_API_KEY;
-    const model = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
+    const model = options.model?.trim() || process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
     if (!apiKey) throw new Error("Gemini indisponível.");
     const client = new GoogleGenAI({ apiKey, httpOptions: { timeout: options.timeoutMs ?? 20_000 } });
     const response = await client.models.generateContent({
@@ -10,6 +10,7 @@ export async function generateText(prompt: string, options: { json?: boolean; ma
         contents: prompt,
         config: {
             maxOutputTokens: options.maxTokens,
+            ...(options.thinkingLevel ? {thinkingConfig:{thinkingLevel:options.thinkingLevel}} : {}),
             ...(options.json || options.schema ? { responseMimeType: "application/json" } : {}),
             ...(options.schema ? { responseJsonSchema: options.schema } : {}),
         },

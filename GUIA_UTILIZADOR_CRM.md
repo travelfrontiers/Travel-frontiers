@@ -149,3 +149,12 @@ As diferenças aparecem na reconciliação. Quando o valor confirmado estiver re
 - Na viagem, usa os modelos de confirmação da reserva e de acompanhamento antes, durante e depois da viagem. O histórico mostra as mensagens registadas. **Sincronizar respostas** consulta o Roundcube quando precisas.
 - Na ficha do cliente ou da viagem, **Escolher do Google Drive** permite navegar pelas pastas e associar um PDF, JPG ou PNG existente. O original fica na mesma pasta. Para enviar um ficheiro do dispositivo, usa **Guardar no Drive** (até 20 MB). Na primeira utilização, confirma a ligação à tua conta Google. **Retirar ligação** desassocia o ficheiro da ficha e o original continua no Drive.
 - **Histórico** ajuda a seguir alterações e notas internas. Em **Duplicados**, revê as duas fichas e os dados finais antes de confirmar uma junção.
+
+
+## Editor de roteiros
+
+- Na ficha da viagem, abre **Comunicações e roteiro → Abrir roteiro**. Os documentos de roteiro do Studio também têm um atalho para este editor.
+- Em **Preparar e gerar roteiro**, extrai os dados da viagem (Gemini 3.5 Flash Lite), corrige o que for necessário e carrega em **Guardar dados revistos**. O resumo, as datas e os alojamentos ficam guardados independentemente do roteiro. Não se repete a extração ao reabrir o editor.
+- **Gerar roteiro** usa os dados guardados (Gemini 4 Hydrogen). Se o modelo atingir um limite, fecha e volta mais tarde: a tentativa não apaga os dados revistos nem substitui um roteiro existente. A ferramenta não tenta gastar quota de outro modelo automaticamente.
+- Usa a lista de dias para editar e **Guardar rascunho**. Pré-visualiza o PDF ou descarrega o Word a partir do rascunho, sem pedidos ao Gemini.
+- Depois de pré-visualizar o PDF que queres conservar, usa **Guardar cópia do PDF no NAS**. A cópia é a mesma que pré-visualizaste e fica na pasta da viagem. A partir de um documento do Studio, escolhe a viagem primeiro. É preciso estar ligado ao Tailscale para guardar a cópia no NAS; **Descarregar PDF** continua disponível se o NAS estiver inacessível. Arquivar não marca o roteiro como entregue nem envia o ficheiro a clientes.

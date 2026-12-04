@@ -73,9 +73,18 @@ export function isRecognizedSource(bytes: Buffer, extension: string) {
 }
 
 export async function privateItineraryDraft(id: string, draft?: string) {
+    return privateItineraryJson(id, "drafts", draft);
+}
+
+export async function privateItineraryFacts(id: string, facts?: string) {
+    return privateItineraryJson(id, "facts", facts);
+}
+
+async function privateItineraryJson(id: string, namespace: "drafts" | "facts", draft?: string) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new TypeError("Roteiro inválido.");
+    if (draft !== undefined && namespace === "facts") await ensureBucket();
     const { url, headers } = storage();
-    const path = `${bucket}/drafts/${id}.json`;
+    const path = `${bucket}/${namespace}/${id}.json`;
     const response = await fetch(`${url}/object/${draft === undefined ? "authenticated/" : ""}${path}`, {
         headers: draft === undefined ? headers : { ...headers, "Content-Type": "application/json", "x-upsert": "true", "Cache-Control": "private, no-store" },
         method: draft === undefined ? "GET" : "POST",

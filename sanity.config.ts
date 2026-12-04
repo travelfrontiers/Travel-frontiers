@@ -16,6 +16,7 @@ import { ArchiveAction } from './src/sanity/actions/ArchiveAction'
 import { ProcessExpiredAction } from './src/sanity/actions/ProcessExpiredAction'
 import CommissionCalculator from './src/components/commission-calculator'
 import { DeleteLegacyItinerariesAction } from './src/sanity/actions/DeleteLegacyItinerariesAction'
+import ItineraryWorkspace from './src/components/itinerary-workspace'
 import CrmStudioTool from './src/components/crm-studio-tool'
 
 const projectId = process.env.NEXT_PUBLIC_SANITY_PROJECT_ID!
@@ -43,6 +44,7 @@ export default defineConfig({
     tools: [
         { name: 'comissoes', title: 'Calculadora de comissão', component: CommissionCalculator },
         { name: 'crm', title: 'CRM', component: CrmStudioTool },
+        { name: 'roteiros', title: 'Roteiros', component: ItineraryWorkspace },
     ],
     plugins: [
         structureTool({ title: 'Promoções' }),
