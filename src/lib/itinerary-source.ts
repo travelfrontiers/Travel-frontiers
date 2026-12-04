@@ -98,3 +98,21 @@ async function privateItineraryJson(id: string, namespace: "drafts" | "facts", d
     if (!response.ok) throw new Error("O armazenamento privado do roteiro está indisponível.");
     return draft === undefined ? JSON.parse((await readBounded(response.body, 350_000)).toString("utf8")) : null;
 }
+
+/** Delete only a single itinerary's generated draft and reviewed facts. */
+export async function deletePrivateItinerary(id: string) {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new TypeError("Roteiro inválido.");
+    const { url, headers } = storage();
+    const response = await fetch(`${url}/object/${bucket}`, {
+        method: "DELETE", headers, cache: "no-store", signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify({ prefixes: [`drafts/${id}.json`, `facts/${id}.json`] }),
+    });
+    if (response.ok) return;
+    if (response.status === 404 || response.status === 400) {
+        const result = await response.json().catch(() => null);
+        // A brand new document may have no storage bucket or generated files yet.
+        if (result?.code === "NoSuchBucket" || result?.code === "NoSuchKey" ||
+            String(result?.message).toLowerCase() === "bucket not found") return;
+    }
+    throw new Error("Não foi possível apagar os dados privados do roteiro.");
+}

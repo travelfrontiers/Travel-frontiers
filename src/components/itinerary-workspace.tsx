@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useClient } from "sanity";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { studioFetch } from "@/sanity/studio-fetch";
 import { ItinerarySourceUpload } from "@/components/itinerary-source-upload";
 import { ItineraryPdfReview } from "@/sanity/actions/ItineraryPdfReview";
@@ -104,6 +104,7 @@ function StandaloneHome() {
 }
 
 function EditorArea({ target }: {target: ItineraryTarget}) {
+    const router = useRouter();
     const client = useClient({apiVersion:"2024-01-18"});
     const [context, setContext] = useState<Context | null>(null);
     const [error, setError] = useState("");
@@ -158,6 +159,7 @@ function EditorArea({ target }: {target: ItineraryTarget}) {
             <ItineraryPdfReview id={type === "trip" ? "crm-"+id : id} title={context.title}
             source={context.source} notes={context.notes ?? ""}
             tripId={type === "trip" ? id : undefined} onDirty={setDirty}
+            deletion={{ target, onDeleted: () => router.replace(back) }}
             prepareSource={context.canPrepare ? prepareSource : undefined}
             noSourceMessage={type === "trip" ? "Para gerar um primeiro rascunho, a viagem tem de estar ativa e ter um pagamento registado." : undefined}/>
         </>

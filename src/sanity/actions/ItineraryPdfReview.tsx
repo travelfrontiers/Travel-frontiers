@@ -5,7 +5,10 @@ import { studioFetch } from "../studio-fetch";
 import { ItineraryGenerationSteps } from "@/components/itinerary-generation-steps";
 import { archiveItineraryPdf, ItineraryPdfAssociationError, type ItineraryPdfPending } from "@/lib/crm-itinerary-archive";
 
+import type { ItineraryTarget } from "@/lib/itinerary-workspace";
+
 type Props = {
+    deletion?: { target: ItineraryTarget; onDeleted: () => void };
     id: string;
     title: string;
     source?: string;
@@ -31,7 +34,7 @@ function Field({ label, value, onChange, multiline = false, type = "text" }: {
     </label>;
 }
 
-export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, prepareSource, noSourceMessage }: Props) {
+export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, prepareSource, noSourceMessage, deletion }: Props) {
     const client = useClient({ apiVersion: "2024-01-18" });
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
     const [loaded, setLoaded] = useState(false);
@@ -50,6 +53,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [archivedPreview, setArchivedPreview] = useState<Blob | null>(null);
     const [pendingArchive, setPendingArchive] = useState<ItineraryPdfPending | null>(null);
     const editorTop = useRef<HTMLDivElement>(null);
+    const deleting = useRef(false);
     const previewUrl = preview?.url;
     useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
     useEffect(() => {
@@ -78,6 +82,32 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         void open();
         return () => controller.abort();
     }, [client, id, loadAttempt]);
+
+    async function deleteItinerary() {
+        if (!deletion || locked || deleting.current) return;
+        const name = draft?.itinerary.title || title;
+        const changes = dirty || factsDirty ? " As alterações por guardar também serão perdidas." : "";
+        if (!window.confirm(`Apagar definitivamente o roteiro «${name}» e os dados revistos?${changes} A viagem no CRM, os ficheiros de origem e os PDFs já guardados não são apagados.`)) return;
+        deleting.current = true;
+        setBusy("delete");
+        setMessage("");
+        try {
+            const response = await studioFetch(client, "/api/itinerary-delete", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ ...deletion.target, confirmed: true }),
+            });
+            const result = await response.json().catch(() => null);
+            if (!response.ok || result?.deleted !== true) throw new Error(result?.error || "Não foi possível apagar o roteiro.");
+            setDirty(false);
+            setFactsDirty(false);
+            setPendingArchive(null);
+            deletion.onDeleted();
+        } catch (error) {
+            deleting.current = false;
+            setBusy("");
+            setMessage(error instanceof Error ? error.message : "Não foi possível apagar o roteiro.");
+        }
+    }
 
     async function operate(operation: "save" | "preview" | "word") {
         setBusy(operation);
@@ -185,6 +215,10 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div><p className="text-xs font-semibold uppercase tracking-widest opacity-70">Travel Frontiers · Editor de roteiros</p>
                     <h1 className="text-2xl font-bold sm:text-3xl">{draft?.itinerary.title || title}</h1></div>
+                {deletion && <button type="button" className={buttonClass+" border-red-500/60 text-red-600 dark:text-red-300"}
+                    disabled={locked || Boolean(pendingArchive)} onClick={() => void deleteItinerary()}>
+                    {busy === "delete" ? "A apagar roteiro…" : "Apagar roteiro"}
+                </button>}
                 {draft && <p className="rounded-full border border-slate-400/40 px-3 py-1 text-xs font-medium">
                     {dirty ? "Alterações por guardar" : "Rascunho guardado"} · {draft.itinerary.days.length} dias</p>}
             </div>
