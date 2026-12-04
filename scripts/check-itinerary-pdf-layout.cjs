@@ -1,0 +1,61 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const ts = require("typescript");
+function load(path, mocks = {}) {
+    const {outputText} = ts.transpileModule(fs.readFileSync(path,"utf8"),{
+        compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true},
+    });
+    const mod={exports:{}};
+    new Function("exports","require","module",outputText)(mod.exports,key=>mocks[key]??require(key),mod);
+    return mod.exports;
+}
+const map = load("src/lib/itinerary-route-map.ts");
+const {createItineraryPdf}=load("src/lib/itinerary-pdf.ts",{
+    "./itinerary-guide":load("src/lib/itinerary-guide.ts"),"./itinerary-route-map":map,
+});
+const cities=["Cantão","Shenzhen","Yangshuo","Guilin","Zhangjiajie","Hong Kong","Macau"];
+const days=Array.from({length:15},(_,i)=>({
+    number:i+1,date:`2027-04-${String(i+7).padStart(2,"0")}`,base:cities[Math.min(Math.floor(i/2),cities.length-1)],
+    title:i===0?"Chegada a Cantão":"Exploração da região",highlight:"Primeiro contacto com a zona.",
+    logistics:"Confirma os horários do primeiro transporte, guarda o bilhete e chega cedo.",
+    morning:["Passeio junto ao rio — Explora as margens a pé, passando pelas pontes da zona antiga.","Visita ao mercado — Procura as pequenas lojas nas ruas próximas."],
+    afternoon:["Miradouro — Vista panorâmica e trilhos acessíveis."],evening:["Passeio depois de jantar — Regressa pelo passeio ribeirinho."],
+    alternatives:[],lunch:null,dinner:null,transports:i===0 ? [
+        {route:"Voo Lisboa → Hong Kong",departure:"7/04 · 09:00",arrival:"8/04 · 17:40",tips:"Chegada na data local. Horários fictícios para teste."},
+    ] : i===7 ? [{route:"Comboio Guilin → Zhangjiajie",departure:"14/04 · 09:29",arrival:"14/04 · 17:30",tips:"Horários de cenário de teste."}] : [],
+}));
+const plan={title:"Hong Kong e Sul da China",introduction:"Entre cidades e montanhas. Exemplo sem dados de clientes.",route:cities,tips:["Confirma a partida."],days};
+async function textFrom(buffer) {
+    const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task=pdfjs.getDocument({data:new Uint8Array(buffer),useSystemFonts:true});
+    const pdf=await task.promise;
+    const pages=[];
+    for (let i=1;i<=pdf.numPages;i++) pages.push((await (await pdf.getPage(i)).getTextContent()).items.map(v=>v.str??"").join(" "));
+    await task.destroy();
+    return pages;
+}
+(async()=>{
+    const photo=process.env.FIXTURE_PHOTO ? {buffer:fs.readFileSync(process.env.FIXTURE_PHOTO),type:"jpg",width:1280,height:790,
+        location:"Paisagem representativa",author:"Amostra vectorial",license:"Amostra de teste",source:"https://commons.wikimedia.org/"} : null;
+    const images=[photo,...days.map((_,i)=>photo&&i%2===0?{...photo,source:"https://commons.wikimedia.org/?fixture="+i}:null)];
+    const stays=[{nome:"Hotel de Teste em Cantão",entrada:"2027-04-07",saida:"2027-04-11"},
+        {nome:"Hotel de Teste em Yangshuo",entrada:"2027-04-11",saida:"2027-04-14"}];
+    const logo=fs.readFileSync("public/logo.png");
+    const pdf=await createItineraryPdf(plan,images,logo,stays,["2027-04-07","2027-04-14"],["paisagem",...days.map(()=> "")]);
+    const pages=await textFrom(pdf);
+    const all=pages.join("\n");
+    assert.match(pages[1],/Mapa do circuito/);
+    assert.match(pages[1],/em linha reta|em linha recta/);
+    assert.match(all,/VOO\s+Voo Lisboa.*Hong Kong/);
+    assert.match(all,/HOTEL · CHECK-IN\s+Hotel de Teste em Cantão/);
+    assert.match(all,/HOTEL · CHECK-OUT/);
+    assert.match(all,/Comboio Guilin.*Zhangjiajie/);
+    assert.ok(pdf.length<4*1024*1024);
+    if(photo) assert.match(all,/Paisagem representativa · Ver fotografia/);
+    if(process.env.FIXTURE_OUT) fs.writeFileSync(process.env.FIXTURE_OUT,pdf);
+    const fallback=await createItineraryPdf({...plan,route:["Cantão","Aldeia sem coordenadas"]},[],logo,[],[],[]);
+    const mapped=await textFrom(fallback);
+    assert.match(mapped[1],/Esquema do circuito/);
+    assert.doesNotMatch(mapped[1],/\d+\s*km/);
+    console.log("PDF layout: cover, hotel/flight labels, line-distance map, and unmapped fallback passed.");
+})().catch(error=>{console.error(error);process.exitCode=1;});

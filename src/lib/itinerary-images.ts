@@ -32,11 +32,11 @@ function plainMetadata(value: string) {
     }).replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
-async function photoFor(query: string, signal: AbortSignal): Promise<ItineraryPhoto | null> {
+async function photoFor(query: string, signal: AbortSignal, landscape = false): Promise<ItineraryPhoto | null> {
     try {
         const params = new URLSearchParams({
-            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + " filetype:bitmap", gsrlimit: "4",
-            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: "960",
+            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + (landscape ? " landscape" : "") + " filetype:bitmap", gsrlimit: landscape ? "8" : "4",
+            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: landscape ? "1280" : "960",
             iiextmetadatafilter: "Artist|Attribution|LicenseShortName|LicenseUrl|Restrictions",
             format: "json", formatversion: "2",
         });
@@ -58,7 +58,7 @@ async function photoFor(query: string, signal: AbortSignal): Promise<ItineraryPh
             const licenseLink = licenseUrl?.origin === "https://creativecommons.org" ? licenseUrl.href : undefined;
             if (/^CC BY/i.test(license) && !licenseLink) continue;
             if (!imageUrl || !photoHosts.has(imageUrl.origin) || !source || source.origin !== sourceHost ||
-                !image.thumbwidth || !image.thumbheight || image.thumbwidth / image.thumbheight < 1.15) continue;
+                !image.thumbwidth || !image.thumbheight || image.thumbwidth / image.thumbheight < (landscape ? 1.35 : 1.15)) continue;
             const response = await fetch(imageUrl, { headers, redirect: "error", signal });
             const type = response.headers.get("content-type")?.split(";")[0];
             if (!response.ok || (type !== "image/jpeg" && type !== "image/png")) {
@@ -66,7 +66,7 @@ async function photoFor(query: string, signal: AbortSignal): Promise<ItineraryPh
                 continue;
             }
             try {
-                const buffer = await readBounded(response.body, maxPhotoBytes);
+                const buffer = await readBounded(response.body, landscape ? 520 * 1024 : maxPhotoBytes);
                 const valid = type === "image/jpeg" ? buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
                     : buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
                 if (!valid) continue;
@@ -97,7 +97,7 @@ export async function loadItineraryPhotos(cover: string, days: string[]) {
     const signal = AbortSignal.timeout(13_000);
     for (let index = 0; index < queries.length && !signal.aborted; index += 3) {
         await Promise.all(queries.slice(index, index + 3).map(async query => {
-            const image = await photoFor(query, signal);
+            const image = await photoFor(query, signal, query === coverQuery);
             if (image) results.set(query.toLowerCase(), image);
         }));
     }

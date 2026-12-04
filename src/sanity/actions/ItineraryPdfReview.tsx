@@ -235,7 +235,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 <Field label="Introdução" multiline value={draft.itinerary.introduction} onChange={introduction => update({ ...draft, itinerary: { ...draft.itinerary, introduction } })} />
                 <Field label="Destinos (um por linha)" multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
                 <Field label="Dicas práticas (uma por linha)" multiline value={draft.itinerary.tips.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, tips: lines(value) } })} />
-                <Field label="Pesquisa da fotografia da capa (local público em inglês)" value={draft.photoQueries[0]} onChange={value => updatePhoto(0, value)} />
+                <Field label="Paisagem da capa (nome do local em inglês)" value={draft.photoQueries[0]} onChange={value => updatePhoto(0, value)} />
             </>}
             {section === "stays" && <>
                 {draft.stays.map((stay, i) => <div className="grid gap-2 rounded border border-gray-500/40 p-3 sm:grid-cols-2" key={i}>
@@ -291,7 +291,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                     </details>)}
                 <Field label="Pesquisa da fotografia do dia (local público em inglês)" value={draft.photoQueries[index + 1]} onChange={value => updatePhoto(index + 1, value)} />
             </>}
-            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. O PDF usa até oito fotografias do Wikimedia Commons. Confirma o resultado na pré-visualização.</p>}
+            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. Para a capa, usa o nome de uma paisagem ou de um miradouro. O PDF usa até oito fotografias do Wikimedia Commons.</p>}
                 </fieldset>
             </div>
         </div>}
