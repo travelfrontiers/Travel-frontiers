@@ -17,8 +17,10 @@ export type ItineraryPhoto = {
 const headers = { "User-Agent": "TravelFrontiersItinerary/1.0 (https://www.travelfrontiers.pt)" };
 const photoHosts = new Set(["https://upload.wikimedia.org", "https://thumb.wikimedia.org"]);
 const sourceHost = "https://commons.wikimedia.org";
-const maxPhotoBytes = 400 * 1024;
-const maxPhotos = 8;
+// Keep the full PDF comfortably below the response cap even with all photo slots filled.
+const maxPhotoBytes = 220 * 1024;
+const maxPhotos = 15;
+const searchConcurrency = 4;
 
 function photoQuery(value: string) {
     const query = value.trim().replace(/\s+/g, " ");
@@ -36,7 +38,7 @@ async function photoFor(query: string, signal: AbortSignal, landscape = false, a
     try {
         const params = new URLSearchParams({
             action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + (addLandscapeTerm ? " landscape" : "") + " filetype:bitmap", gsrlimit: landscape ? "8" : "4",
-            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: landscape ? "1280" : "960",
+            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: landscape ? "1280" : "800",
             iiextmetadatafilter: "Artist|Attribution|LicenseShortName|LicenseUrl|Restrictions",
             format: "json", formatversion: "2",
         });
@@ -89,14 +91,15 @@ export async function loadItineraryPhotos(cover: string, days: string[]) {
     const coverQuery = requested[0];
     const dayQueries = [...new Map(requested.slice(1).filter(query => query && query.toLowerCase() !== coverQuery.toLowerCase())
         .map(query => [query.toLowerCase(), query])).values()];
-    const dayLimit = maxPhotos - (coverQuery ? 1 : 0);
+    // The PDF can supply a bundled or illustrative cover without a search query.
+    const dayLimit = maxPhotos - 1;
     const sampled = dayQueries.length <= dayLimit ? dayQueries : Array.from({ length: dayLimit }, (_, index) =>
         dayQueries[Math.round(index * (dayQueries.length - 1) / (dayLimit - 1))]);
     const queries = [coverQuery, ...sampled].filter(Boolean);
     const results = new Map<string, ItineraryPhoto>();
-    const signal = AbortSignal.timeout(13_000);
-    for (let index = 0; index < queries.length && !signal.aborted; index += 3) {
-        await Promise.all(queries.slice(index, index + 3).map(async query => {
+    const signal = AbortSignal.timeout(19_000);
+    for (let index = 0; index < queries.length && !signal.aborted; index += searchConcurrency) {
+        await Promise.all(queries.slice(index, index + searchConcurrency).map(async query => {
             const isCover = query === coverQuery;
             const image = await photoFor(query, signal, isCover)
                 ?? (isCover && !signal.aborted ? await photoFor(query, signal, true, false) : null);

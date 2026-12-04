@@ -242,7 +242,7 @@ export async function createItineraryPdf(
         const nearbyPhoto = images.slice(1, index + 2).findLast((item, photoIndex) =>
             item && itinerary.days[photoIndex].base === day.base);
         const picture = photoQueries ? images[index + 1] : images[index + 1] ?? nearbyPhoto;
-        if (picture) {
+        if (picture && !usedPhotos.has(picture.source)) {
             const photoHeight = 189;
             fit(photoHeight + 42);
             pdf.roundedRect(margin, y, width, photoHeight, 8).fill("#EEE8DB");

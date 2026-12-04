@@ -291,7 +291,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                     </details>)}
                 <Field label="Pesquisa da fotografia do dia (local público em inglês)" value={draft.photoQueries[index + 1]} onChange={value => updatePhoto(index + 1, value)} />
             </>}
-            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa em branco para omitir a fotografia. Para a capa, usa o nome de uma paisagem ou de um miradouro. O PDF usa até oito fotografias do Wikimedia Commons.</p>}
+            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa do dia em branco para omitir a fotografia. Para a capa, usa o nome de uma paisagem ou de um miradouro. O PDF tem espaço para até 15 imagens: a capa e até 14 fotografias dos dias, consoante os resultados disponíveis.</p>}
                 </fieldset>
             </div>
         </div>}
