@@ -14,7 +14,7 @@ export function buildActions({today,now,payments,leads,proposals,trips,tasks,ser
  for(const p of payments){
    if(!liveTrip(tripMap.get(p.trip_id))||!dateValid(p.due_on)||p.amount_remaining==null||!Number.isFinite(Number(p.amount_remaining))||Number(p.amount_remaining)<=0)continue;
    const d=delta(p.due_on);if(!allPayments&&d>horizon)continue;
-   add("payment",p.id,p.due_on,tripTitle(tripMap.get(p.trip_id),clean(p.destination)),"Pagamento pendente: "+money(Number(p.amount_remaining),p.currency),d<=0?1:d<=2?2:3,{type:"trip",id:p.trip_id,tab:"payments"},d<0?"overdue":d===0?"today":"upcoming",{amount:Number(p.amount_remaining),currency:p.currency,days:d,notify:[7,2,0,-1].includes(d)||(monday&&d< -1)});
+   add("payment",p.id,p.due_on,tripTitle(tripMap.get(p.trip_id),clean(p.destination)),"Pagamento pendente: "+money(Number(p.amount_remaining),p.currency),d<=0?1:d<=2?2:3,{type:"trip",id:p.trip_id,tab:"payments"},d<0?"overdue":d===0?"today":"upcoming",{amount:Number(p.amount_remaining),currency:p.currency,days:d,notify:[7,2,1,0,-1].includes(d)||(monday&&d< -1)});
  }
  const scheduled=new Map();
  for(const l of leads){
@@ -59,7 +59,7 @@ export function makeMessage(actions,today,legacyClaimed,label="Operações"){
  const heading="Travel Frontiers · "+label+"\n"+today.split("-").reverse().join("/")+" · "+eligible.length+" ação(ões)\n";
  const sections=[],payments=[],preparations=[];let length=heading.length+250;
  for(const a of eligible){
-   const when=a.kind==="commission"?"Revisão de comissão":a.kind==="preparation"?(a.days===0?"Serviço/partida hoje":"Serviço/partida daqui a "+a.days+" dia(s)"):a.days===0?"Hoje":a.days<0?"Em atraso há "+Math.abs(a.days)+" dia(s)":"Daqui a "+a.days+" dia(s)";
+   const when=a.kind==="commission"?"Revisão de comissão":a.kind==="preparation"?(a.days===0?"Serviço/partida hoje":"Serviço/partida daqui a "+a.days+" dia(s)"):a.days===0?"Hoje":a.kind==="payment"&&a.days===1?"Amanhã":a.days<0?"Em atraso há "+Math.abs(a.days)+" dia(s)":"Daqui a "+a.days+" dia(s)";
    const line="\n"+(a.priority===1?"🔴":a.priority===2?"🟠":"📅")+" <b>"+escape(a.title)+"</b> · "+when+"\n"+escape(a.detail)+"\n<a href=\""+escape(a.url)+"\">Abrir ficha</a>\n";
    if(length+line.length>3800)break;
    sections.push(line);length+=line.length;
