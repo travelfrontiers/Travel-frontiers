@@ -467,6 +467,14 @@ ${notes || "Nenhuma"}
                 code: "provider_quota", stage,
             }, { status: 429, headers: privateHeaders });
         }
+        if (Number(providerStatus) === 503 && (stage === "facts" || stage === "plan")) {
+            return NextResponse.json({
+                error: "O Gemini está temporariamente indisponível. " + (renderDraft
+                    ? "Os dados revistos e os blocos já guardados não foram apagados. Tenta novamente mais tarde."
+                    : "Tenta novamente mais tarde."),
+                code: "provider_unavailable", stage,
+            }, { status: 503, headers: privateHeaders });
+        }
         if (stage === "load-facts" || stage === "save-facts") {
             return NextResponse.json({ error: error instanceof TypeError ? error.message : "Não foi possível consultar ou guardar os dados da viagem.",
                 code: "facts_storage", stage }, { status: error instanceof TypeError ? 422 : 502, headers: privateHeaders });

@@ -11,6 +11,36 @@ const input = "w-full rounded-lg border border-slate-400/45 bg-transparent p-2.5
 const button = "min-h-10 rounded-lg border border-slate-400/45 px-3 py-2 text-sm font-medium hover:border-orange-500 disabled:opacity-50";
 const blankFacts = ():Facts => ({partida:"",regresso:"",resumo:"",dias_transito:[],alojamentos:[]});
 const blankStay = () => ({nome:"",entrada:"",saida:""});
+type Progress = {done:number;total:number};
+type StageResult = {error?:string; code?:string; facts?:Facts; progress?:Progress; draft?:ItineraryDraft};
+const retained = "Os dados e os blocos já guardados não foram apagados.";
+
+async function readStage(response:Response, operation:Operation):Promise<StageResult> {
+    const result = await response.json().catch(() => null) as StageResult|null;
+    if (!response.ok) {
+        if (response.status === 429 && result?.code === "provider_quota") {
+            throw new Error(operation === "render-draft"
+                ? "O modelo atingiu um limite (429). " + retained + " Tenta novamente mais tarde."
+                : "O modelo atingiu um limite (429). Tenta mais tarde ou preenche os dados manualmente.");
+        }
+        if (typeof result?.error === "string" && result.error.trim()) throw new Error(`${result.error} (HTTP ${response.status})`);
+        if ([408, 504].includes(response.status)) throw new Error(`O serviço excedeu o tempo de espera (HTTP ${response.status}). Tenta novamente.`);
+        if ([401, 403].includes(response.status)) throw new Error(`Não há acesso a esta operação (HTTP ${response.status}). Atualiza a página e confirma que a sessão está iniciada.`);
+        if (response.status === 429) throw new Error("O serviço recebeu demasiados pedidos (HTTP 429). Tenta novamente mais tarde.");
+        throw new Error(`O serviço não conseguiu concluir o pedido (HTTP ${response.status}). Tenta novamente.`);
+    }
+    if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("O serviço devolveu uma resposta inválida. Tenta novamente.");
+    return result;
+}
+
+function stageError(reason:unknown) {
+    if (reason instanceof TypeError) return "Não foi possível comunicar com o serviço. Verifica a ligação e tenta novamente.";
+    return reason instanceof Error ? reason.message : "Não foi possível concluir esta etapa.";
+}
+
+function StageAlert({children}:{children:string}) {
+    return <p role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-3 font-semibold">{children}</p>;
+}
 
 export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,outerBusy,onDraft,onFactsDirty,onBusy}:{
     id:string; title:string; source?:string; notes:string; importCrmFacts?:()=>Promise<Facts>; noSourceMessage?:string;
@@ -20,12 +50,14 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
     const [facts,setFacts] = useState<Facts|null>(null);
     const [ready,setReady] = useState(false);
     const [attempt,setAttempt] = useState(0);
-    const [progress,setProgress] = useState<{done:number;total:number}|null>(null);
+    const [progress,setProgress] = useState<Progress|null>(null);
     const [saved,setSaved] = useState(false);
     const [changed,setChanged] = useState(false);
     const [busy,setBusy] = useState<Operation|null>(null);
     const [status,setStatus] = useState("");
     const [error,setError] = useState("");
+    const [generationError,setGenerationError] = useState("");
+    const [generationStatus,setGenerationStatus] = useState("");
     const locked = Boolean(busy || outerBusy);
     const canExtract = allowGeneration && Boolean(source);
 
@@ -37,8 +69,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                     method:"POST", headers:{"Content-Type":"application/json"}, signal:controller.signal,
                     body:JSON.stringify({operation:"load-facts",draftId:id,title,notes}),
                 });
-                const result = await response.json();
-                if (!response.ok) throw new Error(result.error || "Não foi possível consultar os dados de origem.");
+                const result = await readStage(response,"load-facts");
                 if (!controller.signal.aborted) {
                     setFacts(result.facts??null);
                     setSaved(Boolean(result.facts));
@@ -46,7 +77,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                     setReady(true);
                 }
             } catch (reason) {
-                if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Não foi possível consultar os dados de origem.");
+                if (!controller.signal.aborted) setError(stageError(reason));
             }
         };
         void open();
@@ -59,12 +90,22 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
         onFactsDirty(true);
         setStatus("");
         setError("");
+        setGenerationStatus("");
+        setGenerationError("");
     }
 
     async function run(operation:Exclude<Operation,"load-facts">, restart = false) {
         if (locked) return;
+        const generating = operation === "render-draft";
+        const block = blocks ? (restart ? 1 : Math.min((progress?.done ?? 0)+1,blocks)) : 0;
+        const opening = !restart && complete;
+        const label = opening ? "Abrir roteiro gerado" : block ? `Bloco ${block} de ${blocks}` : "Gerar roteiro";
         setBusy(operation);
         onBusy(true);
+        if (generating) {
+            setGenerationError("");
+            setGenerationStatus(opening ? "A abrir o roteiro guardado…" : block ? `A gerar o bloco ${block} de ${blocks}…` : "A gerar o roteiro…");
+        }
         setStatus("");
         setError("");
         try {
@@ -76,22 +117,17 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             const key = operation === "extract-facts" ? source : undefined;
             const response = await studioFetch(client,"/api/generate-itinerary",{
                 method:"POST",headers:{"Content-Type":"application/json"},
+                signal: AbortSignal.timeout(generating ? 165_000 : 150_000),
                 body:JSON.stringify({operation,draftId:id,title,notes,key,restart,...(operation==="save-facts"&&facts ? {facts:{...facts,dias_transito:facts.dias_transito.map(d=>d.trim()).filter(Boolean)}} : {})}),
             });
-            const result = await response.json();
-            if (!response.ok) {
-                if (response.status === 429 && result.code==="provider_quota") throw new Error(operation === "render-draft"
-                    ? "O modelo atingiu um limite. Os dados revistos estão guardados; podes voltar mais tarde e carregar só em Gerar roteiro."
-                    : "O modelo de extracção atingiu um limite. Tenta mais tarde ou preenche os dados manualmente.");
-                throw new Error(result.error || "Não foi possível concluir esta etapa.");
-            }
+            const result = await readStage(response,operation);
             if (operation === "render-draft") {
                 if (result.progress) setProgress(result.progress);
                 if (result.draft) {
                     onDraft(result.draft);
-                    setStatus("Roteiro gerado. Revê o resultado e guarda o rascunho quando estiver pronto.");
+                    setGenerationStatus("Roteiro gerado. Revê o resultado e guarda o rascunho quando estiver pronto.");
                 } else if (result.progress?.done && result.progress.done < result.progress.total) {
-                    setStatus(`Bloco ${result.progress.done} de ${result.progress.total} guardado. Podes fechar e retomar mais tarde.`);
+                    setGenerationStatus(`Bloco ${result.progress.done} de ${result.progress.total} guardado. Podes fechar e retomar mais tarde.`);
                 } else throw new Error("A geração não devolveu o resultado esperado.");
             } else {
                 if (!result.facts) throw new Error("Não foi possível obter os dados guardados.");
@@ -103,7 +139,13 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 setStatus(operation === "extract-facts" ? "Dados extraídos e guardados. Confirma-os antes de gerar o roteiro." : "Dados revistos guardados. Podes fechar e retomar mais tarde.");
             }
         } catch (reason) {
-            setError(reason instanceof Error ? reason.message : "Não foi possível concluir esta etapa.");
+            const message = reason instanceof Error && reason.name === "TimeoutError"
+                ? "O navegador atingiu o tempo máximo de espera. Podes atualizar a página para confirmar se o bloco ficou guardado."
+                : stageError(reason);
+            if (generating) {
+                setGenerationStatus("");
+                setGenerationError(`${label}: ${message}`);
+            } else setError(message);
         } finally {
             setBusy(null);
             onBusy(false);
@@ -117,7 +159,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
         <summary className="cursor-pointer font-semibold">Preparar e gerar roteiro</summary>
         <p className="text-sm opacity-80">Revê os dados antes de gerar. Podes guardar e voltar mais tarde. A pré-visualização e a exportação do rascunho não usam o Gemini.</p>
         {!ready && !error && <p role="status">A consultar dados guardados…</p>}
-        {error && <p role="alert" className="font-medium">{error}</p>}
+        {error && <StageAlert>{error}</StageAlert>}
         {!ready && error && <button type="button" className={button} onClick={()=>{setError("");setAttempt(v=>v+1);}}>Tentar novamente</button>}
         {status && <p role="status">{status}</p>}
         {ready && <fieldset className="min-w-0 space-y-3" disabled={locked}>
@@ -172,6 +214,10 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 {complete && <button type="button" className={button} disabled={!allowGeneration || !saved || changed} onClick={()=>{
                     if (window.confirm("Começar uma nova geração? Os blocos anteriores serão substituídos, mas o rascunho guardado não muda.")) void run("render-draft",true);
                 }}>Começar nova geração</button>}
+                {generationStatus && <p role="status">{generationStatus}</p>}
+                {generationError && <StageAlert>{generationError}</StageAlert>}
+                {!allowGeneration && <p className="text-sm">{noSourceMessage || "Esta viagem ainda não pode gerar roteiros."}</p>}
+                {allowGeneration && outerBusy && <p role="status">Aguarda que a outra operação termine.</p>}
             </div>
         </fieldset>}
     </details>;

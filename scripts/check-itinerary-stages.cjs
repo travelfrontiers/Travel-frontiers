@@ -30,6 +30,7 @@ const route=load("src/app/api/generate-itinerary/route.ts",{
   "@/lib/gemini":{generateText:async(prompt,options)=>{
     const extract=prompt.startsWith("Extrai"); calls.push({extract,options,prompt});
     if ((extract&&mode==="extraction quota")||(!extract&&mode==="writing quota")) throw quota();
+    if (!extract && mode==="writing unavailable") throw Object.assign(new Error("provider unavailable"),{status:503});
     if (!extract && mode==="writing timeout") throw Object.assign(new Error("provider deadline"),{status:504});
     if (mode==="blocks") {
       const dates=prompt.match(/Usa exatamente estas datas, na mesma ordem: ([^.]*)/)[1].split(", ");
@@ -145,6 +146,10 @@ async function call(operation,body,expected=200,authorized=true){
   assert.deepEqual((await call("render-draft",{title:"Japão"})).progress,{done:1,total:3});
   mode="writing timeout";
   await call("render-draft",{title:"Japão"},504);
+  mode="writing unavailable";
+  const unavailable=await call("render-draft",{title:"Japão"},503);
+  assert.equal(unavailable.code,"provider_unavailable");
+  assert.match(unavailable.error,/temporariamente indisponível/);
   assert.deepEqual((await call("load-facts",{title:"Japão"})).progress,{done:1,total:3});
   mode="blocks";
   assert.deepEqual((await call("render-draft",{title:"Japão"})).progress,{done:2,total:3});
