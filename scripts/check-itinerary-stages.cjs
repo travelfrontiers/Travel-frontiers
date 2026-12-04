@@ -29,6 +29,7 @@ const route=load("src/app/api/generate-itinerary/route.ts",{
   "@/lib/gemini":{generateText:async(prompt,options)=>{
     const extract=prompt.startsWith("Extrai"); calls.push({extract,options,prompt});
     if ((extract&&mode==="extraction quota")||(!extract&&mode==="writing quota")) throw quota();
+    if (!extract && mode==="writing timeout") throw Object.assign(new Error("provider deadline"),{status:504});
     return JSON.stringify(extract?first:plan);
   }},
   "@/lib/itinerary-images":{loadItineraryPhotos:async()=>[]},
@@ -117,13 +118,18 @@ async function call(operation,body,expected=200,authorized=true){
   mode="writing quota";
   const blockedWrite=await call("render-draft",{title:"Teste",facts:extracted},429);
   assert.equal(blockedWrite.code,"provider_quota"); assert.equal(blockedWrite.stage,"plan");
-  assert.equal(calls[2].options.model,"gemini-4-hydrogen"); assert.equal(calls[2].options.thinkingLevel,"LOW");
+  assert.equal(calls[2].options.model,"gemini-4-hydrogen"); assert.equal(calls[2].options.thinkingLevel,"LOW"); assert.equal(calls[2].options.timeoutMs,125_000);
   assert.match(calls[2].prompt,/Dia 19 Lantau/); assert.deepEqual(saved.get("fixture-document"),amended);
+  mode="writing timeout";
+  const timedOut=await call("render-draft",{title:"Teste"},504);
+  assert.match(timedOut.error,/não respondeu a tempo.*guardados/);
+  assert.deepEqual(saved.get("fixture-document"),amended);
+  assert.equal(draftWrites,0);
   mode="";
   const {draft}=await call("render-draft",{title:"Teste"});
-  assert.equal(draft.itinerary.days[1].date,"2027-04-20"); assert.equal(calls.length,4);
+  assert.equal(draft.itinerary.days[1].date,"2027-04-20"); assert.equal(calls.length,5);
   assert.equal(reads,2); assert.equal(draftWrites,0); assert.equal(pdf+word,0);
   await call("preview",{draft}); await call("word",{draft});
-  assert.equal(calls.length,4); assert.equal(pdf,1); assert.equal(word,1);
+  assert.equal(calls.length,5); assert.equal(pdf,1); assert.equal(word,1);
   console.log("Itinerary stages: navigation, auth, persistence, corrections, quota and export checks passed.");
 })().catch(error=>{console.error(error);process.exitCode=1;});

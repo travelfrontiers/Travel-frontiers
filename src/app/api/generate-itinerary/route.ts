@@ -12,6 +12,8 @@ import { parseItineraryDraft, parseTransportSegments } from "@/lib/itinerary-dra
 import mammoth from 'mammoth';
 
 export const maxDuration = 150;
+// Leave time for loading, validation and the response within the 150s function limit.
+const reviewedPlanTimeoutMs = 125_000;
 
 async function documentText(buffer: Buffer, extension: string) {
     if (extension === "txt") return buffer.toString("utf8");
@@ -356,7 +358,7 @@ ${notes || "Nenhuma"}
 </TRAVEL_PREFERENCES>`;
 
         const itineraryData = validatedItinerary(JSON.parse(await generateText(itineraryPrompt, {
-            schema: itinerarySchema, maxTokens: 20_000, timeoutMs: 90_000,
+            schema: itinerarySchema, maxTokens: 20_000, timeoutMs: renderDraft ? reviewedPlanTimeoutMs : 90_000,
             ...(renderDraft && { model: writeModel, ...(writeModel==="gemini-4-hydrogen" && { thinkingLevel:ThinkingLevel.LOW }) }),
         })), dates, transitDates, allowFreeDays, stays);
         stage = "export";
@@ -386,13 +388,13 @@ ${notes || "Nenhuma"}
         }
         const name = error instanceof Error ? error.name : "";
         const providerStatus = error && typeof error === "object" && "status" in error ? error.status : undefined;
-        const timedOut = name === "AbortError" || name === "TimeoutError" || providerStatus === 504;
+        const timedOut = name === "AbortError" || name === "TimeoutError" || Number(providerStatus) === 504;
         console.warn("itinerary_generation_failed", {
             stage, name, elapsedMs: Date.now() - startedAt, timedOut,
             providerStatus: typeof providerStatus === "number" ? providerStatus : undefined,
         });
         const resumeError = "Os dados guardados foram mantidos. Podes retomar a escrita mais tarde sem repetir a extração.";
-        if (timedOut) return NextResponse.json({ error: renderDraft ? resumeError : "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." },
+        if (timedOut) return NextResponse.json({ error: renderDraft ? "O Gemini não respondeu a tempo. Os dados revistos continuam guardados. Para tentar novamente, carrega apenas em Gerar roteiro." : "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." },
             { status: 504, headers: privateHeaders });
         if (Number(providerStatus) === 429 && (stage === "facts" || stage === "plan")) {
             return NextResponse.json({
