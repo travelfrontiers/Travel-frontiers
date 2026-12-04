@@ -10,7 +10,7 @@ const muted = "#456071";
 const accent = "#9C410D";
 const line = "#C6D9D6";
 const maxStops = 12;
-export const itineraryRouteMapHeight = 250;
+export const itineraryRouteMapHeight = 640;
 const h = itineraryRouteMapHeight;
 
 // Approximate WGS84 city centres, intentionally not transport stations.
@@ -102,11 +102,11 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, itinerary: Pick<I
     pdf.save();
     try {
         pdf.roundedRect(x, y, w, h, 10).fill("#F4F8F7");
-        text(mapped ? "Mapa do circuito" : "Esquema do circuito", x + 12, y + 11, 12, navy, w - 24, true);
+        text(mapped ? "Mapa do circuito" : "Esquema do circuito", x + 12, y + 13, 16, navy, w - 24, true);
         text(mapped ? "Centros aproximados das cidades · linhas diretas, não trajetos reais"
-            : "Ordem das paragens · sem escala geográfica", x + 12, y + 28, 8, muted, w - 24);
+            : "Ordem das paragens · sem escala geográfica", x + 12, y + 34, 10, muted, w - 24);
 
-        const plot = { x: x + 13, y: y + 45, w: w - 26, h: 115 };
+        const plot = { x: x + 13, y: y + 57, w: w - 26, h: 430 };
         pdf.roundedRect(plot.x, plot.y, plot.w, plot.h, 6).fill("#E7F1EF");
 
         const points: Point[] = [];
@@ -118,15 +118,15 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, itinerary: Pick<I
             const ratio = Math.cos(lat0 * radians);
             const spanX = Math.max(0.06, (Math.max(...lons) - Math.min(...lons)) * ratio);
             const spanY = Math.max(0.06, Math.max(...lats) - Math.min(...lats));
-            const scale = Math.min((plot.w - 48) / spanX, (plot.h - 32) / spanY);
+            const scale = Math.min((plot.w - 72) / spanX, (plot.h - 68) / spanY);
             const cx = plot.x + plot.w / 2, cy = plot.y + plot.h / 2;
             const project = (p: Geo): Point => ({ x: cx + (p.lon - lon0) * ratio * scale, y: cy - (p.lat - lat0) * scale });
             points.push(...geo.map(project));
             // Local equirectangular projection; the grid shows a real coordinate frame.
-            const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 45].find(d => d * scale >= 19) ?? 90;
+            const step = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 45].find(d => d * scale >= 45) ?? 90;
             pdf.save();
             pdf.roundedRect(plot.x, plot.y, plot.w, plot.h, 6).clip();
-            pdf.strokeColor(line).lineWidth(0.5);
+            pdf.strokeColor(line).lineWidth(0.45);
             for (let j = -18; j <= 18; j += 1) {
                 const px = project({ lat: lat0, lon: Math.round(lon0 / step) * step + step * j }).x;
                 const py = project({ lat: Math.round(lat0 / step) * step + step * j, lon: lon0 }).y;
@@ -134,17 +134,17 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, itinerary: Pick<I
                 if (py > plot.y && py < plot.y + plot.h) pdf.moveTo(plot.x, py).lineTo(plot.x + plot.w, py).stroke();
             }
             pdf.restore();
-            text("N", plot.x + plot.w - 15, plot.y + 5, 8, navy, 9, true);
-            pdf.strokeColor(navy).lineWidth(0.8).moveTo(plot.x + plot.w - 12, plot.y + 15).lineTo(plot.x + plot.w - 12, plot.y + 25).stroke();
+            text("N", plot.x + plot.w - 20, plot.y + 8, 10, navy, 11, true);
+            pdf.strokeColor(navy).lineWidth(0.8).moveTo(plot.x + plot.w - 16, plot.y + 20).lineTo(plot.x + plot.w - 16, plot.y + 35).stroke();
         } else {
             const cols = Math.min(6, stops.length);
             for (let i = 0; i < stops.length; i += 1) {
                 const col = i < cols ? i : cols - 1 - (i - cols);
-                points.push({ x: plot.x + (col + 0.5) * plot.w / cols, y: plot.y + (stops.length <= cols ? 58 : i < cols ? 32 : 82) });
+                points.push({ x: plot.x + (col + 0.5) * plot.w / cols, y: plot.y + (stops.length <= cols ? plot.h / 2 : i < cols ? plot.h / 3 : 2 * plot.h / 3) });
             }
         }
 
-        pdf.strokeColor(accent).lineWidth(1.3).dash(4, { space: 3 });
+        pdf.strokeColor(accent).lineWidth(2.2).dash(6, { space: 4 });
         points.forEach((p, i) => { if (!i) pdf.moveTo(p.x, p.y); else pdf.lineTo(p.x, p.y); });
         pdf.stroke().undash();
 
@@ -153,11 +153,12 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, itinerary: Pick<I
             let at = p;
             // Plot true coordinates as anchors. Shift only the number badge when places overlap visually.
             if (mapped) {
-                const shifts = [[0, 0], [15, 0], [-15, 0], [23, 12], [-23, 12], [0, -16], [0, 16], [24, -12], [-24, -12], [36, 0], [-36, 0], [0, 29], [0, -29], [33, 17], [-33, 17]];
+                const shifts = [[0, 0], ...[25, 45, 70, 95].flatMap(radius =>
+                    Array.from({length: 12}, (_, step) => [radius * Math.cos(step * Math.PI / 6), radius * Math.sin(step * Math.PI / 6)]))];
                 for (const [dx, dy] of shifts) {
                     const test = { x: p.x + dx, y: p.y + dy };
-                    if (test.x < plot.x + 8 || test.x > plot.x + plot.w - 8 || test.y < plot.y + 8 || test.y > plot.y + plot.h - 8) continue;
-                    if (dots.every(d => Math.hypot(d.x - test.x, d.y - test.y) >= 15)) { at = test; break; }
+                    if (test.x < plot.x + 13 || test.x > plot.x + plot.w - 13 || test.y < plot.y + 13 || test.y > plot.y + plot.h - 13) continue;
+                    if (dots.every(d => Math.hypot(d.x - test.x, d.y - test.y) >= 25)) { at = test; break; }
                 }
                 if (at !== p) {
                     pdf.strokeColor(muted).lineWidth(0.7).moveTo(p.x, p.y).lineTo(at.x, at.y).stroke();
@@ -165,22 +166,25 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, itinerary: Pick<I
                 }
             }
             dots.push(at);
-            pdf.circle(at.x, at.y, 6.7).fill(navy);
+            pdf.circle(at.x, at.y, 10).fillAndStroke(navy, "#FFFFFF");
             const number = String(i + 1);
-            pdf.font("Helvetica-Bold").fontSize(7.5);
-            text(number, at.x - pdf.widthOfString(number) / 2, at.y - 4.2, 7.5, "#FFFFFF", 11, true);
+            pdf.font("Helvetica-Bold").fontSize(10);
+            text(number, at.x - pdf.widthOfString(number) / 2, at.y - 5.7, 10, "#FFFFFF", 16, true);
         });
 
-        const cols = 3, cell = (w - 24) / cols;
+        const cols = 2, cell = (w - 28) / cols;
         stops.forEach((stop, i) => {
             const km = i && mapped ? Math.max(1, Math.round(distance(stops[i - 1].geo!, stop.geo!))) : 0;
-            const tx = x + 12 + cell * (i % cols), ty = y + 170 + 13 * Math.floor(i / cols);
-            const suffix = km ? ` · ~${km} km` : "";
-            text(`${i + 1}. ${stop.label}${suffix}`, tx, ty, 8, navy, cell - 5);
+            const tx = x + 14 + cell * (i % cols), ty = y + 502 + 17 * Math.floor(i / cols);
+            const suffix = km ? `~${km} km` : "";
+            pdf.font("Helvetica-Bold").fontSize(10);
+            const suffixWidth = suffix ? pdf.widthOfString(suffix) + 10 : 0;
+            text(`${i + 1}. ${stop.label}`, tx, ty, 11, navy, cell - suffixWidth - 14, true);
+            if (suffix) text(suffix, tx + cell - suffixWidth - 12, ty, 10, muted, suffixWidth);
         });
         text(mapped ? "Distância em linha reta desde a paragem anterior; não corresponde ao percurso nem à duração."
             : all.length > maxStops ? `Mostra ${maxStops} de ${all.length} paragens; consulta a lista completa das etapas.`
-            : "Sem coordenadas verificadas para todas as paragens; não são indicadas distâncias.", x + 12, y + 232, 7, muted, w - 24);
+            : "Sem coordenadas verificadas para todas as paragens; não são indicadas distâncias.", x + 14, y + 614, 9, muted, w - 28);
     } finally {
         pdf.restore();
         pdf.x = original.x;

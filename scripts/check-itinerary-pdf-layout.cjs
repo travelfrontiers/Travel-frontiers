@@ -25,10 +25,15 @@ const days=Array.from({length:15},(_,i)=>({
     ] : i===7 ? [{route:"Comboio Guilin → Zhangjiajie",departure:"14/04 · 09:29",arrival:"14/04 · 17:30",tips:"Horários de cenário de teste."}] : [],
 }));
 const plan={title:"Hong Kong e Sul da China",introduction:"Entre cidades e montanhas. Exemplo sem dados de clientes.",route:cities,tips:["Confirma a partida."],days};
-async function textFrom(buffer) {
+async function textFrom(buffer, expectCoverPhoto) {
     const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs");
     const task=pdfjs.getDocument({data:new Uint8Array(buffer),useSystemFonts:true});
     const pdf=await task.promise;
+    if (expectCoverPhoto !== undefined) {
+        const first = await (await pdf.getPage(1)).getOperatorList();
+        const count = first.fnArray.filter(op => op === pdfjs.OPS.paintImageXObject).length;
+        assert.equal(count, expectCoverPhoto ? 2 : 1, "cover includes the logo and, when available, a landscape photo");
+    }
     const pages=[];
     for (let i=1;i<=pdf.numPages;i++) pages.push((await (await pdf.getPage(i)).getTextContent()).items.map(v=>v.str??"").join(" "));
     await task.destroy();
@@ -42,10 +47,12 @@ async function textFrom(buffer) {
         {nome:"Hotel de Teste em Yangshuo",entrada:"2027-04-11",saida:"2027-04-14"}];
     const logo=fs.readFileSync("public/logo.png");
     const pdf=await createItineraryPdf(plan,images,logo,stays,["2027-04-07","2027-04-14"],["paisagem",...days.map(()=> "")]);
-    const pages=await textFrom(pdf);
+    const pages=await textFrom(pdf, true);
     const all=pages.join("\n");
     assert.match(pages[1],/Mapa do circuito/);
     assert.match(pages[1],/em linha reta|em linha recta/);
+    assert.match(pages[2],/Etapas da viagem/);
+    if (!photo) assert.match(all,/Rio Li, Yangshuo/);
     assert.match(all,/VOO\s+Voo Lisboa.*Hong Kong/);
     assert.match(all,/HOTEL · CHECK-IN\s+Hotel de Teste em Cantão/);
     assert.match(all,/HOTEL · CHECK-OUT/);
@@ -54,7 +61,8 @@ async function textFrom(buffer) {
     if(photo) assert.match(all,/Paisagem representativa · Ver fotografia/);
     if(process.env.FIXTURE_OUT) fs.writeFileSync(process.env.FIXTURE_OUT,pdf);
     const fallback=await createItineraryPdf({...plan,route:["Cantão","Aldeia sem coordenadas"]},[],logo,[],[],[]);
-    const mapped=await textFrom(fallback);
+    const mapped=await textFrom(fallback, false);
+    assert.match(mapped[0],/ILUSTRAÇÃO TRAVEL FRONTIERS/);
     assert.match(mapped[1],/Esquema do circuito/);
     assert.doesNotMatch(mapped[1],/\d+\s*km/);
     console.log("PDF layout: cover, hotel/flight labels, line-distance map, and unmapped fallback passed.");

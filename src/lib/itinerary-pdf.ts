@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import type { ItineraryPhoto } from "./itinerary-images";
 import type { Itinerary } from "./itinerary-word";
@@ -116,8 +118,10 @@ export async function createItineraryPdf(
                 : { fit: [w, h], align: "center", valign: "center" });
             pdf.link(x, top, w, h, item.source);
             usedPhotos.set(item.source, item);
+            return true;
         } catch {
             // An unreadable photo must not prevent the guide from being exported.
+            return false;
         } finally {
             pdf.restore();
         }
@@ -126,16 +130,39 @@ export async function createItineraryPdf(
     const last = itinerary.days.at(-1)?.date;
     const range = [...new Set([first, last].filter((value): value is string => Boolean(value)))]
         .map(value => dateLabel(value, longDate)).join(" – ");
-    const cover = (photoQueries ? images.slice(0, 1) : images)
-        .find(item => item && item.width / item.height >= 1.35);
+    const coverCandidates: ItineraryPhoto[] = [];
+    const preferred = images[0];
+    if (preferred && preferred.width / preferred.height >= 1.35) coverCandidates.push(preferred);
+    if (itinerary.route.some(place => /\byangshuo\b/i.test(place))) {
+        const buffer = await readFile(join(process.cwd(), "public", "itinerary-covers", "yangshuo-li-river.jpg")).catch(() => null);
+        if (buffer) coverCandidates.push({
+            buffer, type: "jpg", width: 1400, height: 1050, location: "Rio Li, Yangshuo",
+            author: "Huangdan2060", license: "CC0 1.0", licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+            source: "https://commons.wikimedia.org/wiki/File:Li_River_and_mountains_in_Yangshuo_County,_Guilin56.jpg",
+        });
+    }
+    for (const candidate of images.slice(1)) {
+        if (candidate && candidate.width / candidate.height >= 1.3) coverCandidates.push(candidate);
+    }
     pdf.addPage();
     page++;
     pdf.rect(0, 0, pdf.page.width, pdf.page.height).fill(navy);
-    const brandTop = cover ? 397 : 51;
-    if (cover) {
-        showPhoto(cover, 0, 0, pdf.page.width, 383, true);
-        pdf.rect(0, 383, pdf.page.width, 3).fill("#E3AC54");
+    const heroHeight = 401;
+    const cover = coverCandidates.find(photo => showPhoto(photo, 0, 0, pdf.page.width, heroHeight, true));
+    if (!cover) {
+        // Original Travel Frontiers artwork; it does not depict a specific destination.
+        pdf.save().rect(0, 0, pdf.page.width, heroHeight).clip();
+        pdf.rect(0, 0, pdf.page.width, heroHeight)
+            .fill(pdf.linearGradient(0, 0, 0, heroHeight).stop(0, "#194658").stop(1, "#D1AB7E"));
+        pdf.circle(446, 122, 54).fill("#F4CE93");
+        pdf.path("M0 278 Q52 209 101 168 Q141 149 195 237 Q230 268 275 218 Q334 130 373 158 Q439 183 496 265 Q547 233 596 224 V402 H0 Z").fill("#446969");
+        pdf.path("M0 297 Q77 274 116 242 Q157 215 214 277 Q248 316 283 290 Q330 249 374 268 Q416 285 456 313 Q528 273 596 249 V402 H0 Z").fill("#244955");
+        pdf.path("M0 358 Q150 304 245 349 Q346 388 453 324 Q509 296 596 320 V402 H0 Z").fill("#142F42");
+        pdf.restore();
+        write("ILUSTRAÇÃO TRAVEL FRONTIERS", margin, heroHeight - 23, { size: 8, color: "#FFFFFF" });
     }
+    pdf.rect(0, heroHeight, pdf.page.width, 3).fill("#E3AC54");
+    const brandTop = heroHeight + 13;
     pdf.image(logoImage, margin, brandTop, { fit: [60, 53], align: "center", valign: "center" });
     write("TRAVEL FRONTIERS", margin + 69, brandTop + 17, { size: 13, bold: true, color: "#FFFFFF" });
     write("GUIA DE VIAGEM", margin, brandTop + 63, { size: 10, bold: true, color: "#F4D191" });
@@ -162,7 +189,10 @@ export async function createItineraryPdf(
     const { groups, hotels, transfers } = guideSections(itinerary, stays, transitDates);
     fit(itineraryRouteMapHeight);
     const mapHeight = drawItineraryRouteMap(pdf, itinerary, { x:margin, y, width });
-    if (mapHeight) y += mapHeight + 13;
+    if (mapHeight && groups.length) {
+        addPage("CIRCUITO");
+        heading("Etapas da viagem");
+    }
     for (const group of groups) {
         const dates = [...new Set([group.from, group.to].filter(Boolean))].map(value => dateLabel(value)).join(" – ");
         card(dates || "PERCURSO", group.base || "Etapa da viagem", group.days.join(" · "), "#FFFFFF", undefined, true);

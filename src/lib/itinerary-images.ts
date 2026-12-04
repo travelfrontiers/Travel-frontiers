@@ -32,10 +32,10 @@ function plainMetadata(value: string) {
     }).replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
-async function photoFor(query: string, signal: AbortSignal, landscape = false): Promise<ItineraryPhoto | null> {
+async function photoFor(query: string, signal: AbortSignal, landscape = false, addLandscapeTerm = landscape): Promise<ItineraryPhoto | null> {
     try {
         const params = new URLSearchParams({
-            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + (landscape ? " landscape" : "") + " filetype:bitmap", gsrlimit: landscape ? "8" : "4",
+            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + (addLandscapeTerm ? " landscape" : "") + " filetype:bitmap", gsrlimit: landscape ? "8" : "4",
             prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: landscape ? "1280" : "960",
             iiextmetadatafilter: "Artist|Attribution|LicenseShortName|LicenseUrl|Restrictions",
             format: "json", formatversion: "2",
@@ -97,7 +97,9 @@ export async function loadItineraryPhotos(cover: string, days: string[]) {
     const signal = AbortSignal.timeout(13_000);
     for (let index = 0; index < queries.length && !signal.aborted; index += 3) {
         await Promise.all(queries.slice(index, index + 3).map(async query => {
-            const image = await photoFor(query, signal, query === coverQuery);
+            const isCover = query === coverQuery;
+            const image = await photoFor(query, signal, isCover)
+                ?? (isCover && !signal.aborted ? await photoFor(query, signal, true, false) : null);
             if (image) results.set(query.toLowerCase(), image);
         }));
     }

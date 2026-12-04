@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
       // PDF.js loads these at runtime, outside the static import graph.
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
       "./node_modules/pdfkit/js/data/**/*",
+      "./public/itinerary-covers/**/*",
       "./node_modules/@napi-rs/canvas/**/*",
       "./node_modules/@napi-rs/canvas-*/**/*",
     ],
