@@ -8,11 +8,14 @@ const {outputText} = ts.transpileModule(source, {
 const moduleShim = {exports: {}};
 const photo = fs.readFileSync("public/itinerary-covers/yangshuo-li-river.jpg");
 const calls = [];
+const unavailable = new Set();
 const mockedFetch = async href => {
     const url = new URL(href);
     if (url.origin === "https://commons.wikimedia.org") {
         const query = url.searchParams.get("gsrsearch").replace(/(?: landscape)? filetype:bitmap$/, "");
         calls.push(query);
+        if (unavailable.has(query)) return Response.json({query:{pages:[]}});
+        assert.equal(url.searchParams.get("gsrlimit"),"8");
         const id = encodeURIComponent(query);
         const width = Number(url.searchParams.get("iiurlwidth"));
         return Response.json({query:{pages:[{index:1,imageinfo:[{
@@ -48,5 +51,19 @@ new Function("exports","module","require","fetch",outputText)(moduleShim.exports
     assert.equal(calls.length,14);
     const duplicate = await loadItineraryPhotos("Rio Li", ["Miradouro 1", "miradouro 1", "Rio Li", ""]);
     assert.equal(duplicate.filter(Boolean).length,2);
+    calls.length=0;
+    const punctuation = await loadItineraryPhotos("Tokyo Tower, Tokyo", ["Kiyomizu-dera, Kyoto", "Sensō-ji，Tokyo", ""]);
+    assert.deepEqual(calls,["Tokyo Tower Tokyo","Kiyomizu-dera Kyoto","Sensō-ji Tokyo"]);
+    assert.equal(punctuation.filter(Boolean).length,3);
+    assert.equal(punctuation.at(-1),null);
+    calls.length=0;
+    unavailable.add("Miradouro 1");
+    unavailable.add("Miradouro 24");
+    const filled = await loadItineraryPhotos("Rio Li", days);
+    assert.equal(filled.filter(Boolean).length,15,"spare days fill vacant slots");
+    assert.equal(calls.length,17);
+    assert.equal(new Set(calls).size,calls.length);
+    assert.equal(filled[1],null);
+    assert.equal(filled.at(-1),null);
     console.log("Photo selection: 15 slots total, 14 day slots, no duplicate image sources.");
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -23,7 +23,8 @@ const maxPhotos = 15;
 const searchConcurrency = 4;
 
 function photoQuery(value: string) {
-    const query = value.trim().replace(/\s+/g, " ");
+    // The editor and the writer both use forms like "Senso-ji, Tokyo".
+    const query = value.normalize("NFC").trim().replace(/\s*[,，]\s*/gu, " ").replace(/\s+/g, " ");
     if (/\b(?:airport|airline|aeroporto|station|railway|metro)\b/i.test(query)) return "";
     return /^[\p{L}][\p{L}\p{M}\d ()'’-]{2,100}$/u.test(query) ? query : "";
 }
@@ -37,8 +38,8 @@ function plainMetadata(value: string) {
 async function photoFor(query: string, signal: AbortSignal, landscape = false, addLandscapeTerm = landscape): Promise<ItineraryPhoto | null> {
     try {
         const params = new URLSearchParams({
-            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + (addLandscapeTerm ? " landscape" : "") + " filetype:bitmap", gsrlimit: landscape ? "8" : "4",
-            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: landscape ? "1280" : "800",
+            action: "query", generator: "search", gsrnamespace: "6", gsrsearch: query + (addLandscapeTerm ? " landscape" : "") + " filetype:bitmap", gsrlimit: "8",
+            prop: "imageinfo", iiprop: "url|extmetadata", iiurlwidth: landscape ? "1280" : "640",
             iiextmetadatafilter: "Artist|Attribution|LicenseShortName|LicenseUrl|Restrictions",
             format: "json", formatversion: "2",
         });
@@ -95,22 +96,43 @@ export async function loadItineraryPhotos(cover: string, days: string[]) {
     const dayLimit = maxPhotos - 1;
     const sampled = dayQueries.length <= dayLimit ? dayQueries : Array.from({ length: dayLimit }, (_, index) =>
         dayQueries[Math.round(index * (dayQueries.length - 1) / (dayLimit - 1))]);
-    const queries = [coverQuery, ...sampled].filter(Boolean);
-    const results = new Map<string, ItineraryPhoto>();
-    const signal = AbortSignal.timeout(19_000);
-    for (let index = 0; index < queries.length && !signal.aborted; index += searchConcurrency) {
-        await Promise.all(queries.slice(index, index + searchConcurrency).map(async query => {
-            const isCover = query === coverQuery;
-            const image = await photoFor(query, signal, isCover)
-                ?? (isCover && !signal.aborted ? await photoFor(query, signal, true, false) : null);
-            if (image) results.set(query.toLowerCase(), image);
-        }));
-    }
+    const sampledKeys = new Set(sampled.map(query => query.toLowerCase()));
+    const spare = dayQueries.filter(query => !sampledKeys.has(query.toLowerCase()));
+    const found = new Map<string, ItineraryPhoto>();
     const used = new Set<string>();
+    const signal = AbortSignal.timeout(19_000);
+    let dayCount = 0;
+
+    // Keep the first pass distributed across the trip. If it leaves empty slots,
+    // try the days left out of the sample rather than stopping at the query limit.
+    async function add(queries: string[]) {
+        for (let index = 0; index < queries.length && !signal.aborted && dayCount < dayLimit;) {
+            const size = Math.min(searchConcurrency, dayLimit - dayCount);
+            const batch = queries.slice(index, index + size);
+            index += batch.length;
+            const photos = await Promise.all(batch.map(async query => {
+                const isCover = query === coverQuery;
+                return await photoFor(query, signal, isCover)
+                    ?? (isCover && !signal.aborted ? await photoFor(query, signal, true, false) : null);
+            }));
+            photos.forEach((photo, offset) => {
+                if (!photo || used.has(photo.source)) return;
+                const query = batch[offset];
+                found.set(query.toLowerCase(), photo);
+                used.add(photo.source);
+                if (query !== coverQuery) dayCount++;
+            });
+        }
+    }
+
+    await add([coverQuery, ...sampled].filter(Boolean));
+    await add(spare);
+    const shown = new Set<string>();
     return requested.map(query => {
-        const photo = results.get(query.toLowerCase());
-        if (!photo || used.has(photo.source)) return null;
-        used.add(photo.source);
+        const key = query.toLowerCase();
+        const photo = found.get(key);
+        if (!photo || shown.has(key)) return null;
+        shown.add(key);
         return photo;
     });
 }
