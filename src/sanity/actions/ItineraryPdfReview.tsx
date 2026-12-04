@@ -7,6 +7,8 @@ import { archiveItineraryPdf, ItineraryPdfAssociationError, type ItineraryPdfPen
 
 import type { ItineraryTarget } from "@/lib/itinerary-workspace";
 
+import type { ItineraryFacts } from "@/lib/crm-itinerary-facts";
+
 type Props = {
     deletion?: { target: ItineraryTarget; onDeleted: () => void };
     id: string;
@@ -15,7 +17,7 @@ type Props = {
     notes: string;
     onDirty: (dirty: boolean) => void;
     tripId?: string;
-    prepareSource?: () => Promise<string>;
+    importCrmFacts?: () => Promise<ItineraryFacts>;
     noSourceMessage?: string;
 };
 
@@ -34,7 +36,7 @@ function Field({ label, value, onChange, multiline = false, type = "text" }: {
     </label>;
 }
 
-export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, prepareSource, noSourceMessage, deletion }: Props) {
+export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, importCrmFacts, noSourceMessage, deletion }: Props) {
     const client = useClient({ apiVersion: "2024-01-18" });
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
     const [loaded, setLoaded] = useState(false);
@@ -243,8 +245,8 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             {busy && <p role="status">A preparar a operação…</p>}
         </header>
         {!loaded && (message ? <button className={buttonClass} onClick={() => {setMessage("");setLoadAttempt(v=>v+1);}}>Tentar abrir novamente</button> : <p role="status">A carregar rascunho…</p>)}
-        {loaded && <ItineraryGenerationSteps id={id} title={title} notes={notes} source={source} prepareSource={prepareSource}
-            noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(prepareSource)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
+        {loaded && <ItineraryGenerationSteps id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
+            noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(importCrmFacts)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
             onDraft={value=>{setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");}}/>}
         {draft && <div className="grid items-start gap-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]">
             <nav aria-label="Secções do roteiro" className="hidden max-h-[72vh] space-y-1 overflow-y-auto rounded-xl border border-slate-400/30 p-2 lg:block">

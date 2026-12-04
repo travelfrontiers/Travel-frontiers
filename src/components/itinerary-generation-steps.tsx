@@ -5,15 +5,15 @@ import { useClient } from "sanity";
 import { studioFetch } from "@/sanity/studio-fetch";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
 
-type Facts = { partida:string; regresso:string; resumo:string; dias_transito:string[]; alojamentos:{nome:string;entrada:string;saida:string}[] };
-type Operation = "load-facts" | "extract-facts" | "save-facts" | "render-draft";
+import type { ItineraryFacts as Facts } from "@/lib/crm-itinerary-facts";
+type Operation = "load-facts" | "import-crm" | "extract-facts" | "save-facts" | "render-draft";
 const input = "w-full rounded-lg border border-slate-400/45 bg-transparent p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500";
 const button = "min-h-10 rounded-lg border border-slate-400/45 px-3 py-2 text-sm font-medium hover:border-orange-500 disabled:opacity-50";
 const blankFacts = ():Facts => ({partida:"",regresso:"",resumo:"",dias_transito:[],alojamentos:[]});
 const blankStay = () => ({nome:"",entrada:"",saida:""});
 
-export function ItineraryGenerationSteps({id,title,source,notes,prepareSource,noSourceMessage,allowGeneration,hasDraft,outerBusy,onDraft,onFactsDirty,onBusy}:{
-    id:string; title:string; source?:string; notes:string; prepareSource?:()=>Promise<string>; noSourceMessage?:string;
+export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,outerBusy,onDraft,onFactsDirty,onBusy}:{
+    id:string; title:string; source?:string; notes:string; importCrmFacts?:()=>Promise<Facts>; noSourceMessage?:string;
     allowGeneration:boolean; hasDraft:boolean; outerBusy:boolean; onDraft:(draft:ItineraryDraft)=>void; onFactsDirty:(dirty:boolean)=>void; onBusy:(busy:boolean)=>void;
 }) {
     const client = useClient({apiVersion:"2024-01-18"});
@@ -26,7 +26,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,prepareSource,no
     const [status,setStatus] = useState("");
     const [error,setError] = useState("");
     const locked = Boolean(busy || outerBusy);
-    const canExtract = allowGeneration && Boolean(source || prepareSource);
+    const canExtract = allowGeneration && Boolean(source);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -66,7 +66,12 @@ export function ItineraryGenerationSteps({id,title,source,notes,prepareSource,no
         setStatus("");
         setError("");
         try {
-            const key = operation === "extract-facts" ? source ?? await prepareSource?.() : undefined;
+            if (operation === "import-crm" && importCrmFacts) {
+                setFactsEdits(await importCrmFacts());
+                setStatus("Dados importados do CRM. Revê e guarda antes de gerar. Não foi usado o Gemini.");
+                return;
+            }
+            const key = operation === "extract-facts" ? source : undefined;
             const response = await studioFetch(client,"/api/generate-itinerary",{
                 method:"POST",headers:{"Content-Type":"application/json"},
                 body:JSON.stringify({operation,draftId:id,title,notes,key,...(operation==="save-facts"&&facts ? {facts:{...facts,dias_transito:facts.dias_transito.map(d=>d.trim()).filter(Boolean)}} : {})}),
@@ -108,13 +113,18 @@ export function ItineraryGenerationSteps({id,title,source,notes,prepareSource,no
         {ready && <fieldset className="min-w-0 space-y-3" disabled={locked}>
             <h2 className="text-lg font-bold">1. Dados da viagem</h2>
             <div className="flex flex-wrap gap-2">
+                {importCrmFacts && <button type="button" className={button} onClick={()=>{
+                    if (facts && !window.confirm("Importar novamente vai substituir os dados que estás a rever. Os dados guardados e o rascunho não mudam até guardares. Continuar?")) return;
+                    void run("import-crm");
+                }}>{busy==="import-crm" ? "A importar…" : facts ? "Voltar a importar do CRM" : "Importar dados do CRM"}</button>}
                 {canExtract && <button type="button" className={button} onClick={()=>{
                     if (facts && !window.confirm("Extrair novamente vai substituir os dados da etapa 1. O roteiro já guardado não será alterado. Continuar?")) return;
                     void run("extract-facts");
                 }}>{busy==="extract-facts" ? "A extrair…" : facts ? "Extrair de novo" : "Extrair dados"}</button>}
                 {!facts && allowGeneration && <button type="button" className={button} onClick={()=>setFactsEdits(blankFacts())}>Preencher manualmente</button>}
             </div>
-            {!canExtract && <p className="text-sm opacity-80">{noSourceMessage || "Não há um ficheiro de origem. Podes preencher os dados manualmente."}</p>}
+            {importCrmFacts && <p className="text-sm opacity-80">Usa os dados registados na viagem. Não precisas de anexar um voucher.</p>}
+            {!canExtract && !importCrmFacts && <p className="text-sm opacity-80">{noSourceMessage || "Não há um ficheiro de origem. Podes preencher os dados manualmente."}</p>}
             {facts && <>
                 <div className="grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1 text-sm"><span>Partida</span><input type="date" className={input} value={facts.partida} onChange={event=>setFactsEdits({...facts,partida:event.target.value})}/></label>

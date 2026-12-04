@@ -13,11 +13,43 @@ const reset=(...items)=>{calls=[];replies=items;};
 (async()=>{
  const workflow=load("src/app/api/crm/reservation-flow/route.ts");
  const paidTrip={status:"confirmed",archived_at:null,customer_received:50};
- for(const action of ["prepare","delivered"]){
+ for(const action of ["prepare","delivered","itinerary-facts"]){
    reset({data:[{...paidTrip,customer_received:0}]});
    assert.equal((await workflow.POST(request({trip_id:id,action}))).status,409);
    assert.equal(calls.length,1);
  }
+ const importInput={trip_id:id,action:"itinerary-facts"};
+ authorized=false;reset();assert.equal((await workflow.POST(request(importInput))).status,401);assert.equal(calls.length,0);authorized=true;
+ const sourceTrip={...paidTrip,destination:"Japão",departure_date:"2027-04-02",return_date:"2027-04-12"};
+ const services=[
+   {service_type:"flight",title:"Lisboa a Tóquio",starts_on:"2027-04-02",ends_on:"2027-04-03",provider:"Companhia de teste",
+    booking:{flight_number:"ZZ123",origin:"LIS",destination_airport:"HND",departure_time:"15:00",arrival_time:"08:00",status:"confirmed",pnr:"SECRET123",email:"private@example.invalid"}},
+   {service_type:"accommodation",title:"Hotel A",starts_on:"2027-04-03",ends_on:"2027-04-06",booking:{status:"confirmed"}},
+   {service_type:"accommodation",title:"Hotel B",starts_on:"2027-04-06",ends_on:"2027-04-09",booking:{status:"requested"}},
+   {service_type:"accommodation",title:"Hotel C",starts_on:null,ends_on:null,booking:{status:"pending"}},
+   {service_type:"transfer",title:"Transfer cancelado",booking:{status:"cancelled"}},
+   {service_type:"insurance",title:"Apólice"},
+ ];
+ reset({data:[sourceTrip]},{data:services});
+ const imported=await workflow.POST(request(importInput));
+ assert.equal(imported.status,200);
+ assert.equal(calls.length,2);
+ assert.ok(calls.every(call=>!(call.init.method && call.init.method!=="GET") && !call.url.includes("/storage/")));
+ assert.equal(imported.body.facts.partida,"2027-04-02");
+ assert.equal(imported.body.facts.regresso,"2027-04-12");
+ assert.match(imported.body.facts.resumo,/N.º voo: ZZ123/);
+ assert.match(imported.body.facts.resumo,/Chegada local: 2027-04-03 · 08:00/);
+ assert.match(imported.body.facts.resumo,/Hotel C/);
+ assert.doesNotMatch(JSON.stringify(imported.body),/SECRET123|private@|Apólice|Transfer cancelado/);
+ assert.deepEqual(imported.body.facts.alojamentos,[
+   {nome:"Hotel A",entrada:"2027-04-03",saida:"2027-04-06"},
+   {nome:"Hotel B (por confirmar)",entrada:"2027-04-06",saida:"2027-04-09"},
+ ]);
+ reset({data:[{...sourceTrip,departure_date:null,return_date:null}]},{data:[]});
+ const emptyImport=await workflow.POST(request(importInput));
+ assert.equal(emptyImport.status,200);
+ assert.equal(emptyImport.body.facts.partida,"");
+ assert.match(emptyImport.body.facts.resumo,/Não há serviços/);
  const deliveryIds=[];
  for(const amount of [50,100]){
    reset({data:[{...paidTrip,customer_received:amount}]},{status:201});

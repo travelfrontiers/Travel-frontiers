@@ -347,7 +347,7 @@ Para almoço e jantar, quando fizer sentido, indica um restaurante concreto e id
 Não uses rótulos vagos como Local Street Food Market, Park View Bistro ou Mountain Top Cafe como se fossem restaurantes identificados. Uma pastelaria ou café só deve ser sugerida como refeição se a sugestão explicar uma refeição plausível. Nas dicas, inclui transportes e pagamentos locais, conectividade, reservas a tratar e cuidados práticos adequados aos destinos. Assinala o que exige confirmação perto da partida, incluindo entrada nos territórios e funcionamento dos serviços.
 Para os restaurantes, devolve campos vazios em vez de uma categoria como cantina do parque, restaurantes da aldeia, restaurante de peixe ou várias localizações. Uma cadeia precisa de filial ou bairro conhecido. Para dicas de dinheiro, privilegia preparativos concretos sobre cartões, aplicações e numerário. Trata separadamente países e territórios com regras próprias, evitando generalizar moedas ou requisitos de entrada. Não atribuas prémios, estrelas ou recordes de dimensão a restaurantes ou atrações.
 
-${renderDraft ? "Os dados que se seguem foram revistos. Preserva dias de excursões, o modo de transporte e os horários explicitamente indicados. Não alteres uma escolha para acrescentar sugestões. Assinala informação em falta em vez de a inventar." : ""}
+${renderDraft ? "Os dados que se seguem foram revistos. Preserva dias de excursões, o modo de transporte e os horários explicitamente indicados. Não alteres uma escolha para acrescentar sugestões. Assinala informação em falta em vez de a inventar. Não apresentes serviços pendentes ou por confirmar como reservas confirmadas." : ""}
 <TRAVEL_DATA>
 ${textField(facts.resumo, 5000)}
 </TRAVEL_DATA>

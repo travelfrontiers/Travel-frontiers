@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { crmConfig, CrmError, failure, payload, privateJson, rows, uuid } from "@/lib/crm-office-api";
 import { savePrivateSource } from "@/lib/itinerary-source";
-import type { BookingDetails } from "@/lib/crm-booking-details";
+import { crmItineraryFacts, type ItineraryService } from "@/lib/crm-itinerary-facts";
 
 import { deliveryTaskId } from "@/lib/crm-reservation-flow";
 
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
   try {
     const config = await crmConfig(request);
     const {trip_id:id,action} = await payload(request);
-    if (!uuid(id) || !["prepare","delivered"].includes(String(action))) throw new CrmError("Ação inválida.");
+    if (!uuid(id) || !["prepare","delivered","itinerary-facts"].includes(String(action))) throw new CrmError("Ação inválida.");
     const [trip] = await rows<{destination:string;departure_date:string;return_date:string;customer_received:number;status:string;archived_at:string|null}>(
       config,"crm_commission_overview",new URLSearchParams({select:"destination,departure_date,return_date,customer_received,status,archived_at",trip_id:"eq."+id}));
     if (!trip || trip.archived_at || trip.status==="cancelled" || !(trip.customer_received>0)) throw new CrmError("É necessário um primeiro pagamento do cliente numa viagem ativa.",409);
@@ -48,8 +48,9 @@ export async function POST(request: NextRequest) {
       if(!response.ok) throw new CrmError("Não foi possível registar a entrega.",502);
       return privateJson({ok:true});
     }
-    const services=await rows<{title:string;service_type:string;provider:string;starts_on:string;ends_on:string;booking:BookingDetails|null}>(config,"crm_trip_services",
+    const services=await rows<ItineraryService>(config,"crm_trip_services",
       new URLSearchParams({trip_id:"eq."+id,select:"title,service_type,provider,starts_on,ends_on,booking",order:"starts_on.asc.nullslast,sort_order,id"}));
+    if (action==="itinerary-facts") return privateJson({facts:crmItineraryFacts(trip,services)});
     const source=JSON.stringify({destino:trip.destination,partida:trip.departure_date,regresso:trip.return_date,
       servicos:services.filter(s=>s.booking?.status!=="cancelled").map(s=>{
         const b=s.booking??{};

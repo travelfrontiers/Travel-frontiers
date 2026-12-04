@@ -8,6 +8,8 @@ import { ItinerarySourceUpload } from "@/components/itinerary-source-upload";
 import { ItineraryPdfReview } from "@/sanity/actions/ItineraryPdfReview";
 import { itineraryTarget, itineraryWorkspaceUrl, prepareStandaloneItinerary, standaloneDocuments, type ItineraryTarget } from "@/lib/itinerary-workspace";
 
+import type { ItineraryFacts } from "@/lib/crm-itinerary-facts";
+
 type Context = { title: string; notes?: string; source?: string; canPrepare?: boolean };
 
 function WorkspacePage() {
@@ -139,13 +141,13 @@ function EditorArea({ target }: {target: ItineraryTarget}) {
         return () => controller.abort();
     }, [client, id, type, attempt]);
 
-    async function prepareSource() {
+    async function importCrmFacts(): Promise<ItineraryFacts> {
         const response = await studioFetch(client, "/api/crm/reservation-flow", {
-            method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"prepare",trip_id:id}),
+            method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"itinerary-facts",trip_id:id}),
         });
         const result = await response.json();
-        if (!response.ok || typeof result.key !== "string") throw new Error(result.error || "Não foi possível preparar a origem da viagem.");
-        return result.key as string;
+        if (!response.ok || !result.facts) throw new Error(result.error || "Não foi possível importar os dados da viagem do CRM.");
+        return result.facts as ItineraryFacts;
     }
 
     return <div className="mx-auto max-w-[94rem] space-y-4">
@@ -160,7 +162,7 @@ function EditorArea({ target }: {target: ItineraryTarget}) {
             source={context.source} notes={context.notes ?? ""}
             tripId={type === "trip" ? id : undefined} onDirty={setDirty}
             deletion={{ target, onDeleted: () => router.replace(back) }}
-            prepareSource={context.canPrepare ? prepareSource : undefined}
+            importCrmFacts={type === "trip" && context.canPrepare ? importCrmFacts : undefined}
             noSourceMessage={type === "trip" ? "Para gerar um primeiro rascunho, a viagem tem de estar ativa e ter um pagamento registado." : undefined}/>
         </>
             : error ? <div role="alert" className="space-y-3"><p>{error}</p><button type="button" className="rounded-lg border px-3 py-2" onClick={() => {setError("");setAttempt(v=>v+1);}}>Tentar novamente</button></div>
