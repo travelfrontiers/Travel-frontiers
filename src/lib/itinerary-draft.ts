@@ -6,6 +6,7 @@ export type ItineraryDraft = {
     stays: Stay[];
     transitDates: string[];
     photoQueries: string[];
+    mapCoordinates?: string;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -89,6 +90,7 @@ export function parseItineraryDraft(value: unknown): ItineraryDraft {
         itinerary: { title, days, introduction: field(itinerary.introduction, 1200),
             route: list(itinerary.route, 10, item => field(item, 80)).filter(Boolean),
             tips: list(itinerary.tips, 20, item => field(item, 800)).filter(Boolean) },
+        ...(input.mapCoordinates !== undefined ? { mapCoordinates: field(input.mapCoordinates, 1600) } : {}),
         stays, photoQueries, transitDates: list(input.transitDates, 24, date),
     };
 }

@@ -15,6 +15,7 @@ const nextConfig: NextConfig = {
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
       "./node_modules/pdfkit/js/data/**/*",
       "./public/itinerary-covers/**/*",
+      "./src/data/itinerary-geonames-cities.tsv.gz",
       "./node_modules/@napi-rs/canvas/**/*",
       "./node_modules/@napi-rs/canvas-*/**/*",
     ],

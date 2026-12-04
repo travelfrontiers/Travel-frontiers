@@ -270,6 +270,12 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 <Field label="Título" value={draft.itinerary.title} onChange={title => update({ ...draft, itinerary: { ...draft.itinerary, title } })} />
                 <Field label="Introdução" multiline value={draft.itinerary.introduction} onChange={introduction => update({ ...draft, itinerary: { ...draft.itinerary, introduction } })} />
                 <Field label="Destinos (um por linha)" multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
+                <details className="rounded-lg border border-slate-400/40 p-3">
+                    <summary className="cursor-pointer font-medium">Coordenadas do mapa</summary>
+                    <Field label="Só quando um destino não for reconhecido: Destino | latitude, longitude (ponto decimal)" multiline
+                        value={draft.mapCoordinates ?? ""} onChange={mapCoordinates => update({ ...draft, mapCoordinates })} />
+                    <p className="text-sm opacity-75">Usa o mesmo nome que escreveste em Destinos. Ex.: Miyajima | 34.278, 132.306.</p>
+                </details>
                 <Field label="Dicas práticas (uma por linha)" multiline value={draft.itinerary.tips.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, tips: lines(value) } })} />
                 <Field label="Paisagem da capa (nome do local em inglês)" value={draft.photoQueries[0]} onChange={value => updatePhoto(0, value)} />
             </>}

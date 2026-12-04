@@ -5,6 +5,7 @@ import type { ItineraryPhoto } from "./itinerary-images";
 import type { Itinerary } from "./itinerary-word";
 
 import { guideSections, transportDetails, type Stay } from "./itinerary-guide";
+import { resolveItineraryStops } from "./itinerary-destinations";
 import { drawItineraryRouteMap, itineraryRouteMapHeight } from "./itinerary-route-map";
 
 const navy = "#0D2334";
@@ -24,8 +25,9 @@ function dateLabel(value: string, format = shortDate) {
 
 export async function createItineraryPdf(
     itinerary: Itinerary, images: (ItineraryPhoto | null)[], logo: Buffer,
-    stays: Stay[], transitDates: string[], photoQueries?: string[],
+    stays: Stay[], transitDates: string[], photoQueries?: string[], mapCoordinates?: string,
 ) {
+    const mapStops = resolveItineraryStops(itinerary.route, mapCoordinates);
     const pdf = new PDFDocument({ size: "A4", margin: 0, autoFirstPage: false,
         info: { Title: itinerary.title, Author: "Travel Frontiers" } });
     const chunks: Buffer[] = [];
@@ -188,7 +190,7 @@ export async function createItineraryPdf(
     heading("A viagem num relance");
     const { groups, hotels, transfers } = guideSections(itinerary, stays, transitDates);
     fit(itineraryRouteMapHeight);
-    const mapHeight = drawItineraryRouteMap(pdf, itinerary, { x:margin, y, width });
+    const mapHeight = drawItineraryRouteMap(pdf, mapStops, { x:margin, y, width });
     if (mapHeight && groups.length) {
         addPage("CIRCUITO");
         heading("Etapas da viagem");

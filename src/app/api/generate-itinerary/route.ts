@@ -255,7 +255,7 @@ export async function POST(request: Request) {
             const logo = await readFile(join(process.cwd(), "public", "logo.png"));
             const file = operation === "word"
                 ? await createItineraryWord(draft.itinerary, photos, logo, draft.stays, draft.transitDates)
-                : await createItineraryPdf(draft.itinerary, photos, logo, draft.stays, draft.transitDates, draft.photoQueries);
+                : await createItineraryPdf(draft.itinerary, photos, logo, draft.stays, draft.transitDates, draft.photoQueries, draft.mapCoordinates);
             return new NextResponse(new Uint8Array(file), { headers: { "Content-Type": operation === "word"
                 ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf", "Cache-Control": "private, no-store" } });
         } catch (error) {
@@ -381,6 +381,9 @@ ${notes || "Nenhuma"}
         });
 
     } catch (error) {
+        if (stage === "export" && error instanceof TypeError) {
+            return NextResponse.json({ error: error.message }, { status: 422, headers: privateHeaders });
+        }
         const name = error instanceof Error ? error.name : "";
         const providerStatus = error && typeof error === "object" && "status" in error ? error.status : undefined;
         const timedOut = name === "AbortError" || name === "TimeoutError" || providerStatus === 504;

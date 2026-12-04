@@ -1,0 +1,141 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
+
+export type Geo = { lat: number; lon: number };
+type Candidate = Geo & { country?: string };
+export type LocatedStop = { label: string; geo: Geo };
+
+// Approximate WGS84 city centres, intentionally not transport stations.
+const knownCities: ReadonlyArray<readonly [number, number, ...string[]]> = [
+    [23.129, 113.264, "Guangzhou", "Cantão", "Canton"],
+    [22.543, 114.057, "Shenzhen"],
+    [24.778, 110.494, "Yangshuo"],
+    [25.274, 110.290, "Guilin"],
+    [29.117, 110.479, "Zhangjiajie"],
+    [22.320, 114.169, "Hong Kong", "Hong-Kong"],
+    [22.198, 113.543, "Macau", "Macao"],
+    [38.722, -9.139, "Lisboa", "Lisbon"],
+    [41.149, -8.611, "Porto", "Oporto"],
+    [37.019, -7.930, "Faro"],
+    [40.417, -3.704, "Madrid"],
+    [41.385, 2.173, "Barcelona"],
+    [48.857, 2.352, "Paris"],
+    [51.507, -0.128, "Londres", "London"],
+    [41.903, 12.496, "Roma", "Rome"],
+    [37.984, 23.728, "Atenas", "Athens"],
+    [35.682, 139.759, "Tóquio", "Tokyo"],
+    [34.694, 135.502, "Osaka"],
+    [35.012, 135.768, "Quioto", "Kyoto"],
+    [34.385, 132.455, "Hiroshima"],
+    [34.685, 135.804, "Nara"],
+    [34.278, 132.306, "Miyajima", "Itsukushima"],
+    [34.885, 135.800, "Uji"],
+    [35.319, 139.546, "Kamakura"],
+    [13.756, 100.502, "Bangkok"],
+    [18.788, 98.985, "Chiang Mai"],
+    [1.352, 103.820, "Singapura", "Singapore"],
+    [3.139, 101.687, "Kuala Lumpur"],
+    [21.028, 105.834, "Hanói", "Hanoi"],
+    [16.054, 108.202, "Da Nang"],
+    [10.824, 106.630, "Ho Chi Minh", "Cidade de Ho Chi Minh", "Saigão", "Saigon"],
+];
+
+
+const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[-\s]+/g, " ").trim();
+const aliases = new Map(knownCities.flatMap(([lat, lon, ...names]) =>
+    names.map(name => [normalize(name), { lat, lon }] as const)));
+let cache: Map<string, Candidate[]> | undefined;
+
+function index() {
+    if (cache) return cache;
+    const records = new Map<string, Candidate[]>();
+    const file = join(process.cwd(), "src", "data", "itinerary-geonames-cities.tsv.gz");
+    try {
+        for (const row of gunzipSync(readFileSync(file)).toString("utf8").split("\n")) {
+            const [name, lat, lon, country] = row.split("|");
+            const place = { lat: Number(lat), lon: Number(lon), country };
+            if (!name || !Number.isFinite(place.lat) || !Number.isFinite(place.lon)) continue;
+            const key = normalize(name);
+            const current = records.get(key);
+            if (current) current.push(place); else records.set(key, [place]);
+        }
+    } catch (error) {
+        console.warn("itinerary_coordinates_index_unavailable", error instanceof Error ? error.name : "unknown");
+    }
+    cache = records;
+    return records;
+}
+
+const regions = new Intl.DisplayNames(["pt-PT"], {type:"region",fallback:"none"});
+const regionsEnglish = new Intl.DisplayNames(["en"], {type:"region",fallback:"none"});
+function matchesRegion(candidate: Candidate, hint: string) {
+    const code = candidate.country;
+    return Boolean(code && [code, regions.of(code), regionsEnglish.of(code)]
+        .some(value => value && normalize(value) === normalize(hint)));
+}
+function candidates(label: string): Candidate[] {
+    const exact = aliases.get(normalize(label));
+    if (exact) return [exact];
+    const qualified = /^(.+?)[,(]\s*([^,)]+)\)?$/.exec(label);
+    if (qualified) {
+        const [name, region] = qualified.slice(1);
+        return (index().get(normalize(name)) ?? []).filter(candidate => matchesRegion(candidate, region));
+    }
+    const names = label.split("/").map(normalize).filter(Boolean);
+    if (names.length > 1) {
+        const shared = names.map(name => aliases.get(name));
+        return shared[0] && shared.every(place => place === shared[0] ||
+            (place?.lat === shared[0]?.lat && place?.lon === shared[0]?.lon)) ? [shared[0]] : [];
+    }
+    return index().get(normalize(label)) ?? [];
+}
+
+const radians = Math.PI / 180;
+export function distance(a: Geo, b: Geo): number {
+    const dLat = (b.lat - a.lat) * radians, dLon = (b.lon - a.lon) * radians;
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * Math.sin(dLon / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(Math.min(1, s)));
+}
+
+function overridesFrom(input: string) {
+    const byName = new Map<string, Geo>();
+    for (const line of input.split("\n").map(line => line.trim()).filter(Boolean)) {
+        const match = /^([^|]+)\|\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*$/.exec(line);
+        const lat = Number(match?.[2]), lon = Number(match?.[3]);
+        if (!match || !normalize(match[1]) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+            throw new TypeError("Em Capa e informações → Coordenadas do mapa, usa: Destino | latitude, longitude (com ponto decimal).");
+        }
+        const key = normalize(match[1]);
+        if (byName.has(key)) throw new TypeError("Indica apenas um par de coordenadas por destino.");
+        byName.set(key, {lat, lon});
+    }
+    return byName;
+}
+
+export function resolveItineraryStops(route: string[], overrides = ""): LocatedStop[] {
+    const override = overridesFrom(overrides);
+    const resolved = route.map(label => label.replace(/\s+/g," ").trim()).filter(Boolean).map(label => {
+        const saved = override.get(normalize(label));
+        const options = saved ? [saved] : candidates(label);
+        return { label, options, geo: options.length === 1 ? options[0] : undefined };
+    });
+    if (!resolved.length) throw new TypeError("Adiciona os destinos do circuito em Capa e informações → Destinos para criar o mapa.");
+    // Disambiguate by genuinely located neighbours, but only with a clear, nearby match.
+    for (const [i, stop] of resolved.entries()) {
+        if (stop.geo || stop.options.length < 2) continue;
+        const before = resolved.slice(0,i).findLast(place => place.geo)?.geo;
+        const after = resolved.slice(i+1).find(place => place.geo)?.geo;
+        const anchors = [before, after].filter((place): place is Geo => Boolean(place));
+        if (!anchors.length) continue;
+        const rank = stop.options.map(geo => ({ geo, km: Math.min(...anchors.map(anchor => distance(geo,anchor))) }))
+            .sort((a,b) => a.km-b.km);
+        if (rank[0].km <= 525 && rank[1].km > rank[0].km + 170) stop.geo = rank[0].geo;
+    }
+    const missing = resolved.filter(stop => !stop.geo).map(stop => stop.label);
+    if (missing.length) {
+        throw new TypeError("Faltam coordenadas confirmadas para: " + missing.join(", ") +
+            ". Em Capa e informações → Destinos, acrescenta o país ou preenche Coordenadas do mapa.");
+    }
+    return resolved.map(({label,geo}) => ({label,geo:geo!}));
+}

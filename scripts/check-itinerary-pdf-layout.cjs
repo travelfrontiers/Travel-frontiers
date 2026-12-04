@@ -9,13 +9,15 @@ function load(path, mocks = {}) {
     new Function("exports","require","module",outputText)(mod.exports,key=>mocks[key]??require(key),mod);
     return mod.exports;
 }
+const destinations=load("src/lib/itinerary-destinations.ts");
 const map = load("src/lib/itinerary-route-map.ts", {
+        "./itinerary-destinations": destinations,
         "./itinerary-basemap": load("src/lib/itinerary-basemap.ts", {
             "./itinerary-basemap-data": load("src/lib/itinerary-basemap-data.ts"),
         }),
     });
 const {createItineraryPdf}=load("src/lib/itinerary-pdf.ts",{
-    "./itinerary-guide":load("src/lib/itinerary-guide.ts"),"./itinerary-route-map":map,
+    "./itinerary-destinations":destinations,"./itinerary-guide":load("src/lib/itinerary-guide.ts"),"./itinerary-route-map":map,
 });
 const cities=["Cantão","Shenzhen","Yangshuo","Guilin","Zhangjiajie","Hong Kong","Macau"];
 const days=Array.from({length:15},(_,i)=>({
@@ -65,13 +67,22 @@ async function textFrom(buffer, expectCoverPhoto) {
     assert.ok(pdf.length<4*1024*1024);
     if(photo) assert.match(all,/Paisagem representativa · Ver fotografia/);
     if(process.env.FIXTURE_OUT) fs.writeFileSync(process.env.FIXTURE_OUT,pdf);
-    const fallback=await createItineraryPdf({...plan,route:["Cantão","Aldeia sem coordenadas"]},[],logo,[],[],[]);
-    const mapped=await textFrom(fallback, false);
-    assert.match(mapped[0],/ILUSTRAÇÃO TRAVEL FRONTIERS/);
-    assert.match(mapped[1],/Esquema do circuito/);
-    assert.doesNotMatch(mapped[1],/\d+\s*km|Natural Earth/);
+    const japanRoute=["Osaka","Nara","Hiroshima","Miyajima","Kyoto","Uji","Tokyo","Kamakura"];
+    const japan = await createItineraryPdf({...plan,route:japanRoute},[],logo,[],[],[]);
+    const mapped=await textFrom(japan);
+    assert.match(mapped[1],/Mapa do circuito/);
+    assert.match(mapped[1],/Natural Earth/);
+    assert.doesNotMatch(mapped[1],/Esquema do circuito/);
+    for(const place of japanRoute) assert.ok(mapped[1].includes(place),place);
+    if(process.env.JAPAN_MAP_OUT) fs.writeFileSync(process.env.JAPAN_MAP_OUT,japan);
+    await assert.rejects(createItineraryPdf({...plan,route:["Cantão","Aldeia sem coordenadas"]},[],logo,[],[],[]),/Aldeia sem coordenadas/);
+    const manual=await createItineraryPdf({...plan,route:["Osaka","Aldeia sem coordenadas"]},[],logo,[],[],[],"Aldeia sem coordenadas | 34.1, 135.2");
+    assert.match((await textFrom(manual))[1],/Mapa do circuito/);
     const global = await textFrom(await createItineraryPdf({...plan,route:["Lisboa","Tóquio"]},[],logo,[],[],[]));
     assert.match(global[1],/Natural Earth/);
     assert.match(global[1],/Tóquio/);
-    console.log("PDF layout: cover, hotel/flight labels, line-distance map, and unmapped fallback passed.");
+    assert.ok(destinations.resolveItineraryStops(["Bordeaux","Saint-Malo"]).every(p=>p.geo.lat>40));
+    assert.ok(destinations.resolveItineraryStops(["Fukuoka","Auckland"]).every(p=>p.geo.lon>100));
+    assert.equal(destinations.resolveItineraryStops(["Lisboa"]).length,1);
+    console.log("PDF layout: cover, hotel/flight labels, mandatory geographic map, Japan and manual coordinates passed.");
 })().catch(error=>{console.error(error);process.exitCode=1;});

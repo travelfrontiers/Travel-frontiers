@@ -76,7 +76,9 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     let planMode = "complete";
     const guide = { "./itinerary-guide": load("src/lib/itinerary-guide.ts") };
     const word = load("src/lib/itinerary-word.ts", guide);
-    const pdf = load("src/lib/itinerary-pdf.ts", { ...guide, "./itinerary-route-map": load("src/lib/itinerary-route-map.ts", {
+    const destinations = load("src/lib/itinerary-destinations.ts");
+    const pdf = load("src/lib/itinerary-pdf.ts", { ...guide, "./itinerary-destinations": destinations, "./itinerary-route-map": load("src/lib/itinerary-route-map.ts", {
+        "./itinerary-destinations": destinations,
         "./itinerary-basemap": load("src/lib/itinerary-basemap.ts", {
             "./itinerary-basemap-data": load("src/lib/itinerary-basemap-data.ts"),
         }),
@@ -106,7 +108,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
                 if (planMode === "generic") return { ...day, sugestao_jantar: { ...emptyMeal, nome: index % 2 ? "Restaurante interno do Parque" : "Wulingyuan Village Restaurants" } };
                 return day;
             });
-            return JSON.stringify({ introducao: "Roteiro", dicas: [], dias: planMode === "partial" ? days.slice(0, -1) : plan });
+            return JSON.stringify({ introducao: "Roteiro", percurso:["Cantão","Macau"], dicas: [], dias: planMode === "partial" ? days.slice(0, -1) : plan });
         } },
     }, {}, async () => Response.json({}));
     let itinerary = newItineraryRoute();
@@ -131,6 +133,12 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     const preview = await review("preview", reopened);
     assert.equal(preview.status, 200);
     assert.match(Buffer.from(await preview.arrayBuffer()).toString("latin1"), /maps.app.goo.gl\/teste/);
+    const unresolved = {...reopened, itinerary:{...reopened.itinerary,route:["Cantão","Paragem de Teste Sem Localização"]}};
+    const missingMap = await review("preview",unresolved);
+    assert.equal(missingMap.status,422);
+    assert.match((await missingMap.json()).error,/Paragem de Teste Sem Localização/);
+    const resolved = {...unresolved,mapCoordinates:"Paragem de Teste Sem Localização | 23.2, 113.1"};
+    assert.equal((await review("preview",resolved)).status,200);
     reopened.itinerary.days[0].lunch.maps = "javascript:alert(1)";
     assert.equal((await review("save", reopened)).status, 422);
     assert.equal(savedDraft.itinerary.days[0].lunch.maps, "https://maps.app.goo.gl/teste");

@@ -6,7 +6,7 @@ type Point = { x: number; y: number };
 type Bounds = [number, number, number, number];
 type Feature = [Bounds, Coordinate[][]];
 type Layer = { land: Feature[]; borders: Feature[] };
-type Basemap = { world: Layer; eastAsia: Layer };
+type Basemap = { world: Layer; eastAsia: Layer; japan: Layer };
 let cached: Basemap | undefined;
 const regionalBounds: Bounds = [96, 15, 128, 40];
 
@@ -14,7 +14,10 @@ export function drawItineraryBasemap(pdf: PDFKit.PDFDocument, view: Bounds, proj
     const data = cached ??= JSON.parse(gunzipSync(Buffer.from(naturalEarthBasemap, "base64")).toString("utf8")) as Basemap;
     const [west, south, east, north] = view;
     const [rw, rs, re, rn] = regionalBounds;
-    const layer = west > rw && south > rs && east < re && north < rn ? data.eastAsia : data.world;
+    const regionFits = west > rw && south > rs && east < re && north < rn;
+    const japanFits = west > 119 && south > 27 && east < 153 && north < 47;
+    const layer = regionFits ? data.eastAsia : japanFits ?
+        {land:data.japan.land,borders:data.world.borders} : data.world;
     const visible = ([minX, minY, maxX, maxY]: Bounds) => maxX >= west && minX <= east && maxY >= south && minY <= north;
     function trace(points: Coordinate[], close: boolean) {
         points.forEach(([lon, lat], index) => {
