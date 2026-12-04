@@ -153,7 +153,7 @@ As diferenças aparecem na reconciliação. Quando o valor confirmado estiver re
 
 ## Editor de roteiros
 
-- Para um roteiro sem venda, abre **Roteiros → Novo roteiro independente**. Dá-lhe um título e carrega em **Criar roteiro**. O rascunho fica na lista de roteiros, sem criar viagem no CRM nem chamar a IA. Podes preencher os dados manualmente no editor ou anexar um ficheiro no documento.
+- Para um roteiro sem venda, abre **Roteiros → Novo roteiro independente**. Dá-lhe um título e carrega em **Criar roteiro**. O rascunho fica na lista de roteiros, sem criar viagem no CRM nem chamar a IA. Podes preencher os dados manualmente no editor ou anexar um PDF, DOCX ou TXT de até 4 MB na secção **Ficheiro de origem** do próprio editor. Anexar não extrai dados automaticamente.
 
 - Na ficha da viagem, abre **Comunicações e roteiro → Abrir roteiro**. Os documentos de roteiro do Studio também têm um atalho para este editor.
 - Em **Preparar e gerar roteiro**, extrai os dados da viagem (Gemini 3.5 Flash Lite), corrige o que for necessário e carrega em **Guardar dados revistos**. O resumo, as datas e os alojamentos ficam guardados independentemente do roteiro. Não se repete a extração ao reabrir o editor.

@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useClient } from "sanity";
 import { useSearchParams } from "next/navigation";
 import { studioFetch } from "@/sanity/studio-fetch";
+import { ItinerarySourceUpload } from "@/components/itinerary-source-upload";
 import { ItineraryPdfReview } from "@/sanity/actions/ItineraryPdfReview";
 import { itineraryTarget, itineraryWorkspaceUrl, prepareStandaloneItinerary, standaloneDocuments, type ItineraryTarget } from "@/lib/itinerary-workspace";
 
@@ -150,12 +151,16 @@ function EditorArea({ target }: {target: ItineraryTarget}) {
         <div className="flex flex-wrap items-center justify-between gap-2"><a href={back} className="inline-flex min-h-9 items-center text-sm font-semibold underline underline-offset-4" onClick={event => {
             if (dirty && !window.confirm("Sair sem guardar as alterações a este roteiro?")) event.preventDefault();
         }}>← {type === "trip" ? "Voltar à viagem" : "Voltar aos roteiros"}</a>
-        {type==="document" && <a className="text-sm underline underline-offset-4" href={"/admin/structure/roteiro;"+encodeURIComponent(id)} target="_blank" rel="noopener noreferrer">Editar título, preferências ou anexar ficheiro ↗</a>}</div>
-        {context ? <ItineraryPdfReview id={type === "trip" ? "crm-"+id : id} title={context.title}
+        {type==="document" && <a className="text-sm underline underline-offset-4" href={"/admin/structure/roteiro;"+encodeURIComponent(id)} target="_blank" rel="noopener noreferrer">Editar título e preferências ↗</a>}</div>
+        {context ? <>
+            {type === "document" && <ItinerarySourceUpload key={id} documentId={id} source={context.source}
+                onAttached={source=>setContext(previous=>previous ? {...previous,source} : null)}/>}
+            <ItineraryPdfReview id={type === "trip" ? "crm-"+id : id} title={context.title}
             source={context.source} notes={context.notes ?? ""}
             tripId={type === "trip" ? id : undefined} onDirty={setDirty}
             prepareSource={context.canPrepare ? prepareSource : undefined}
             noSourceMessage={type === "trip" ? "Para gerar um primeiro rascunho, a viagem tem de estar ativa e ter um pagamento registado." : undefined}/>
+        </>
             : error ? <div role="alert" className="space-y-3"><p>{error}</p><button type="button" className="rounded-lg border px-3 py-2" onClick={() => {setError("");setAttempt(v=>v+1);}}>Tentar novamente</button></div>
             : <p role="status">A abrir o roteiro…</p>}
     </div>;

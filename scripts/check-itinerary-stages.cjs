@@ -61,6 +61,43 @@ async function call(operation,body,expected=200,authorized=true){
     {_id:independentId,title:"Publicado"},{_id:"drafts."+independentId,title:"Rascunho"},
     {_id:"versions.release.test",title:"Versão"},
   ]),[{id:independentId,title:"Rascunho",draft:true}]);
+  {
+  const fileKey = independentId+".pdf";
+  const {itinerarySourceFormat,uploadItinerarySource,attachItinerarySource}=load("src/lib/itinerary-source-upload.ts",{
+    "@/sanity/studio-fetch":{studioFetch:async (_client,url,options)=>{
+      assert.equal(url,"/api/itinerary-source?extension=pdf");
+      assert.equal(options.method,"POST");
+      assert.equal(await options.body.text(),"%PDF-fixture");
+      return Response.json({key:fileKey},{status:201});
+    }},
+  });
+  const file = new File(["%PDF-fixture"],"teste.PDF",{type:"application/pdf"});
+  assert.equal(itinerarySourceFormat(file),"pdf");
+  assert.throws(()=>itinerarySourceFormat({name:"teste.pdf",size:4*1024*1024+1}),TypeError);
+  assert.throws(()=>itinerarySourceFormat({name:"teste.html",size:200}),TypeError);
+  assert.deepEqual(await uploadItinerarySource({},file),{key:fileKey});
+  let draft={_id:"drafts."+independentId,_type:"roteiro",_rev:"r1",title:"Japão"};
+  let patches=0, newDraft=null;
+  const published={_id:independentId,_type:"roteiro",_rev:"p1",title:"Japão",notes:"Manter"};
+  const client={withConfig(options){assert.deepEqual(options,{useCdn:false,perspective:"raw"});return this;},
+    getDocuments:async ids=>{assert.deepEqual(ids,["drafts."+independentId,independentId]);return [draft,published];},
+    patch(id){assert.equal(id,"drafts."+independentId); const operation={
+      ifRevisionId(rev){assert.equal(rev,"r1");return this;},
+      set(change){assert.deepEqual(change,{privateSource:fileKey});return this;},
+      async commit(){patches++;draft={...draft,privateSource:fileKey};},
+    };return operation;},
+    createIfNotExists:async doc=>{newDraft=doc;return doc;},
+  };
+  await attachItinerarySource(client,independentId,fileKey);
+  await attachItinerarySource(client,independentId,fileKey);
+  assert.equal(patches,1);
+  assert.equal(draft.title,"Japão");
+  await assert.rejects(attachItinerarySource(client,independentId,independentId+".txt"),/noutro separador/);
+  draft=null;
+  await attachItinerarySource(client,independentId,fileKey);
+  assert.deepEqual(newDraft,{_id:"drafts."+independentId,_type:"roteiro",title:"Japão",notes:"Manter",privateSource:fileKey});
+  assert.equal(published.privateSource,undefined);
+  }
   assert.equal((await call("load-facts",{})).facts,null);
   await call("extract-facts",{key:"synthetic.txt"},401,false);
   assert.equal((await call("render-draft",{title:"Teste"},409)).code,"facts_required");
