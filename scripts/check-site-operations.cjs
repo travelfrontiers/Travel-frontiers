@@ -76,7 +76,11 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     let planMode = "complete";
     const guide = { "./itinerary-guide": load("src/lib/itinerary-guide.ts") };
     const word = load("src/lib/itinerary-word.ts", guide);
-    const pdf = load("src/lib/itinerary-pdf.ts", { ...guide, "./itinerary-route-map": load("src/lib/itinerary-route-map.ts"), pdfkit: { default: require("pdfkit") } });
+    const pdf = load("src/lib/itinerary-pdf.ts", { ...guide, "./itinerary-route-map": load("src/lib/itinerary-route-map.ts", {
+        "./itinerary-basemap": load("src/lib/itinerary-basemap.ts", {
+            "./itinerary-basemap-data": load("src/lib/itinerary-basemap-data.ts"),
+        }),
+    }), pdfkit: { default: require("pdfkit") } });
     let itineraryForWord;
     let savedDraft;
     const newItineraryRoute = () => load("src/app/api/generate-itinerary/route.ts", {

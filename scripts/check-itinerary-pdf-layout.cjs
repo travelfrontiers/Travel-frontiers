@@ -9,7 +9,11 @@ function load(path, mocks = {}) {
     new Function("exports","require","module",outputText)(mod.exports,key=>mocks[key]??require(key),mod);
     return mod.exports;
 }
-const map = load("src/lib/itinerary-route-map.ts");
+const map = load("src/lib/itinerary-route-map.ts", {
+        "./itinerary-basemap": load("src/lib/itinerary-basemap.ts", {
+            "./itinerary-basemap-data": load("src/lib/itinerary-basemap-data.ts"),
+        }),
+    });
 const {createItineraryPdf}=load("src/lib/itinerary-pdf.ts",{
     "./itinerary-guide":load("src/lib/itinerary-guide.ts"),"./itinerary-route-map":map,
 });
@@ -50,6 +54,7 @@ async function textFrom(buffer, expectCoverPhoto) {
     const pages=await textFrom(pdf, true);
     const all=pages.join("\n");
     assert.match(pages[1],/Mapa do circuito/);
+    assert.match(pages[1],/Natural Earth/);
     assert.match(pages[1],/em linha reta|em linha recta/);
     assert.match(pages[2],/Etapas da viagem/);
     if (!photo) assert.match(all,/Rio Li, Yangshuo/);
@@ -64,6 +69,9 @@ async function textFrom(buffer, expectCoverPhoto) {
     const mapped=await textFrom(fallback, false);
     assert.match(mapped[0],/ILUSTRAÇÃO TRAVEL FRONTIERS/);
     assert.match(mapped[1],/Esquema do circuito/);
-    assert.doesNotMatch(mapped[1],/\d+\s*km/);
+    assert.doesNotMatch(mapped[1],/\d+\s*km|Natural Earth/);
+    const global = await textFrom(await createItineraryPdf({...plan,route:["Lisboa","Tóquio"]},[],logo,[],[],[]));
+    assert.match(global[1],/Natural Earth/);
+    assert.match(global[1],/Tóquio/);
     console.log("PDF layout: cover, hotel/flight labels, line-distance map, and unmapped fallback passed.");
 })().catch(error=>{console.error(error);process.exitCode=1;});
