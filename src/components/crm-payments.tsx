@@ -19,7 +19,7 @@ const field="block space-y-1 text-sm font-medium";
 const todayInLisbon=()=>lisbonDay(new Date().toISOString());
 const tripLabel=(trip:FinanceSummary)=>[trip.destination||"Destino por definir",trip.client_name,trip.reference].filter(Boolean).join(" · ");
 type Mutation=(action:string,data?:Record<string,unknown>)=>Promise<void>;
-type Editor={type:"total"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;payerId?:string;commission?:boolean};
+type Editor={type:"total"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;payerId?:string;openingBalanceCents?:number|null;commission?:boolean};
 
 function useFinanceList(authorizedFetch:AuthorizedFetch,alerts=false) {
   const [trips,setTrips]=useState<FinanceSummary[]>([]);
@@ -160,7 +160,7 @@ function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Edi
   </form>;
 }
 
-function QuickTravelerPayment({payerId,detail,busy,error,onSubmit,onClose}:{payerId:string;detail:FinanceDetail;busy:boolean;error:string;onSubmit:Mutation;onClose:()=>void}){
+function QuickTravelerPayment({payerId,openingBalanceCents,detail,busy,error,onSubmit,onClose}:{payerId:string;openingBalanceCents:number|null;detail:FinanceDetail;busy:boolean;error:string;onSubmit:Mutation;onClose:()=>void}){
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(busy)return;
@@ -171,7 +171,7 @@ function QuickTravelerPayment({payerId,detail,busy,error,onSubmit,onClose}:{paye
     <h5 className="font-semibold">Registar pagamento · {detail.traveler_names?.[payerId] || "Viajante selecionado"}</h5>
     {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      <label className={field}>Valor ({detail.summary.currency})<input autoFocus name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required className={input}/></label>
+      <label className={field}>Valor ({detail.summary.currency})<input autoFocus name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required defaultValue={openingBalanceCents!==null && openingBalanceCents>0 ? (openingBalanceCents/100).toFixed(2) : ""} className={input}/></label>
       <label className={field}>Data<input name="paid_on" type="date" required max={todayInLisbon()} defaultValue={todayInLisbon()} className={input}/></label>
       <label className={field}>Meio<select name="method" defaultValue="transfer" className={input}>{Object.entries(receiptMethods).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
       <label className={field}>Confirmado por<select name="received_by" defaultValue="agency" className={input}>{Object.entries(receiptParties).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
@@ -291,14 +291,14 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
     {(editor?.type==="total" || (editor?.type==="schedule" && !editor.item) || (editor?.type==="receipt" && !editor.item && editor.commission===undefined && !payerEditor)) && inlineEditor}
-    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy||loading} onRefresh={reload} activePayer={payerEditor} paymentEditor={payerEditor?<QuickTravelerPayment key={payerEditor} payerId={payerEditor} detail={detail} busy={busy} error={error} onSubmit={mutate} onClose={()=>{setEditor(null);setError("");}}/>:null}
+    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy||loading} onRefresh={reload} activePayer={payerEditor} paymentEditor={payerEditor?<QuickTravelerPayment key={payerEditor} payerId={payerEditor} openingBalanceCents={editor?.type==="receipt" ? editor.openingBalanceCents??null : null} detail={detail} busy={busy} error={error} onSubmit={mutate} onClose={()=>{setEditor(null);setError("");}}/>:null}
       scheduleRemainder={canSchedule && unscheduledReservation > 0 ? {
         balance:unscheduledReservation, earliest:latestPendingDate,
         save:due_on=>mutate("schedule_save",{label:"Pagamento",amount:remainingPlanAmount,due_on}),
-      } : undefined} onPay={payerId=>{
+      } : undefined} onPay={(payerId,openingBalanceCents)=>{
       if(busy)return;
       setError("");
-      setEditor(current=>current?.type==="receipt"&&current.payerId===payerId?null:{type:"receipt",payerId});
+      setEditor(current=>current?.type==="receipt"&&current.payerId===payerId?null:{type:"receipt",payerId,openingBalanceCents});
     }}/>
     <details className={panel}><summary className="cursor-pointer font-semibold">Ver detalhe do total a cobrar</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">

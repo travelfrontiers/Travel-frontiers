@@ -10,7 +10,7 @@ const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).ma
 
 type ScheduleRemainder = {balance:number; earliest?:string; save:(date:string)=>Promise<void>};
 export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy,activePayer,paymentEditor,onRefresh}:{
-  detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string)=>void;
+  detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string,balanceCents:number|null)=>void;
   scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;activePayer?:string;paymentEditor?:ReactNode;onRefresh:()=>Promise<void>;
 }) {
   const [open,setOpen]=useState(false);
@@ -119,7 +119,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
       <tbody>{displayedIds.map(id=>{const current=ids.includes(id),hasQuota=Object.hasOwn(quotas,id),balance=current&&hasQuota?quotas[id]-paid[id]:null;return <Fragment key={id}><tr className="border-t border-slate-200"><th scope="row" className="py-2 font-medium">{history?.names[id] || name(id)}{!current && <span className="block text-xs">Viajante da divisão guardada ({id.slice(0,8)})</span>}</th>
         <td className="whitespace-nowrap p-2 text-right">{hasQuota?money(quotas[id]):"—"}</td><td className="whitespace-nowrap p-2 text-right">{current?money(paid[id]):"—"}</td>
         <td className={"whitespace-nowrap p-2 text-right font-semibold "+(balance===0?"text-emerald-600":balance!=null&&balance>0?"text-orange-700":"")}>{balance==null?"—":balance===0?"Liquidado":balance<0?money(-balance)+" a mais":money(balance)}</td>
-        <td className="p-2 text-right">{current&&<button type="button" disabled={financeBusy||staleSettings} aria-expanded={activePayer===id} className={officeSecondary+" whitespace-nowrap"} onClick={()=>onPay(id)}>{activePayer===id?"Fechar":balance===0?"Registar outro":"+ Pagamento"}</button>}</td></tr>
+        <td className="p-2 text-right">{current&&<button type="button" disabled={financeBusy||staleSettings} aria-expanded={activePayer===id} className={officeSecondary+" whitespace-nowrap"} onClick={()=>onPay(id,balance)}>{activePayer===id?"Fechar":balance===0?"Registar outro":"+ Pagamento"}</button>}</td></tr>
         {current&&activePayer===id&&paymentEditor&&<tr><td colSpan={5} className="py-2">{paymentEditor}</td></tr>}</Fragment>;})}</tbody>
       <tfoot><tr className="border-t border-slate-200 font-bold"><th>{mismatch?"Total quotas":"Total"}</th>{[quotaTotal,paidTotal,sameTravelers?quotaTotal-paidTotal:null].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{v==null?"—":money(v)}</td>)}<td/></tr></tfoot>
     </table></div>
