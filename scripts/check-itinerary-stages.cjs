@@ -52,6 +52,15 @@ async function call(operation,body,expected=200,authorized=true){
   }
   assert.equal(workspace.itineraryTarget("viagem=bad"),null);
   assert.equal(workspace.itineraryTarget("viagem=bad&documento=valid"),null);
+  const independentId="aabbccdd-ffff-4987-bbbb-ffeeddccbbaa";
+  assert.deepEqual(workspace.prepareStandaloneItinerary(independentId,"  Japão  ","  Visitar Kyoto  "),
+    {_id:"drafts."+independentId,_type:"roteiro",title:"Japão",notes:"Visitar Kyoto"});
+  assert.throws(()=>workspace.prepareStandaloneItinerary(independentId,"   ",""),TypeError);
+  assert.throws(()=>workspace.prepareStandaloneItinerary("bad/id","Japão",""),TypeError);
+  assert.deepEqual(workspace.standaloneDocuments([
+    {_id:independentId,title:"Publicado"},{_id:"drafts."+independentId,title:"Rascunho"},
+    {_id:"versions.release.test",title:"Versão"},
+  ]),[{id:independentId,title:"Rascunho",draft:true}]);
   assert.equal((await call("load-facts",{})).facts,null);
   await call("extract-facts",{key:"synthetic.txt"},401,false);
   assert.equal((await call("render-draft",{title:"Teste"},409)).code,"facts_required");
