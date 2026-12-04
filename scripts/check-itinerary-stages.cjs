@@ -17,7 +17,7 @@ const first={partida:"2027-04-19",regresso:"2027-04-20",resumo:"Dia 19 Macau; pe
 const blankMeal={nome:"",porque:"",morada:"",localidade:"",preco:""};
 const plan={introducao:"Introdução de teste",capa_nome_ingles:"",percurso:["Hong Kong"],dicas:[],
   dias:["2027-04-19","2027-04-20"].map(data=>({data,tipo:"transito",titulo_dia:"Hong Kong",local:"Hong Kong",destaque:"",logistica:"Deslocação",manha:[],tarde:[],noite:[],alternativas:[],sugestao_almoco:blankMeal,sugestao_jantar:blankMeal,imagem_nome_ingles:"",transportes:[]}))};
-const saved=new Map(),calls=[]; let reads=0,draftWrites=0,mode="",pdf=0,word=0;
+const saved=new Map(),runs=new Map(),calls=[]; let reads=0,draftWrites=0,mode="",pdf=0,word=0;
 const quota=()=>Object.assign(new Error("quota"),{status:429});
 const route=load("src/app/api/generate-itinerary/route.ts",{
   "next/server":{NextResponse:Response}, "@google/genai":{ThinkingLevel:{LOW:"LOW"}},
@@ -25,11 +25,18 @@ const route=load("src/app/api/generate-itinerary/route.ts",{
   "@/lib/itinerary-source":{sourceExtension:key=>typeof key==="string"&&key.endsWith(".txt")?"txt":null,
     loadPrivateSource:async()=>{reads++;return Buffer.from("Fonte sintética");},
     privateItineraryDraft:async(id,draft)=>draft?draftWrites++:{marker:"old"},
-    privateItineraryFacts:async(id,facts)=>facts?(saved.set(id,JSON.parse(facts)),null):saved.get(id)??null},
+    privateItineraryFacts:async(id,facts)=>facts?(saved.set(id,JSON.parse(facts)),null):saved.get(id)??null,
+    privateItineraryRun:async(id,run)=>run?(runs.set(id,JSON.parse(run)),null):runs.get(id)??null},
   "@/lib/gemini":{generateText:async(prompt,options)=>{
     const extract=prompt.startsWith("Extrai"); calls.push({extract,options,prompt});
     if ((extract&&mode==="extraction quota")||(!extract&&mode==="writing quota")) throw quota();
     if (!extract && mode==="writing timeout") throw Object.assign(new Error("provider deadline"),{status:504});
+    if (mode==="blocks") {
+      const dates=prompt.match(/Usa exatamente estas datas, na mesma ordem: ([^.]*)/)[1].split(", ");
+      assert.equal(dates.length,6);
+      return JSON.stringify({...plan,percurso:[dates[0]],dias:dates.map(data=>({...plan.dias[0],data,tipo:"visita",
+        manha:["Museu","Jardim"],tarde:["Palácio","Rua antiga"],noite:["Passeio"]}))});
+    }
     return JSON.stringify(extract?first:plan);
   }},
   "@/lib/itinerary-images":{loadItineraryPhotos:async()=>[]},
@@ -131,5 +138,26 @@ async function call(operation,body,expected=200,authorized=true){
   assert.equal(reads,2); assert.equal(draftWrites,0); assert.equal(pdf+word,0);
   await call("preview",{draft}); await call("word",{draft});
   assert.equal(calls.length,5); assert.equal(pdf,1); assert.equal(word,1);
-  console.log("Itinerary stages: navigation, auth, persistence, corrections, quota and export checks passed.");
+  const long={...amended,partida:"2027-06-15",regresso:"2027-07-02"};
+  await call("save-facts",{facts:long});
+  assert.deepEqual((await call("load-facts",{title:"Japão"})).progress,{done:0,total:3});
+  mode="blocks";
+  assert.deepEqual((await call("render-draft",{title:"Japão"})).progress,{done:1,total:3});
+  mode="writing timeout";
+  await call("render-draft",{title:"Japão"},504);
+  assert.deepEqual((await call("load-facts",{title:"Japão"})).progress,{done:1,total:3});
+  mode="blocks";
+  assert.deepEqual((await call("render-draft",{title:"Japão"})).progress,{done:2,total:3});
+  const final=await call("render-draft",{title:"Japão"});
+  assert.equal(final.draft.itinerary.days.length,18);
+  assert.equal(final.draft.itinerary.days.at(-1).number,18);
+  assert.equal(final.draft.itinerary.days.at(-1).date,"2027-07-02");
+  assert.deepEqual(final.progress,{done:3,total:3});
+  const callsBeforeOpen=calls.length;
+  assert.deepEqual(await call("render-draft",{title:"Japão"}),final);
+  assert.equal(calls.length,callsBeforeOpen);
+  assert.equal(draftWrites,0);
+  assert.deepEqual((await call("load-facts",{title:"Japão",notes:"new notes"})).progress,{done:0,total:3});
+  assert.deepEqual((await call("render-draft",{title:"Japão",restart:true})).progress,{done:1,total:3});
+  console.log("Itinerary stages: persistence, quota, Japan 18-day block planning, timeout recovery and export checks passed.");
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -20,6 +20,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
     const [facts,setFacts] = useState<Facts|null>(null);
     const [ready,setReady] = useState(false);
     const [attempt,setAttempt] = useState(0);
+    const [progress,setProgress] = useState<{done:number;total:number}|null>(null);
     const [saved,setSaved] = useState(false);
     const [changed,setChanged] = useState(false);
     const [busy,setBusy] = useState<Operation|null>(null);
@@ -34,13 +35,14 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             try {
                 const response = await studioFetch(client,"/api/generate-itinerary",{
                     method:"POST", headers:{"Content-Type":"application/json"}, signal:controller.signal,
-                    body:JSON.stringify({operation:"load-facts",draftId:id}),
+                    body:JSON.stringify({operation:"load-facts",draftId:id,title,notes}),
                 });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.error || "Não foi possível consultar os dados de origem.");
                 if (!controller.signal.aborted) {
                     setFacts(result.facts??null);
                     setSaved(Boolean(result.facts));
+                    setProgress(result.progress??null);
                     setReady(true);
                 }
             } catch (reason) {
@@ -49,7 +51,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
         };
         void open();
         return () => controller.abort();
-    }, [client,id,attempt]);
+    }, [client,id,title,notes,attempt]);
 
     function setFactsEdits(next:Facts) {
         setFacts(next);
@@ -59,7 +61,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
         setError("");
     }
 
-    async function run(operation:Exclude<Operation,"load-facts">) {
+    async function run(operation:Exclude<Operation,"load-facts">, restart = false) {
         if (locked) return;
         setBusy(operation);
         onBusy(true);
@@ -74,7 +76,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             const key = operation === "extract-facts" ? source : undefined;
             const response = await studioFetch(client,"/api/generate-itinerary",{
                 method:"POST",headers:{"Content-Type":"application/json"},
-                body:JSON.stringify({operation,draftId:id,title,notes,key,...(operation==="save-facts"&&facts ? {facts:{...facts,dias_transito:facts.dias_transito.map(d=>d.trim()).filter(Boolean)}} : {})}),
+                body:JSON.stringify({operation,draftId:id,title,notes,key,restart,...(operation==="save-facts"&&facts ? {facts:{...facts,dias_transito:facts.dias_transito.map(d=>d.trim()).filter(Boolean)}} : {})}),
             });
             const result = await response.json();
             if (!response.ok) {
@@ -84,12 +86,17 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 throw new Error(result.error || "Não foi possível concluir esta etapa.");
             }
             if (operation === "render-draft") {
-                if (!result.draft) throw new Error("A geração não devolveu um rascunho.");
-                onDraft(result.draft);
-                setStatus("Roteiro gerado. Revê o resultado e guarda o rascunho quando estiver pronto.");
+                if (result.progress) setProgress(result.progress);
+                if (result.draft) {
+                    onDraft(result.draft);
+                    setStatus("Roteiro gerado. Revê o resultado e guarda o rascunho quando estiver pronto.");
+                } else if (result.progress?.done && result.progress.done < result.progress.total) {
+                    setStatus(`Bloco ${result.progress.done} de ${result.progress.total} guardado. Podes fechar e retomar mais tarde.`);
+                } else throw new Error("A geração não devolveu o resultado esperado.");
             } else {
                 if (!result.facts) throw new Error("Não foi possível obter os dados guardados.");
                 setFacts(result.facts);
+                setProgress(null);
                 setSaved(true);
                 setChanged(false);
                 onFactsDirty(false);
@@ -103,6 +110,9 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
         }
     }
 
+    const days = facts?.partida && facts.regresso ? Math.round((Date.parse(facts.regresso)-Date.parse(facts.partida))/86_400_000)+1 : 0;
+    const blocks = days > 6 && days <= 24 ? Math.ceil(days/6) : 0;
+    const complete = Boolean(progress && progress.done===progress.total);
     return <details className="space-y-4 rounded-xl border border-slate-400/30 p-4" open={hasDraft ? undefined : true}>
         <summary className="cursor-pointer font-semibold">Preparar e gerar roteiro</summary>
         <p className="text-sm opacity-80">Revê os dados antes de gerar. Podes guardar e voltar mais tarde. A pré-visualização e a exportação do rascunho não usam o Gemini.</p>
@@ -153,12 +163,15 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             </>}
             <div className="space-y-2 border-t border-slate-400/30 pt-3">
                 <h2 className="text-lg font-bold">2. Gerar roteiro</h2>
-                <p className="text-sm opacity-80">{!saved || changed ? "Guarda primeiro os dados que queres usar." : "O modelo usa os dados guardados sem repetir a extracção."}</p>
+                <p className="text-sm opacity-80">{!saved || changed ? "Guarda primeiro os dados que queres usar." : blocks ? `O roteiro é gerado em ${blocks} blocos; cada clique gera um bloco e guarda-o. ${progress ? `${progress.done}/${progress.total} guardados.` : ""}` : "O modelo usa os dados guardados sem repetir a extracção."}</p>
                 <button type="button" className={button+" border-orange-700 bg-orange-700 text-white"} disabled={!allowGeneration || !saved || changed}
                     onClick={()=>{
-                        if (hasDraft && !window.confirm("Gerar outro roteiro a partir dos dados guardados? O rascunho anterior só será substituído se guardares o novo resultado.")) return;
+                        if (hasDraft && !progress?.done && !window.confirm("Gerar outro roteiro a partir dos dados guardados? O rascunho anterior só será substituído se guardares o novo resultado.")) return;
                         void run("render-draft");
-                    }}>{busy==="render-draft" ? "A gerar…" : "Gerar roteiro"}</button>
+                    }}>{busy==="render-draft" ? "A gerar…" : complete ? "Abrir roteiro gerado" : progress?.done ? "Gerar bloco seguinte" : blocks ? "Gerar primeiro bloco" : "Gerar roteiro"}</button>
+                {complete && <button type="button" className={button} disabled={!allowGeneration || !saved || changed} onClick={()=>{
+                    if (window.confirm("Começar uma nova geração? Os blocos anteriores serão substituídos, mas o rascunho guardado não muda.")) void run("render-draft",true);
+                }}>Começar nova geração</button>}
             </div>
         </fieldset>}
     </details>;

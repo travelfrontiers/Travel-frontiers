@@ -80,7 +80,11 @@ export async function privateItineraryFacts(id: string, facts?: string) {
     return privateItineraryJson(id, "facts", facts);
 }
 
-async function privateItineraryJson(id: string, namespace: "drafts" | "facts", draft?: string) {
+export async function privateItineraryRun(id: string, run?: string) {
+    return privateItineraryJson(id, "runs", run);
+}
+
+async function privateItineraryJson(id: string, namespace: "drafts" | "facts" | "runs", draft?: string) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new TypeError("Roteiro inválido.");
     if (draft !== undefined && namespace === "facts") await ensureBucket();
     const { url, headers } = storage();
@@ -105,7 +109,7 @@ export async function deletePrivateItinerary(id: string) {
     const { url, headers } = storage();
     const response = await fetch(`${url}/object/${bucket}`, {
         method: "DELETE", headers, cache: "no-store", signal: AbortSignal.timeout(15_000),
-        body: JSON.stringify({ prefixes: [`drafts/${id}.json`, `facts/${id}.json`] }),
+        body: JSON.stringify({ prefixes: [`drafts/${id}.json`, `facts/${id}.json`, `runs/${id}.json`] }),
     });
     if (response.ok) return;
     if (response.status === 404 || response.status === 400) {

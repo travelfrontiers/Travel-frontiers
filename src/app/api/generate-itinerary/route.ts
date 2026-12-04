@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { ThinkingLevel } from "@google/genai";
 import { NextResponse } from 'next/server';
 import { authorizeTool, studioJson } from "@/lib/studio-request";
-import { loadPrivateSource, privateItineraryDraft, privateItineraryFacts, sourceExtension } from "@/lib/itinerary-source";
+import { loadPrivateSource, privateItineraryDraft, privateItineraryFacts, privateItineraryRun, sourceExtension } from "@/lib/itinerary-source";
 import { generateText } from "@/lib/gemini";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -168,7 +169,7 @@ function parseStagedFacts(raw: unknown): TravelFacts {
     return { partida, regresso, resumo, dias_transito, alojamentos };
 }
 
-function validatedItinerary(value: unknown, dates: string[], transitDates: string[], allowFreeDays: boolean, stays: Stay[]) {
+function validatedItinerary(value: unknown, dates: string[], transitDates: string[], allowFreeDays: boolean, stays: Stay[], fullDates?: string[]) {
     if (!value || typeof value !== "object") throw new TypeError("Resposta inválida.");
     const data = value as Record<string, unknown>;
     if (!Array.isArray(data.dias) || !data.dias.length || data.dias.length > maxTripDays || (dates.length > 0 && data.dias.length !== dates.length)) throw new TypeError("Resposta inválida.");
@@ -187,7 +188,7 @@ function validatedItinerary(value: unknown, dates: string[], transitDates: strin
             const alternatives = textList(day.alternativas, 3, 500);
             const logistics = textField(day.logistica ?? "", 420);
             const isFullDay = dates.length > 0
-                ? index > 0 && index < dates.length - 1 && !transitDates.includes(dates[index]) && !(allowFreeDays && day.tipo === "livre")
+                ? (fullDates ? fullDates.includes(dates[index]) : index > 0 && index < dates.length - 1 && !transitDates.includes(dates[index])) && !(allowFreeDays && day.tipo === "livre")
                 : day.tipo === "visita";
             if (isFullDay && morning.length + afternoon.length + evening.length < 5) {
                 throw new TypeError("Dia de visita incompleto.");
@@ -211,6 +212,36 @@ function validatedItinerary(value: unknown, dates: string[], transitDates: strin
     };
 }
 
+const blockDays = 6;
+type PlanPart = ReturnType<typeof validatedItinerary>;
+type PlanRun = { key: string; parts: PlanPart[] };
+
+function blockKey(facts: TravelFacts, title: unknown, notes: unknown) {
+    return createHash("sha256").update(JSON.stringify(["plan-blocks-v1",facts,
+        typeof title === "string" ? title.trim() : "",typeof notes === "string" ? notes : ""])).digest("hex");
+}
+
+function matchingRun(value: unknown, key: string, dates: string[]): PlanRun {
+    const run = value as PlanRun | null;
+    if (!run || run.key !== key || !Array.isArray(run.parts) || run.parts.length > Math.ceil(dates.length/blockDays) ||
+        run.parts.some((part,index) => {
+            const expected = dates.slice(index*blockDays,(index+1)*blockDays);
+            return !Array.isArray(part?.dias) || part.dias.length !== expected.length ||
+                part.dias.some((day,i) => day.date !== expected[i]);
+        })) return {key,parts:[]};
+    return run;
+}
+
+function assembleParts(parts: PlanPart[]) {
+    const first = parts[0];
+    const unique = (values: string[]) => [...new Map(values.map(value => [value.trim().toLowerCase(),value])).values()];
+    return {...first,
+        dicas: unique(parts.flatMap(part=>part.dicas)).slice(0,20),
+        percurso: unique(parts.flatMap(part=>part.percurso)).slice(0,10),
+        dias: parts.flatMap(part=>part.dias).map((day,i)=>({...day,number:i+1})),
+    };
+}
+
 export async function POST(request: Request) {
     let input: Record<string, unknown>;
     try { input = await studioJson(request, 350_000); }
@@ -231,7 +262,13 @@ export async function POST(request: Request) {
         try {
             if (operation === "load-facts") {
                 const stored = await privateItineraryFacts(stagedId);
-                return NextResponse.json({ facts: stored === null ? null : parseStagedFacts(stored) }, { headers: privateHeaders });
+                const facts = stored === null ? null : parseStagedFacts(stored);
+                const dates = facts ? tripDates(facts.partida,facts.regresso) ?? [] : [];
+                if (facts && dates.length > blockDays) {
+                    const run = matchingRun(await privateItineraryRun(stagedId),blockKey(facts,title,notes),dates);
+                    return NextResponse.json({facts,progress:{done:run.parts.length,total:Math.ceil(dates.length/blockDays)}}, { headers: privateHeaders });
+                }
+                return NextResponse.json({ facts }, { headers: privateHeaders });
             }
             const facts = parseStagedFacts(input.facts);
             await privateItineraryFacts(stagedId, JSON.stringify(facts));
@@ -328,14 +365,35 @@ ${extractedText.substring(0, 30000)}
         const allowFreeDays = typeof notes === "string" && /\b(livre|livres|descanso|relaxar|relaxamento)\b/i.test(notes);
         const fullDates = dates.slice(1, -1).filter(date => !transitDates.includes(date));
 
+        const total = renderDraft && stagedId ? Math.ceil(dates.length / blockDays) : 0;
+        const split = total > 1 && stagedId;
+        const runKey = split ? blockKey(facts,itineraryTitle,notes) : "";
+        const startOver = input.restart === true;
+        const run = split && !startOver ? matchingRun(await privateItineraryRun(split),runKey,dates) : {key:runKey,parts:[]};
+        const blockIndex = run.parts.length;
+        const windowDates = split ? dates.slice(blockIndex*blockDays,(blockIndex+1)*blockDays) : dates;
+        const windowFullDates = fullDates.filter(date=>windowDates.includes(date));
+        const firstWindow = blockIndex===0;
+        const blockIntro = split ? `Esta é a parte ${blockIndex+1}/${total}. Devolve APENAS as datas ${windowDates.join(", ")} em dias. Não descartes dias nas fronteiras do bloco: só as datas de trânsito indicadas e o primeiro e último dia da viagem completa são exceções. Datas globais: ${dates[0]} a ${dates.at(-1)}. Na introdução, descreve a viagem completa. No percurso, inclui apenas localidades deste bloco. ${firstWindow ? "" : "Continua a partir de: " + run.parts.at(-1)?.dias.at(-1)?.base}.` : "";
+        function finalDraft(itineraryData: PlanPart) {
+            const itinerary = {title:itineraryTitle,introduction:itineraryData.introducao,
+                route:itineraryData.percurso,tips:itineraryData.dicas,days:itineraryData.dias};
+            const photoQueries = [itineraryData.capa_nome_ingles,...itineraryData.dias.map(day=>day.imagem_nome_ingles)];
+            return {itinerary,stays,transitDates,photoQueries};
+        }
+        if (split && blockIndex === total) {
+            return NextResponse.json({draft:finalDraft(assembleParts(run.parts)),progress:{done:total,total}}, {headers:privateHeaders});
+        }
+
         stage = "plan";
         const writeModel = process.env.GEMINI_ITINERARY_WRITE_MODEL?.trim() || "gemini-4-hydrogen";
         const itineraryPrompt = `Prepara um roteiro detalhado da Travel Frontiers em português de Portugal.
+${blockIntro}
 Escreve uma introdução com duas ou três frases específicas sobre o que distingue esta viagem, dicas práticas e um plano cronológico com uma entrada por dia, incluindo a ida e o regresso. Em percurso, lista até oito localidades principais, por ordem e sem repetir, para a capa. Usa os nomes das cidades, incluindo excursões, sem nomes de aeroportos, atrações ou ligações entre cidades.
 Escreve diretamente para os viajantes, em português natural, com conteúdo específico e útil. Evita slogans, superlativos, frases de catálogo e dias resumidos a compras, descanso ou uma visita genérica. A introdução deve explicar a progressão da viagem e o seu ritmo. Mantém coerência entre a ordem do percurso, as noites de alojamento e os dias de excursão.
 Em cada dia, preenche local com a base de estadia ou o percurso do dia, destaque com uma ou duas frases concretas sobre o que vale a pena ver ou fazer, e logistica com o que convém organizar ou reservar. Usa cadeias vazias quando não fizer sentido preencher um campo. Mantém cada campo destaque e logistica abaixo de 330 caracteres.
-${dates.length ? `Usa exatamente estas datas, na mesma ordem: ${dates.join(", ")}.` : "Usa as datas conhecidas em AAAA-MM-DD. Deixa data vazia quando for desconhecida."}
-${fullDates.length ? `Desenvolve obrigatoriamente um dia completo de visita, com pelo menos cinco paragens, para cada uma destas datas: ${fullDates.join(", ")}. As datas de trânsito são: ${transitDates.join(", ") || "apenas a ida e o regresso"}.` : ""}
+${windowDates.length ? `Usa exatamente estas datas, na mesma ordem: ${windowDates.join(", ")}.` : "Usa as datas conhecidas em AAAA-MM-DD. Deixa data vazia quando for desconhecida."}
+${windowFullDates.length ? `Desenvolve obrigatoriamente um dia completo de visita, com pelo menos cinco paragens, para cada uma destas datas: ${windowFullDates.join(", ")}. As datas de trânsito são: ${transitDates.join(", ") || "apenas a ida e o regresso"}.` : ""}
 ${allowFreeDays ? "Respeita o tempo livre pedido nas preferências do viajante." : "O viajante quer um roteiro completo. Mantém os dias intermédios na mesma cidade como dias de visita. Preenche manhã, tarde e noite nesses dias, mesmo que o texto promocional da origem proponha tempo livre."}
 Alojamentos extraídos da origem, com datas obrigatórias de entrada e saída: ${JSON.stringify(stays)}. Só indica check-in na data de entrada e check-out na data de saída. Nunca antecipes a chegada ao hotel para o dia de partida de um voo noturno. Nos dias sem alojamento indicado, descreve apenas a viagem e as opções compatíveis, sem inventar uma estadia.
 Cada titulo_dia deve indicar o local ou tema, sem número de dia nem data.
@@ -358,9 +416,16 @@ ${notes || "Nenhuma"}
 </TRAVEL_PREFERENCES>`;
 
         const itineraryData = validatedItinerary(JSON.parse(await generateText(itineraryPrompt, {
-            schema: itinerarySchema, maxTokens: 20_000, timeoutMs: renderDraft ? reviewedPlanTimeoutMs : 90_000,
+            schema: itinerarySchema, maxTokens: split ? 12_000 : 20_000, timeoutMs: renderDraft ? reviewedPlanTimeoutMs : 90_000,
             ...(renderDraft && { model: writeModel, ...(writeModel==="gemini-4-hydrogen" && { thinkingLevel:ThinkingLevel.LOW }) }),
-        })), dates, transitDates, allowFreeDays, stays);
+        })), windowDates, transitDates, allowFreeDays, stays, fullDates);
+        if (split) {
+            const latest = startOver ? run : matchingRun(await privateItineraryRun(split),runKey,dates);
+            const next = latest.parts.length > blockIndex ? latest : {key:runKey,parts:[...run.parts,itineraryData]};
+            if (next !== latest) await privateItineraryRun(split,JSON.stringify(next));
+            const progress = {done:next.parts.length,total};
+            return NextResponse.json({progress,...(progress.done===total ? {draft:finalDraft(assembleParts(next.parts))} : {})}, {headers:privateHeaders});
+        }
         stage = "export";
         const itinerary = {
             title: itineraryTitle, introduction: itineraryData.introducao, route: itineraryData.percurso, tips: itineraryData.dicas, days: itineraryData.dias,
@@ -394,7 +459,7 @@ ${notes || "Nenhuma"}
             providerStatus: typeof providerStatus === "number" ? providerStatus : undefined,
         });
         const resumeError = "Os dados guardados foram mantidos. Podes retomar a escrita mais tarde sem repetir a extração.";
-        if (timedOut) return NextResponse.json({ error: renderDraft ? "O Gemini não respondeu a tempo. Os dados revistos continuam guardados. Para tentar novamente, carrega apenas em Gerar roteiro." : "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." },
+        if (timedOut) return NextResponse.json({ error: renderDraft ? "O Gemini não respondeu a tempo. Os dados revistos continuam guardados. Podes retomar a geração sem repetir os blocos guardados." : "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." },
             { status: 504, headers: privateHeaders });
         if (Number(providerStatus) === 429 && (stage === "facts" || stage === "plan")) {
             return NextResponse.json({
