@@ -10,6 +10,7 @@ import {organizeExistingNasFiles} from "@/lib/crm-nas-client";
 import CrmDocumentScanner from "./crm-document-scanner";
 import CrmNewClientForm from "./crm-new-client-form";
 import CrmClientBillingFields from "./crm-client-billing-fields";
+import CrmBilling from "./crm-billing";
 import TripClientSelect from "./crm-trip-client-select";
 import CrmProposals from "./crm-proposals";
 import { deliveryTaskId } from "@/lib/crm-reservation-flow";
@@ -1464,6 +1465,9 @@ export default function CrmStudioTool() {
             </CrmTripPanel>
             {tripTab !== "commission" && <CrmTripPanel id={trip.id} tab="commission" active={tripTab}>{null}</CrmTripPanel>}
             {tripTab === "commission" && <CrmTripPanel id={trip.id} tab="payments" active={tripTab}>{null}</CrmTripPanel>}
+            <CrmTripPanel id={trip.id} tab="billing" active={tripTab}>
+              <CrmBilling key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
+            </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="travelers" active={tripTab}>
             <div className="mb-5 space-y-2">
               <h4 className="font-semibold">Documentação dos viajantes</h4>

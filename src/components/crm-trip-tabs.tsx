@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 const groups = [
   { label: "Resumo", sections: [["summary", "Resumo"]] },
   { label: "Reserva", sections: [["travelers", "Viajantes"], ["flights", "Voos"], ["hotels", "Hotéis"], ["services", "Outros serviços"]] },
-  { label: "Financeiro", sections: [["payments", "Pagamentos"], ["commission", "Comissão"], ["insurance", "Seguros"]] },
+  { label: "Financeiro", sections: [["payments", "Pagamentos"], ["billing", "Faturação"], ["commission", "Comissão"], ["insurance", "Seguros"]] },
   { label: "Documentos", sections: [["documents", "Documentos"]] },
   { label: "Acompanhamento", sections: [["tasks", "Tarefas"], ["communications", "Comunicações e alertas"], ["history", "Histórico"]] },
 ] as const;

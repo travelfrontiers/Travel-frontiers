@@ -8,6 +8,9 @@ import {paymentScheduleLabel, receiptKinds, receiptMethods, receiptParties, type
 import {customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
 import {readSplit, writeSplit, readSplitHistory, readSplitRevision, splitForCurrency} from "@/lib/crm-payment-split-store";
 
+import { buildBilling, maxBillingCents, type BillingClient } from "@/lib/crm-billing";
+import { readBilling, writeBilling } from "@/lib/crm-billing-store";
+
 export const runtime="nodejs";
 const maxAmount=9999999999.99;
 function money(value:unknown, minimum=0, maximum=maxAmount) {
@@ -56,6 +59,16 @@ async function loadDetail(config: Awaited<ReturnType<typeof crmConfig>>, tripId:
   return {...detail, schedule:detail.schedule.map(item=>({...item,label:paymentScheduleLabel(item.label)})), receipts:detail.receipts.map(decodeReceipt), summary:includeInsurance(detail.summary,sales)};
 }
 
+async function billingInputs(config: Awaited<ReturnType<typeof crmConfig>>, detail: FinanceDetail) {
+  const tripId=detail.summary.trip_id, currency=detail.summary.currency;
+  const ids=travelers(detail).filter(uuid);
+  const [split,clients,saved]=await Promise.all([
+    readSplit(config,tripId,currency),
+    ids.length?rows<BillingClient>(config,"crm_clients",new URLSearchParams({select:"id,full_name,nif",id:"in.("+ids.join(",")+")"})):Promise.resolve([]),
+    readBilling(config,tripId,currency),
+  ]);
+  return {split,clients,saved};
+}
 export async function GET(request:NextRequest) {
   try {
     const config=await crmConfig(request);
@@ -67,6 +80,11 @@ export async function GET(request:NextRequest) {
       const embedded=request.nextUrl.searchParams.get("include_split")==="1"&&request.nextUrl.searchParams.get("split_history")!=="1"&&request.nextUrl.searchParams.get("split")!=="1";
       const revision=embedded?readSplitRevision(config,tripId).then(value=>({ok:true as const,value}),()=>({ok:false as const})):null;
       const detail = await loadDetail(config, tripId);
+      if(request.nextUrl.searchParams.get("billing")==="1"){
+        const {split,clients,saved}=await billingInputs(config,detail);
+        return privateJson(buildBilling(detail,split,clients,saved));
+      }
+
       const ids = travelers(detail).filter(uuid);
       if(request.nextUrl.searchParams.get("split_history")==="1"){
         const offset=Number(request.nextUrl.searchParams.get("offset")??"0");
@@ -107,6 +125,21 @@ export async function POST(request:NextRequest) {
     const id=body.id||null;
     let data:Record<string,unknown>;
     switch(body.action) {
+      case "billing_save": {
+        const detail=await loadDetail(config,body.trip_id);
+        const {split,clients,saved}=await billingInputs(config,detail);
+        const current=buildBilling(detail,split,clients,saved);
+        if(current.archived)throw new CrmError("Não é possível alterar a faturação de uma viagem arquivada ou cancelada.",409);
+        if(detail.summary.version!==body.expected_version||split.revision!==body.split_revision||saved.revision!==body.revision)
+          throw new CrmError("Os pagamentos ou a faturação mudaram. Atualiza antes de voltar a guardar.",409);
+        if(!body.amounts||typeof body.amounts!=="object"||Array.isArray(body.amounts))throw new CrmError("Revê os valores já faturados.");
+        const entries=Object.entries(body.amounts);
+        if(!entries.length||entries.length>clients.length||!entries.every(([id,n])=>uuid(id)&&current.rows.some(r=>r.id===id)&&typeof n==="number"&&Number.isSafeInteger(n)&&n>=0&&n<=maxBillingCents))
+          throw new CrmError("Revê os valores já faturados.");
+        const next={revision:saved.revision+1,currency:current.currency,amounts:{...saved.amounts,...Object.fromEntries(entries)}};
+        await writeBilling(config,body.trip_id,next);
+        return privateJson(buildBilling(detail,split,clients,next));
+      }
       case "split_quotas":
       case "split_receipt": {
         const detail = await loadDetail(config, body.trip_id);
