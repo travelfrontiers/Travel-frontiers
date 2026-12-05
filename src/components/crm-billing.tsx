@@ -5,6 +5,10 @@ import {parseBillingCents,type BillingData} from "@/lib/crm-billing";
 import {formatMoney} from "@/lib/crm-finance";
 import {officeInput,officeButton,officeSecondary,type AuthorizedFetch} from "@/lib/crm-office-types";
 
+const billingValue = (cents: number | null) => cents === null ? "0" : (cents/100).toFixed(2).replace(".",",");
+const mustConfirm = (saved: number | null, draft: string | undefined) =>
+  saved === null || parseBillingCents(draft ?? billingValue(saved)) !== saved;
+
 const panel="rounded-2xl border border-slate-200 bg-white p-5";
 export default function CrmBilling({authorizedFetch,tripId,active}:{authorizedFetch:AuthorizedFetch;tripId:string;active:boolean}) {
  const [data,setData]=useState<BillingData|null>(null);
@@ -16,7 +20,7 @@ export default function CrmBilling({authorizedFetch,tripId,active}:{authorizedFe
  const url="/api/crm/finance?billing=1&trip_id="+encodeURIComponent(tripId);
  const apply=useCallback((value:BillingData)=>{
   setData(value);
-  setDraft(Object.fromEntries(value.rows.map(r=>[r.id,r.invoiced===null?"":(r.invoiced/100).toFixed(2).replace(".",",")])));
+  setDraft(Object.fromEntries(value.rows.map(r=>[r.id,billingValue(r.invoiced)])));
  },[]);
  const load=useCallback(async(signal?:AbortSignal)=>{
   setLoading(true);setError("");setMessage("");
@@ -33,17 +37,17 @@ export default function CrmBilling({authorizedFetch,tripId,active}:{authorizedFe
   void load(controller.signal);
   return ()=>controller.abort();
  },[active,load]);
- const changes=data?.rows.filter(r=>(draft[r.id]??"").trim()!== (r.invoiced===null?"":(r.invoiced/100).toFixed(2).replace(".",",")))??[];
+ const changes=data?.rows.filter(r=>mustConfirm(r.invoiced,draft[r.id]))??[];
  async function save(e:FormEvent){
   e.preventDefault();if(!data||loading||saving||!changes.length)return;
-  const entries=changes.map(r=>[r.id,parseBillingCents(draft[r.id]??"")] as const);
-  if(entries.some(([,c])=>c===null)){setError("Escreve um montante válido ou 0 se ainda não houve fatura.");return;}
+  const entries=changes.map(r=>[r.id,parseBillingCents(draft[r.id]??billingValue(r.invoiced))] as const);
+  if(entries.some(([,c])=>c===null)){setError("Revê o montante já faturado.");return;}
   setSaving(true);setMessage("");setError("");
   try{
    const r=await authorizedFetch("/api/crm/finance",{method:"POST",headers:{"Content-Type":"application/json"},
      body:JSON.stringify({action:"billing_save",trip_id:tripId,expected_version:data.financeVersion,split_revision:data.splitRevision,revision:data.revision,amounts:Object.fromEntries(entries)})});
    const result=await r.json();if(!r.ok)throw new Error(result.error||"Não foi possível guardar.");
-   apply(result as BillingData); setMessage("Valores faturados guardados.");
+   apply(result as BillingData); setMessage("Valores já faturados confirmados.");
   }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível guardar.");}
   finally{setSaving(false);}
  }
@@ -64,18 +68,19 @@ export default function CrmBilling({authorizedFetch,tripId,active}:{authorizedFe
    {data.archived&&<p className="text-sm text-slate-600">Esta viagem está arquivada ou cancelada.</p>}
    {data.unassigned>0&&<p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Há {formatMoney(data.unassigned/100,data.currency)} em movimentos sem cliente identificado. Revê a atribuição em <strong>Pagamentos → Dividir por viajante</strong>. Não divido automaticamente por todos.</p>}
    {!data.rows.length?<p className="text-sm text-slate-600">Não há clientes associados à viagem.</p>:<form onSubmit={save} className="space-y-3">
-    <p className="text-sm text-slate-600">Confirma em <strong>Já faturado</strong> o total que a GupiTravel já emitiu para cada cliente. Escreve 0 se ainda não houve fatura. Copiar o texto não marca nada como faturado.</p>
+    <p className="text-sm text-slate-600">Se ainda não houve fatura, deixa <strong>0</strong>. Altera só os valores diferentes e carrega em <strong>Confirmar</strong> uma vez para todos.</p>
     <ul className="space-y-2">{data.rows.map(r=><li key={r.id} className="grid items-start gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-[minmax(0,1.3fr)_1fr_1fr_1fr] sm:gap-3">
      <div><p className="font-semibold">{r.name||"Cliente sem nome"}</p>{!r.hasTaxId&&(r.pending??r.paid)>0&&<p className="text-xs text-red-800">Falta o NIF na ficha do cliente.</p>}</div>
      <div><p className="text-xs text-slate-500">Pago, após reembolsos</p><p className="text-sm font-semibold tabular-nums">{formatMoney(r.paid/100,data.currency)}</p></div>
      <label className="block text-xs text-slate-600">Já faturado<span className="sr-only">: {r.name}</span>
-      <input className={officeInput+" mt-1"} inputMode="decimal" placeholder="Por confirmar" value={draft[r.id]??""} disabled={saving||data.archived}
+      <input className={officeInput+" mt-1"} inputMode="decimal" value={draft[r.id]??billingValue(r.invoiced)} disabled={saving||data.archived}
        onChange={e=>{setDraft(prev=>({...prev,[r.id]:e.target.value}));setMessage("");}}/>
+      <span className="mt-1 block text-xs">{mustConfirm(r.invoiced,draft[r.id])?"Por confirmar":"Confirmado"}</span>
      </label>
      <div><p className="text-xs text-slate-500">Por faturar</p><p className="text-sm font-semibold tabular-nums">{r.pending===null?"Por confirmar":formatMoney(r.pending/100,data.currency)}</p>
       {(r.paid<0||(r.invoiced??0)>r.paid)&&<p className="text-xs text-red-800">Revê os pagamentos, reembolsos e faturas deste cliente.</p>}</div>
     </li>)}</ul>
-    {!data.archived&&<button type="submit" className={officeSecondary} disabled={saving||!changes.length}>{saving?"A guardar…":"Guardar valores já faturados"}</button>}
+    {!data.archived&&<button type="submit" className={officeSecondary} disabled={saving||!changes.length}>{saving?"A confirmar…":"Confirmar"}</button>}
    </form>}
    {data.text&&!changes.length&&<label className="block text-sm font-medium">Descritivo da GupiTravel
     <textarea readOnly value={data.text} rows={Math.min(10,Math.max(3,data.text.split("\n").length))} className={officeInput+" mt-1"}/>
