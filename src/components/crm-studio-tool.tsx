@@ -9,6 +9,8 @@ import CrmNasMigration from "./crm-nas-migration";
 import {organizeExistingNasFiles} from "@/lib/crm-nas-client";
 import CrmDocumentScanner from "./crm-document-scanner";
 import CrmNewClientForm from "./crm-new-client-form";
+import CrmClientDrawer from "./crm-client-drawer";
+import { activeClientTravel, clientPage, directoryDocumentFlags, latestDocumentExpiries, matchesClientSearch } from "@/lib/crm-client-directory";
 import CrmClientBillingFields from "./crm-client-billing-fields";
 import CrmBilling from "./crm-billing";
 import TripClientSelect from "./crm-trip-client-select";
@@ -262,6 +264,7 @@ export default function CrmStudioTool() {
   const [clientLanguage, setClientLanguage] = useState("");
   const [clientFilter, setClientFilter] = useState("");
   const [clientSort, setClientSort] = useState("name");
+  const [clientPageNumber, setClientPageNumber] = useState(1);
   const [tripQuery, setTripQuery] = useState("");
   const [tripState, setTripState] = useState("");
   const [tripType, setTripType] = useState("");
@@ -347,15 +350,62 @@ export default function CrmStudioTool() {
       .sort((a,b)=>leadSort==="name"?a.full_name.localeCompare(b.full_name):leadSort==="oldest"?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at));
   }, [leads, search, leadFilter, followupFilter, leadSort, showArchivedLeads]);
 
-  const visibleClients = useMemo(() => {
-    const normalized = clientSearch.trim().toLocaleLowerCase("pt-PT");
-    return clients.filter(entry => (!focused || focused.type!=="client" || focused.id===entry.id) &&
-      (!normalized || (entry.full_name+" "+(entry.email||"")+" "+(entry.phone||"")).toLocaleLowerCase("pt-PT").includes(normalized)) &&
-      (!clientLanguage || entry.language===clientLanguage) &&
-      (!clientFilter || (clientFilter==="travelled" ? trips.some(t=>t.client_id===entry.id||t.client_ids.includes(entry.id)) :
-       documents.some(d=>d.client_id===entry.id&&daysUntilDate(d.expires_on)<=30))))
-      .sort((a,b)=>clientSort==="newest"?b.created_at.localeCompare(a.created_at):a.full_name.localeCompare(b.full_name));
-  }, [clients,clientSearch,focused,clientLanguage,clientFilter,clientSort,trips,documents]);
+  const directoryToday = localToday();
+  const clientDirectory = useMemo(() => {
+    const tripsByClient = new Map<string, Trip[]>();
+    const documentsByClient = new Map<string, ClientDocument[]>();
+    const leadsByClient = new Map<string, Lead[]>();
+    const referenceByTrip = new Map<string, (string | null | undefined)[]>();
+    for (const trip of trips) {
+      referenceByTrip.set(trip.id, [trip.reference, trip.extra_references, ...(trip.services ?? [])
+        .filter(service => service.service_type === "flight" && service.booking?.status !== "cancelled")
+        .map(service => service.booking?.pnr)]);
+      for (const id of new Set([trip.client_id, ...(trip.client_ids ?? [])])) {
+        if (!id) continue;
+        const entries = tripsByClient.get(id);
+        if (entries) entries.push(trip); else tripsByClient.set(id, [trip]);
+      }
+    }
+    for (const document of documents) {
+      const entries = documentsByClient.get(document.client_id);
+      if (entries) entries.push(document); else documentsByClient.set(document.client_id, [document]);
+    }
+    for (const lead of leads) {
+      if (!lead.client_id) continue;
+      const entries = leadsByClient.get(lead.client_id);
+      if (entries) entries.push(lead); else leadsByClient.set(lead.client_id, [lead]);
+    }
+    return clients.map(client => {
+      const trips = tripsByClient.get(client.id) ?? [];
+      const documents = documentsByClient.get(client.id) ?? [];
+      const leads = leadsByClient.get(client.id) ?? [];
+      const active = activeClientTravel(trips, directoryToday);
+      const next = active[0];
+      const expiries = latestDocumentExpiries(documents);
+      const passport = expiries.get("passport");
+      const passportReviewTrip = passport ? active.find(trip => {
+        const date = trip.return_date;
+        return date && /^\d{4}-\d{2}-\d{2}$/.test(date) && passport.expires_on < passportReviewLimit(date);
+      }) : undefined;
+      const flags = {...directoryDocumentFlags(expiries, directoryToday, addDays(directoryToday, 30)), passportReview:Boolean(passportReviewTrip)};
+      return {client, trips, documents, leads, next, flags, passportReviewTrip, references: trips.flatMap(trip => referenceByTrip.get(trip.id) ?? [])};
+    });
+  }, [clients, trips, documents, leads, directoryToday]);
+  const visibleClients = useMemo(() => clientDirectory
+    .filter(({client,trips,next,flags,references}) =>
+      (!clientLanguage || client.language === clientLanguage) &&
+      (!clientFilter ||
+        (clientFilter === "travelled" && trips.length > 0) ||
+        (clientFilter === "booked" && Boolean(next)) ||
+        (clientFilter === "expiring" && (flags.expiring || flags.expired)) ||
+        (clientFilter === "documents" && (flags.expiring || flags.expired || flags.passportReview))) &&
+      matchesClientSearch(clientSearch, [client.full_name, client.email], client.phone, references))
+    .sort((a,b) => (clientSort === "newest" ? b.client.created_at.localeCompare(a.client.created_at) : a.client.full_name.localeCompare(b.client.full_name,"pt-PT")) || a.client.id.localeCompare(b.client.id)),
+  [clientDirectory, clientSearch, clientLanguage, clientFilter, clientSort]);
+  const directoryPage = clientPage(visibleClients, clientPageNumber);
+  const selectedClientEntry = focused?.type === "client" ? clientDirectory.find(entry => entry.client.id === focused.id) : undefined;
+  const clientTravelCount = clientDirectory.filter(entry => entry.next).length;
+  const clientDocumentCount = clientDirectory.filter(({flags}) => flags.expiring || flags.expired || flags.passportReview).length;
   const financeByTrip = useMemo(() => new Map(financeSummaries.map(item => [item.trip_id, item])), [financeSummaries]);
   const visibleTrips = trips.filter(t => {
     const finance = financeByTrip.get(t.id);
@@ -467,8 +517,7 @@ export default function CrmStudioTool() {
     setSelected(null); setError("");
     if (target.type==="lead") { const lead=leads.find(l=>l.id===target.id); if(lead){setSelected(lead);setSaved(false);} else setError("Este pedido já não existe."); return; }
     if (target.type==="proposal") { setProposalId(target.id);setProposalStatusFilter("");setProposalTripId("");setProposalContext(null);goToView("proposals");return; }
-    goToView("clients"); setFocused(target);
-    setClientSearch("");setClientFilter("");setClientLanguage("");
+    goToView("clients"); setEditingClientId(null); setFocused(target);
   }
   // Notification URLs only navigate after the usual CRM login.
   useEffect(()=>{
@@ -492,7 +541,7 @@ export default function CrmStudioTool() {
   }
   function newProposal(context: EntityContext) { setSelected(null);setProposalId("");setProposalStatusFilter("");setProposalTripId("");setProposalContext(context);goToView("proposals"); }
   function showHistory(context: EntityContext | null) {setSelected(null);setActivityContext(context);goToView("activity");}
-  useEffect(()=>{if(!focused||loading)return;const id=focused.taskId?"task-title-"+focused.taskId:focused.type+"-"+focused.id;
+  useEffect(()=>{if(!focused||loading||focused.type==="client")return;const id=focused.taskId?"task-title-"+focused.taskId:focused.type+"-"+focused.id;
     const element=document.getElementById(id);if(element){element.scrollIntoView({behavior:"smooth",block:"center"});element.focus({preventScroll:true});}
   },[focused,loading]);
   async function resetTemplateTask(taskId:string){setSaving(true);setError("");try{const r=await authorizedFetch("/api/crm/checklist-templates",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reset_task",task_id:taskId})}),d=await r.json();if(!r.ok)throw new Error(d.error);await reloadTrips();}catch(c){setError(c instanceof Error?c.message:"Não foi possível retomar o automatismo.");}finally{setSaving(false);}}
@@ -967,7 +1016,7 @@ export default function CrmStudioTool() {
     } },
     { label: "Viagens ativas", value: activeTrips.length, note: "Em preparação, confirmadas ou em viagem", icon: Plane, tone: "blue", action: () => goToView("trips") },
     { label: "Tarefas atrasadas", value: overdueTasks, note: "Tarefas pendentes com prazo vencido", icon: ListTodo, tone: overdueTasks ? "rose" : "slate", action: () => { setCalendarKind("task"); setCalendarDay(today); goToView("calendar"); } },
-    { label: "Documentos a verificar", value: expiryAlerts.length, note: "Vencidos ou a vencer nos próximos 30 dias", icon: FileWarning, tone: expiryAlerts.length ? "amber" : "slate", action: () => { setClientLanguage(""); setClientSearch(""); setClientFilter("documents"); goToView("clients"); } },
+    { label: "Documentos a verificar", value: expiryAlerts.length, note: "Vencidos ou a vencer nos próximos 30 dias", icon: FileWarning, tone: expiryAlerts.length ? "amber" : "slate", action: () => { setClientLanguage(""); setClientSearch(""); setClientFilter("documents"); setClientPageNumber(1); goToView("clients"); } },
     { label: "Seguimentos vencidos", value: overdueFollowups, note: "Pedidos com contacto por fazer", icon: Inbox, tone: "sky", action: () => {
       setShowArchivedLeads(false); setSearch(""); setLeadFilter(""); setFollowupFilter("overdue"); goToView("pipeline");
     } },
@@ -1086,10 +1135,10 @@ export default function CrmStudioTool() {
           <div className="flex items-center gap-2"><label className="sr-only" htmlFor="crm-global-search">Pesquisar clientes, viagens ou pedidos</label><input id="crm-global-search" type="search" autoComplete="off" value={globalSearch} onChange={e=>setGlobalSearch(e.currentTarget.value)} onKeyDown={e=>{if(e.key==="Escape")setGlobalSearch("");}} placeholder="Pesquisar cliente, destino, localizador ou PNR…" className={inputClass}/>{globalSearch&&<button type="button" className={archiveButton} onClick={()=>setGlobalSearch("")}>Limpar</button>}</div>
           {searchTerm.length>=2&&<div className="mt-2 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2"><p role="status" className="px-2 py-1 text-xs text-slate-500">{searchResults.length} resultado(s)</p>{searchResults.map(item=><button type="button" key={item.type+item.id} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-50" onClick={()=>{setGlobalSearch("");if(item.type==="lead")goToView("pipeline");if(item.type==="client")setEditingClientId(null);openTarget({type:item.type,id:item.id});}}><span className="mr-2 text-xs font-semibold text-orange-800">{item.type==="trip"?"Viagem":item.type==="client"?"Cliente":"Pedido"}</span><strong className="text-sm">{item.title}</strong><span className="block break-words text-xs text-slate-500">{item.detail}</span></button>)}</div>}
         </section>}
-        {error && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+        {error && !(view === "clients" && selectedClientEntry) && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
         {loading && <p className="rounded-xl bg-white p-8 text-sm text-slate-500">A carregar CRM…</p>}
 
-        {!loading && focused && focused.type !== "trip" && <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3"><p className="text-sm text-orange-800">A mostrar a ficha selecionada.</p><button className="text-sm font-semibold underline" onClick={()=>setFocused(null)}>Ver todas as fichas</button></div>}
+        {!loading && focused && focused.type !== "trip" && focused.type !== "client" && <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3"><p className="text-sm text-orange-800">A mostrar a ficha selecionada.</p><button className="text-sm font-semibold underline" onClick={()=>setFocused(null)}>Ver todas as fichas</button></div>}
         {!loading && view === "proposals" && <CrmProposals key={proposalTripId + ":" + proposalStatusFilter} initialStatus={proposalStatusFilter} authorizedFetch={authorizedFetch} clients={clients} leads={leads} trips={trips} initialId={proposalId} tripFilter={proposalTripId} initialContext={proposalContext} onChanged={refreshAfterFinance} onOpen={openTarget} onHistory={showHistory}/>}
         {!loading && view === "email-templates" && <CrmEmailTemplateEditor authorizedFetch={authorizedFetch} />}
         {!loading && view === "templates" && <CrmChecklistTemplates authorizedFetch={authorizedFetch} onChanged={quietRefresh}/>}
@@ -1204,18 +1253,60 @@ export default function CrmStudioTool() {
         </>}
 
         {!loading && view === "clients" && <>
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-lg font-semibold">Clientes</h2><p className="text-sm text-slate-500">Regista clientes manualmente e associa-lhes várias viagens.</p></div><div className="flex w-full flex-wrap gap-3 sm:w-auto"><label className="min-w-52 flex-1 sm:flex-none"><span className="sr-only">Pesquisar clientes</span><input value={clientSearch} onChange={(event) => setClientSearch(event.target.value)} placeholder="Pesquisar cliente" className={inputClass} /></label><button type="button" onClick={() => setShowClientForm((open) => !open)} className="rounded-full bg-orange-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-900">{showClientForm ? "Fechar formulário" : "Adicionar cliente"}</button></div></div>
-          <div className="mb-5 grid gap-3 sm:grid-cols-3"><label className="text-sm">Idioma<select value={clientLanguage} onChange={e=>setClientLanguage(e.target.value)} className={inputClass}><option value="">Todos</option><option value="pt">Português</option><option value="en">English</option><option value="fr">Français</option></select></label><label className="text-sm">Situação<select value={clientFilter} onChange={e=>setClientFilter(e.target.value)} className={inputClass}><option value="">Todos</option><option value="travelled">Com viagens associadas</option><option value="expiring">Documentos vencidos ou a vencer em 30 dias</option></select></label><label className="text-sm">Ordenar<select value={clientSort} onChange={e=>setClientSort(e.target.value)} className={inputClass}><option value="name">Nome</option><option value="newest">Mais recentes</option></select></label></div>
+          <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div><h2 className="text-xl font-bold">Clientes</h2><p className="text-sm text-slate-500">{clients.length} {clients.length === 1 ? "cliente registado" : "clientes registados"}</p></div>
+            <button type="button" aria-expanded={showClientForm} onClick={() => setShowClientForm(open => !open)} className="rounded-full bg-orange-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-900">{showClientForm ? "Fechar formulário" : "Adicionar cliente"}</button>
+          </header>
           {showClientForm && <CrmNewClientForm authorizedFetch={authorizedFetch} saving={saving} onSave={createClient} />}
-          {visibleClients.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-sm text-slate-600">{clients.length ? "Não encontrei clientes com essa pesquisa." : "Ainda não há clientes. Usa “Adicionar cliente” para registar o primeiro."}</p>}
-          {visibleClients.length > 0 && <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visibleClients.map((client) => {
-            const clientTrips = trips.filter((trip) => trip.client_id === client.id || trip.client_ids.includes(client.id));
-            const clientLeads = leads.filter((lead) => lead.client_id === client.id);
+          <div className="mb-4 space-y-3 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+            <div className="flex flex-wrap gap-2" aria-label="Atalhos de clientes">
+              {[{value:"", label:"Todos", count:clients.length}, {value:"booked", label:"Com viagem marcada", count:clientTravelCount}, {value:"documents", label:"Documentos a rever", count:clientDocumentCount}].map(option =>
+                <button key={option.value} type="button" aria-pressed={clientFilter === option.value}
+                  className={clientFilter === option.value ? "rounded-full bg-orange-800 px-3 py-1.5 text-xs font-semibold text-white" : "rounded-full border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"}
+                  onClick={() => {setClientPageNumber(1); setClientFilter(option.value);}}>{option.label} · {option.count}</button>)}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,2fr)_1fr_1.25fr_1fr]">
+              <label className="text-sm">Pesquisar<input type="search" autoComplete="off" value={clientSearch} onChange={event => {setClientSearch(event.target.value); setClientPageNumber(1);}} placeholder="Nome, email, telefone ou localizador" className={inputClass} /></label>
+              <label className="text-sm">Idioma<select value={clientLanguage} onChange={event => {setClientLanguage(event.target.value); setClientPageNumber(1);}} className={inputClass}><option value="">Todos</option><option value="pt">Português</option><option value="en">English</option><option value="fr">Français</option></select></label>
+              <label className="text-sm">Situação<select value={clientFilter} onChange={event => {setClientFilter(event.target.value); setClientPageNumber(1);}} className={inputClass}><option value="">Todos</option><option value="booked">Com viagem marcada</option><option value="travelled">Com viagens associadas</option><option value="documents">Documentos a rever</option><option value="expiring">Documentos vencidos ou a vencer em 30 dias</option></select></label>
+              <label className="text-sm">Ordenar<select value={clientSort} onChange={event => {setClientSort(event.target.value); setClientPageNumber(1);}} className={inputClass}><option value="name">Nome</option><option value="newest">Mais recentes</option></select></label>
+            </div>
+          </div>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p role="status" className="text-sm text-slate-600">{visibleClients.length ? `${directoryPage.start+1}–${directoryPage.end} de ${visibleClients.length}` : "0 resultados"}</p>
+            {(clientSearch || clientFilter || clientLanguage || clientSort !== "name") && <button type="button" className="text-sm font-semibold text-orange-800 underline" onClick={() => {setClientSearch(""); setClientFilter(""); setClientLanguage(""); setClientSort("name"); setClientPageNumber(1);}}>Limpar filtros</button>}
+          </div>
+          {!directoryPage.items.length ? <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">{clients.length ? "Não encontrei clientes com esta pesquisa e estes filtros." : "Ainda não há clientes. Usa «Adicionar cliente» para registar o primeiro."}</p> :
+          <section aria-label="Lista de clientes" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div aria-hidden="true" className="hidden gap-4 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 md:grid md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)]"><span>Cliente</span><span>Contacto</span><span>Próxima viagem</span><span>Atenção</span></div>
+            <ul className="divide-y divide-slate-200">{directoryPage.items.map(({client,next,flags}) =>
+              <li key={client.id}>
+                <button type="button" aria-haspopup="dialog" className="grid w-full min-w-0 items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-orange-700 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1fr)]"
+                  onClick={() => openTarget({type:"client",id:client.id})}>
+                  <span className="break-words font-semibold">{client.full_name}</span>
+                  <span className="break-words text-sm text-slate-600">{client.email || client.phone || "Sem contacto"}</span>
+                  <span className="break-words text-sm text-slate-600">{next ? <>{next.destination || next.reference || "Destino por definir"}<span className="ml-1 text-xs text-slate-500">{next.status === "travelling" ? "· Em viagem" : next.departure_date ? "· "+dateLabel(next.departure_date) : "· Sem data"}</span></> : <span className="hidden md:inline">—</span>}</span>
+                  <span className="flex flex-wrap gap-1">
+                    {flags.expired && <span className="rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">Documento vencido</span>}
+                    {flags.expiring && <span className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">Vence em breve</span>}
+                    {flags.passportReview && <span className="rounded-md bg-orange-50 px-2 py-1 text-xs font-semibold text-orange-800">Rever validade para a viagem</span>}
+                  </span>
+                </button>
+              </li>)}
+            </ul>
+          </section>}
+          {directoryPage.count > 1 && <nav aria-label="Paginação de clientes" className="mt-4 flex items-center justify-between gap-2">
+            <button type="button" className={archiveButton+" disabled:opacity-40"} disabled={directoryPage.page === 1} onClick={() => setClientPageNumber(directoryPage.page-1)}>Anterior</button>
+            <span className="text-sm text-slate-600">Página {directoryPage.page} de {directoryPage.count}</span>
+            <button type="button" className={archiveButton+" disabled:opacity-40"} disabled={directoryPage.page === directoryPage.count} onClick={() => setClientPageNumber(directoryPage.page+1)}>Seguinte</button>
+          </nav>}
+          {selectedClientEntry && [selectedClientEntry].map(({ client, trips: clientTrips, leads: clientLeads, documents: clientDocuments, passportReviewTrip }) => {
             const birthDate = client.birth_date ? localDateInput(client.birth_date).split("-").reverse().join("/") : "";
-            return <article id={"client-"+client.id} tabIndex={-1} key={client.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm has-[[data-document-preview]]:col-span-full">
+            return <CrmClientDrawer key={client.id} saving={saving} error={error} onClose={() => {setFocused(null); setEditingClientId(null); setError("");}}>
+              <article id={"client-"+client.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0 break-words text-lg font-semibold">{client.full_name}</h3><CopyClientField label="nome" value={client.full_name} /></div>
+                  <div className="flex flex-wrap items-center gap-2"><h3 id="crm-client-drawer-title" className="min-w-0 break-words text-lg font-semibold">{client.full_name}</h3><CopyClientField label="nome" value={client.full_name} /></div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
                     <span className="min-w-0 break-all">{client.email || "Sem email"}</span>
                     {client.email && <CopyClientField label="email" value={client.email} />}
@@ -1252,15 +1343,18 @@ export default function CrmStudioTool() {
               </form>}
               {!editingClientId || editingClientId !== client.id ? <>{client.internal_notes && <p className="mt-3 whitespace-pre-wrap text-sm text-slate-600">{client.internal_notes}</p>}
                 <section className="mt-4 rounded-xl bg-slate-50 p-3"><h4 className="text-sm font-semibold">Relação com o cliente</h4><div className="mt-2 flex flex-wrap gap-2 text-xs"><span className="rounded-full bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200">{clientTrips.length} {clientTrips.length === 1 ? "viagem" : "viagens"}</span><span className="rounded-full bg-white px-3 py-1.5 font-medium text-slate-700 ring-1 ring-slate-200">{clientLeads.length} {clientLeads.length === 1 ? "pedido comercial" : "pedidos comerciais"}</span></div>
-                  {(clientTrips.length > 0 || clientLeads.length > 0) && <ul className="mt-3 space-y-2">{clientTrips.slice(0, 3).map((trip) => <li key={trip.id} className="flex items-start justify-between gap-2 text-xs"><button className="text-left font-medium text-orange-800 underline" onClick={()=>openTarget({type:"trip",id:trip.id})}>{trip.destination || "Destino por definir"}{trip.reference ? ` · ${trip.reference}` : ""}</button><span className="shrink-0 text-slate-500">{tripStatuses.find((status) => status.id === trip.status)?.label}</span></li>)}{clientLeads.slice(0, 2).map((lead) => <li key={lead.id} className="flex items-start justify-between gap-2 text-xs"><button className="text-left font-medium text-orange-800 underline" onClick={()=>openTarget({type:"lead",id:lead.id})}>Pedido · {lead.destination || "Destino por definir"}</button><span className="shrink-0 text-slate-500">{leadStatuses.find((status) => status.id === lead.status)?.label}</span></li>)}</ul>}</section>
+                  {(clientTrips.length > 0 || clientLeads.length > 0) && <ul className="mt-3 space-y-2">{clientTrips.map((trip) => <li key={trip.id} className="flex items-start justify-between gap-2 text-xs"><button className="text-left font-medium text-orange-800 underline" onClick={()=>openTarget({type:"trip",id:trip.id})}>{trip.destination || "Destino por definir"}{trip.reference ? ` · ${trip.reference}` : ""}</button><span className="shrink-0 text-slate-500">{tripStatuses.find((status) => status.id === trip.status)?.label}</span></li>)}{clientLeads.map((lead) => <li key={lead.id} className="flex items-start justify-between gap-2 text-xs"><button className="text-left font-medium text-orange-800 underline" onClick={()=>openTarget({type:"lead",id:lead.id})}>Pedido · {lead.destination || "Destino por definir"}</button><span className="shrink-0 text-slate-500">{leadStatuses.find((status) => status.id === lead.status)?.label}</span></li>)}</ul>}</section>
               </> : null}
               <section className="mt-5 border-t border-slate-200 pt-4"><h4 className="text-sm font-semibold">Documentação</h4>
+                {passportReviewTrip?.return_date && <p className="my-2 rounded-lg bg-orange-50 p-2 text-sm text-orange-800">
+                  Rever a validade do passaporte para <button type="button" className="font-semibold underline" onClick={()=>openTarget({type:"trip",id:passportReviewTrip.id})}>{passportReviewTrip.destination || passportReviewTrip.reference || "a viagem marcada"}</button>. O prazo de referência deste CRM é {dateLabel(passportReviewLimit(passportReviewTrip.return_date))} (seis meses após o regresso).
+                </p>}
                 <CrmDocumentScanner client={client} authorizedFetch={authorizedFetch} onSaved={({client:updated,document})=>{
                   setClients(current=>current.map(entry=>entry.id===updated.id?{...entry,...updated}:entry));
                   setDocuments(current=>[...current.filter(entry=>entry.id!==document.id),document].sort((a,b)=>a.expires_on.localeCompare(b.expires_on)));
                 }}/>
                 <div className="mt-3 space-y-3">
-                  {documents.filter(document => document.client_id === client.id).map(document => {
+                  {clientDocuments.map(document => {
                     const expiry = localDateInput(document.expires_on).split("-").reverse().join("/");
                     return <div key={document.id + ":" + document.updated_at} className="min-w-0 space-y-3 rounded-xl bg-slate-50 p-3">
                       <dl className="space-y-2">
@@ -1293,8 +1387,9 @@ export default function CrmStudioTool() {
               </section>
               <CrmDriveDocuments authorizedFetch={authorizedFetch} clientId={client.id} title={client.full_name} />
               <div className="mt-5 flex flex-wrap gap-2"><button type="button" className="rounded-full border border-slate-300 px-4 py-2 text-sm" onClick={()=>newProposal({type:"client",id:client.id,label:client.full_name})}>Nova proposta</button><button type="button" className="rounded-full border border-slate-300 px-4 py-2 text-sm" onClick={()=>showHistory({type:"client",id:client.id,label:client.full_name})}>Histórico</button><button type="button" onClick={() => { setShowPdfImport(false); setPdfPreview(null); setPdfSource(null); setShowTripForm(true); goToView("trips"); }} className="rounded-full border border-orange-800 px-4 py-2 text-sm font-semibold text-orange-800 hover:bg-orange-50">Adicionar viagem</button>{clientLeads.length > 0 && <button type="button" onClick={() => goToView("pipeline")} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Ver pedidos</button>}</div>
-            </article>;
-          })}</div>}
+              </article>
+            </CrmClientDrawer>;
+          })}
         </>}
 
         {!loading && (view === "trips" || view === "commissions") && <>
