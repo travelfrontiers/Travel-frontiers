@@ -185,7 +185,7 @@ function QuickTravelerPayment({payerId,openingBalanceCents,detail,busy,error,onS
   </form>;
 }
 
-export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab}) {
+export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section,scheduleFocus}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab;scheduleFocus?: {due?: string}}) {
   const [detail,setDetail]=useState<FinanceDetail|null>(null);
   const [editor,setEditor]=useState<Editor|null>(null);
   const [loading,setLoading]=useState(true);
@@ -204,6 +204,14 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   },[getDetail]);
+
+  useEffect(() => {
+    if (!detail || loading || section !== "payments" || !scheduleFocus) return;
+    const pending = detail.schedule.filter(item => item.amount_remaining > 0).sort((a,b) => a.due_on.localeCompare(b.due_on));
+    const payment = pending.find(item => item.due_on === scheduleFocus.due) ?? pending[0];
+    const target = document.getElementById(payment ? "crm-payment-schedule-" + payment.id : "crm-payment-schedule-" + tripId);
+    target?.focus({preventScroll:true});target?.scrollIntoView({block:"start"});
+  }, [loading,section,scheduleFocus,tripId]); // Do not jump back after registering a payment.
 
   async function mutate(action:string,data:Record<string,unknown>={}) {
     if(!detail||busy) return;
@@ -320,7 +328,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
         }
       }}/>
 
-    {detail.schedule.length>0 && <section className={panel}>
+    {detail.schedule.length>0 && <section id={"crm-payment-schedule-" + tripId} tabIndex={-1} className={panel}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><h3 className="text-lg font-bold">Pagamentos agendados</h3>
           <p className="text-sm text-slate-500">{isSettled?"Pagamentos liquidados.":"Os pagamentos abatem às prestações por ordem de vencimento."}</p>
@@ -332,7 +340,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
           const payable=item.amount_after_discount ?? item.amount;
           const settled=item.amount_remaining===0;
           const overdue=!settled&&item.due_on<today;
-          return <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          return <li key={item.id} id={"crm-payment-schedule-" + item.id} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div><p className="font-semibold">{item.label} · {formatMoney(payable,currency)}</p>
               {payable<item.amount && <p className="text-sm text-slate-600">Desconto aplicado · {formatMoney(roundEuro(item.amount-payable),currency)}</p>}
               <p className={"text-sm "+(overdue?"text-red-700":"text-slate-500")}>{formatFinanceDate(item.due_on)} · {payable===0?"Coberta por desconto":settled?"Paga":overdue?"Em atraso":item.due_on<=soon?"A vencer":"Por pagar"}{!settled?" · "+formatMoney(item.amount_remaining,currency)+" em falta":""}</p></div>

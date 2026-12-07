@@ -3,6 +3,7 @@ import { ArrowUpRight, CalendarDays, ChevronDown, ChevronUp, GripVertical, Plane
 import { commissionStates, formatFinanceDate, formatMoney } from "@/lib/crm-finance";
 import { officeInput, officeSecondary, type OpenTarget, type TripBoardActivity } from "@/lib/crm-office-types";
 import type { TripAlert } from "@/lib/crm-trip-alerts";
+import type { TripQuickAction } from "@/lib/crm-trip-next-action";
 import type { TripTab } from "./crm-trip-tabs";
 import { TripPrices } from "./crm-trip-prices";
 import type { TripListItem } from "./crm-trip-list";
@@ -19,7 +20,7 @@ export type TripBoardItem = TripListItem & {
 };
 type Stage = { id: string; label: string };
 
-export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAlert, onProposals }: {
+export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAlert, onProposals, onQuickAction }: {
   items: TripBoardItem[];
   stages: readonly Stage[];
   busy: boolean;
@@ -27,6 +28,7 @@ export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAl
   onOpen: (tripId: string, tab?: TripTab) => void;
   onAlert: (target: OpenTarget) => void;
   onProposals: (tripId: string) => void;
+  onQuickAction: (id: string, action: TripQuickAction) => void;
 }) {
   const [dragged, setDragged] = useState("");
   const [dropStage, setDropStage] = useState("");
@@ -45,7 +47,7 @@ export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAl
         setCardOverrides({});
       }}>{anyExpanded ? "Recolher todos" : "Expandir todos"}</button>
     </div>
-    <div role="region" tabIndex={0} aria-label="Colunas por estado da viagem"
+    <div data-trip-scroll role="region" tabIndex={0} aria-label="Colunas por estado da viagem"
       className="grid auto-cols-[minmax(16rem,19rem)] grid-flow-col grid-rows-1 gap-3 overflow-x-auto pb-4">
       {stages.map(stage => {
         const column = items.filter(item => item.stage === stage.id);
@@ -81,7 +83,7 @@ export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAl
             return <li key={item.id}
               className={`min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm ${dragged === item.id ? "opacity-50" : ""}`}>
               <div className="flex items-start justify-between gap-2">
-                <button type="button" onClick={() => onOpen(item.id)} className="min-h-11 min-w-0 break-words text-left font-semibold text-orange-800 hover:underline">
+                <button type="button" data-return-trip={item.id} onClick={() => onOpen(item.id)} className="min-h-11 min-w-0 break-words text-left font-semibold text-orange-800 hover:underline">
                   {item.destination}<ArrowUpRight aria-hidden="true" className="ml-0.5 inline size-4" />
                 </button>
                 <div className="flex shrink-0 items-center gap-1">
@@ -106,10 +108,9 @@ export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAl
               <TripPrices gross={item.gross} net={item.net} currency={item.currency} onCommission={() => onOpen(item.id, "commission")} />
               {item.reference && <p className="mt-1 break-words text-sm">Reserva · {item.reference}</p>}
               {item.flightLocators && <button type="button" onClick={() => onOpen(item.id, "flights")} className="mt-1 text-left text-sm font-semibold underline">PNR · {item.flightLocators}</button>}
-              {!expanded && item.alerts.length > 0 && <p className="mt-2 rounded-lg bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">{alertLabel}</p>}
-              {!expanded && !!item.finance?.overdue_count && <button type="button" onClick={() => onOpen(item.id, "payments")}
-                className="mt-1 min-h-8 text-left text-xs font-semibold text-red-700 underline">Pagamentos em atraso</button>}
-              <div id={detailsId} hidden={!expanded}>
+              {item.next && <button type="button" className="mt-2 min-h-10 rounded-lg border border-orange-200 bg-orange-50 px-3 text-left text-xs font-semibold text-orange-900"
+                 onClick={() => onQuickAction(item.id, item.next!)}>{item.next.label}</button>}
+               <div id={detailsId} hidden={!expanded}>
                 <div className="my-3 flex flex-wrap gap-x-3 gap-y-1 border-y border-slate-200 py-2 text-xs">
                   <button type="button" onClick={() => onOpen(item.id, "flights")} className="inline-flex min-h-7 items-center gap-1 underline">
                     <Plane aria-hidden="true" className="size-3.5" />{item.flights} {item.flights === 1 ? "voo" : "voos"}

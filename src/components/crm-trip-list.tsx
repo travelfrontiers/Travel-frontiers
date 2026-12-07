@@ -1,13 +1,14 @@
 import { commissionStates, formatFinanceDate, formatMoney, type FinanceSummary } from "@/lib/crm-finance";
+import type { TripQuickAction } from "@/lib/crm-trip-next-action";
 import { officeSecondary } from "@/lib/crm-office-types";
 
 export type TripListItem = {
   id: string; destination: string; client: string; dates: string; operator: string; reference: string; flightLocators: string;
-  status: string; currency: string; total: number | null; gross: number | null; net: number | null; finance?: FinanceSummary;
+  status: string; currency: string; total: number | null; gross: number | null; net: number | null; finance?: FinanceSummary; next?: TripQuickAction;
 };
 export type TripListMode = "trips" | "commissions";
 
-export default function CrmTripList({ items, mode, onOpen }: { items: TripListItem[]; mode: TripListMode; onOpen: (id: string) => void }) {
+export default function CrmTripList({ items, mode, onOpen, onQuickAction }: { items: TripListItem[]; mode: TripListMode; onOpen: (id: string) => void; onQuickAction?: (id: string, action: TripQuickAction) => void }) {
   const getValues = (item: TripListItem) => {
     const money = (value: number | null | undefined) => value == null ? "—" : formatMoney(value, item.currency);
     const commission = [
@@ -32,12 +33,14 @@ export default function CrmTripList({ items, mode, onOpen }: { items: TripListIt
   };
   const date = (item: TripListItem) => mode === "trips" ? item.dates :
     item.finance?.commission_confirmed_on ? formatFinanceDate(item.finance.commission_confirmed_on) : "—";
-  const open = (item: TripListItem) => <button type="button" onClick={() => onOpen(item.id)}
+  const open = (item: TripListItem) => <div className="flex flex-wrap gap-2"><button type="button" data-return-trip={item.id} onClick={() => onOpen(item.id)}
     aria-label={`Abrir ${mode === "commissions" ? "comissão" : "viagem"}: ${item.destination}`}
-    className={officeSecondary + " min-h-11 whitespace-nowrap"}>Abrir</button>;
+    className={officeSecondary + " min-h-11 whitespace-nowrap"}>Abrir</button>
+    {mode === "trips" && item.next && onQuickAction && <button type="button" className="min-h-11 rounded-lg border border-orange-200 bg-orange-50 px-3 text-left text-xs font-semibold text-orange-900"
+      onClick={() => onQuickAction(item.id, item.next!)}>{item.next.label}</button>}</div>;
   if (!items.length) return <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Sem viagens para estes filtros.</p>;
   return <>
-    <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white xl:block">
+    <div data-trip-scroll className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white xl:block">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">{mode === "commissions" ? "Comissões por viagem" : "Lista de viagens"}</caption>
         <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-700"><tr>

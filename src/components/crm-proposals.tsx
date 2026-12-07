@@ -8,7 +8,7 @@ import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
 import type { TripPdfFields } from "@/lib/crm-trip-pdf";
 type Document={id:string;file_name:string;drive_file_id:string};
 type Draft={imported:Pick<TripPdfFields,"reference"|"services"|"adults"|"children_count">|null;client_id:string;lead_id:string;trip_id:string;title:string;total_amount:string;currency:string;valid_until:string;destination:string;departure_date:string;return_date:string;operator:string;conditions:string;inclusions:string;exclusions:string;notes:string;document_id:string};
-type Props={authorizedFetch:AuthorizedFetch;clients:OfficeClient[];leads:OfficeLead[];trips:OfficeTrip[];initialId:string;tripFilter?:string;initialStatus?:string;initialContext:EntityContext|null;onChanged:()=>Promise<void>;onOpen:(target:OpenTarget)=>void;onHistory:(context:EntityContext)=>void;requestOrigin?:{label:string;onBack:()=>void}};
+type Props={authorizedFetch:AuthorizedFetch;clients:OfficeClient[];leads:OfficeLead[];trips:OfficeTrip[];initialId:string;tripFilter?:string;initialStatus?:string;initialContext:EntityContext|null;onChanged:()=>Promise<void>;onOpen:(target:OpenTarget)=>void;onHistory:(context:EntityContext)=>void;requestOrigin?:{label:string;onBack:()=>void;backLabel?:string;showList?:boolean}};
 const empty:Draft={imported:null,client_id:"",lead_id:"",trip_id:"",title:"",total_amount:"",currency:"EUR",valid_until:"",destination:"",departure_date:"",return_date:"",operator:"",conditions:"",inclusions:"",exclusions:"",notes:"",document_id:""};
 const money=(amount:number|string|undefined,currency="EUR")=>{try{return new Intl.NumberFormat("pt-PT",{style:"currency",currency}).format(Number(amount||0));}catch{return String(amount)+" "+currency;}};
 export default function CrmProposals({authorizedFetch,clients,leads,trips,initialId,tripFilter,initialStatus="",initialContext,onChanged,onOpen,onHistory,requestOrigin}:Props){
@@ -17,9 +17,9 @@ export default function CrmProposals({authorizedFetch,clients,leads,trips,initia
  const [proposalPdf, setProposalPdf] = useState<{ id: string; version: number; file: File } | null>(null);
  const statusForm = useRef<HTMLFormElement>(null);
  const [edited, setEdited] = useState(false);
- const fromRequest = Boolean(requestOrigin);
+ const fromRequest = Boolean(requestOrigin && !requestOrigin.showList);
  function backToRequest(){
-   if (!requestOrigin || busy || draft && edited && !window.confirm("Voltar ao pedido e perder as alterações por guardar?")) return;
+   if (!requestOrigin || busy || draft && edited && !window.confirm("Voltar e perder as alterações por guardar?")) return;
    requestOrigin.onBack();
  }
  const loadList=useCallback(async()=>{if(fromRequest){setLoading(false);return;}setLoading(true);try{const q=new URLSearchParams({offset:String(offset),status,client_id:clientFilter,q:query,trip_id:tripFilter||""});const r=await authorizedFetch("/api/crm/proposals?"+q),d=await r.json();if(!r.ok)throw new Error(d.error);setList(d.proposals);setCount(d.total);}catch(c){setError(c instanceof Error?c.message:"Não foi possível carregar propostas.");}finally{setLoading(false);}},[authorizedFetch,offset,status,clientFilter,query,tripFilter,fromRequest]);
@@ -87,7 +87,7 @@ export default function CrmProposals({authorizedFetch,clients,leads,trips,initia
  function edit(){setEdited(false);const v=versions.find(v=>v.version===proposal?.current_version);if(!proposal||!v)return;setDraftPdf(null);setDraft({...empty,...Object.fromEntries(Object.keys(empty).filter(key=>key!=="imported").map(key=>[key,String(v[key as keyof ProposalVersion]??"")])),imported:v.imported,client_id:proposal.client_id||"",lead_id:proposal.lead_id||"",trip_id:proposal.trip_id||""});}
  const viewed=versions.find(v=>v.version===version);
  return <section className="space-y-5">{requestOrigin && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3">
-   <button type="button" className={secondary} disabled={busy} onClick={backToRequest}>← Voltar ao pedido</button>
+   <button type="button" className={secondary} disabled={busy} onClick={backToRequest}>← {requestOrigin.backLabel ?? "Voltar ao pedido"}</button>
    <span className="min-w-0 break-words text-sm font-medium text-slate-700">{requestOrigin.label}</span>
  </div>}<div className="flex flex-wrap justify-between gap-3"><div><h2 className="text-2xl font-bold">Propostas e versões</h2><p className="text-sm text-slate-500">Valores, condições e validade em cada versão. A aceitação continua a ser confirmada por resposta manual ao email.</p></div>{!fromRequest&&<button className={button} disabled={busy} onClick={()=>{setProposal(null);setVersions([]);setFiles([]);setDraftPdf(null);setDraft({...empty});setMessage("");}}>Nova proposta</button>}</div>
  {error&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-700">{error}</p>}{message&&<p role="status" className="text-orange-800">{message}</p>}

@@ -33,6 +33,7 @@ import { travelTypeLabels, type EntityContext, type OpenTarget, type TripBoardAc
 import CrmWorkspaceNavigation, { type CrmView as View } from "./crm-workspace-navigation";
 import { TripInsurancePrices, TripPrices } from "./crm-trip-prices";
 import CrmTripList from "./crm-trip-list";
+import { tripNextAction, type TripQuickAction } from "@/lib/crm-trip-next-action";
 import CrmTripBoard from "./crm-trip-board";
 import CrmHeaderShortcuts from "./crm-header-shortcuts";
 import CrmCommissionWorkspace, { hasOpenCommission, type CommissionSort, type CommissionView } from "./crm-commission-workspace";
@@ -212,6 +213,11 @@ export default function CrmStudioTool() {
   const [leadLinks, setLeadLinks] = useState<Record<string, { recent: LeadProposalLink[]; active?: LeadProposalLink }>>({});
   const [requestOrigin, setRequestOrigin] = useState<{ id: string; label: string; top: number; left: number } | null>(null);
   const pipelineBoard = useRef<HTMLDivElement>(null);
+  const tripPosition = useRef<{ view: "trips" | "commissions"; top: number; left: number; target: string } | null>(null);
+  const tripRestore = useRef<typeof tripPosition.current>(null);
+  const [tripProposalOrigin,setTripProposalOrigin] = useState<{id: string; label: string; tab: TripTab} | null>(null);
+  const [tripItemFocus,setTripItemFocus] = useState("");
+  const [tripPaymentFocus,setTripPaymentFocus] = useState<{ due?: string } | undefined>(undefined);
   const returnScroll = useRef<{ top: number; left: number } | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [documents, setDocuments] = useState<ClientDocument[]>([]);
@@ -294,6 +300,7 @@ export default function CrmStudioTool() {
 
   function goToView(nextView: View) {
     setRequestOrigin(null);
+    setTripProposalOrigin(null);
     setFocused(null);
     setView(nextView);
   }
@@ -527,7 +534,28 @@ export default function CrmStudioTool() {
     await Promise.all([quietRefresh(), refreshFinance()]);
   }, [quietRefresh, refreshFinance]);
 
+  function captureTripPosition(id: string, area: "trips" | "commissions") {
+    tripPosition.current = { view: area, top: window.scrollY, left: document.querySelector("[data-trip-scroll]")?.scrollLeft ?? 0, target: id };
+  }
+  function returnToTrips() {
+    tripRestore.current = tripPosition.current;
+    tripPosition.current = null;
+    goToView(tripListView);
+  }
+  useLayoutEffect(() => {
+    const position = tripRestore.current;
+    if (!position || view !== position.view || focused || loading) return;
+    tripRestore.current = null;
+    const scroller = document.querySelector<HTMLElement>("[data-trip-scroll]");
+    if (scroller) scroller.scrollLeft = position.left;
+    window.scrollTo(0, position.top);
+    Array.from(document.querySelectorAll<HTMLElement>("[data-return-trip]"))
+      .find(node => node.dataset.returnTrip === position.target && node.getClientRects().length)?.focus({ preventScroll: true });
+  }, [view, focused, loading]);
   function openTrip(id: string, tab: TripTab = "summary", taskId?: string, backTo: "trips"|"commissions" = "trips") {
+    if (view === backTo && focused?.type !== "trip") captureTripPosition(id, backTo);
+    else if (view !== "proposals" && focused?.type !== "trip") tripPosition.current = null;
+    setTripItemFocus(""); setTripPaymentFocus(undefined);
     setTripListView(backTo);
     setSelected(null); setError(""); setTripTab(tab); setVisitedFinance(tab === "payments" || tab === "commission");
     goToView("trips"); setFocused({ type: "trip", id, taskId });
@@ -561,8 +589,32 @@ export default function CrmStudioTool() {
     window.history.replaceState(window.history.state,"",url.pathname+url.search+url.hash);
   },[loading,token,user?.email,leads,trips]);
   function openTripProposals(id: string) {
+    const trip = trips.find(item => item.id === id);
+    if (view === "trips" && focused?.type !== "trip") captureTripPosition(id, "trips");
+    const tab = focused?.id === id && focused.type === "trip" ? tripTab : "communications";
     setProposalContext(null); setProposalId(""); setProposalStatusFilter(""); setProposalTripId(id); goToView("proposals");
+    if (trip) setTripProposalOrigin({ id, label: [trip.destination,trip.reference].filter(Boolean).join(" · ") || "Viagem", tab });
+    window.scrollTo(0, 0);
   }
+  function openTripQuickAction(id: string, action: TripQuickAction) {
+    const alert = action.alert;
+    if (!alert) { openTrip(id, "payments"); setTripPaymentFocus({ due: action.due }); return; }
+    if (alert.kind === "Passaporte" || alert.kind === "Documento") {
+      openTrip(id, "travelers"); setTripItemFocus("crm-traveler-document-" + id + "-" + alert.id); return;
+    }
+    openTarget(alert.target);
+    if (alert.kind === "Voo" || alert.kind === "Hotel") setTripItemFocus("crm-trip-service-" + alert.id);
+    if (alert.kind === "Check-in") {
+      const service = trips.find(item => item.id === id)?.tasks.find(task => task.id === alert.id)?.source_service_id;
+      if (service) setTripItemFocus("crm-trip-service-" + service);
+    }
+  }
+  useEffect(() => {
+    if (!tripItemFocus) return;
+    const node = document.getElementById(tripItemFocus);
+    if (!node) return;
+    node.focus({preventScroll:true}); node.scrollIntoView({block:"center"});
+  }, [tripItemFocus,tripTab,focused]);
   function newProposal(context: EntityContext) { setSelected(null);setProposalId("");setProposalStatusFilter("");setProposalTripId("");setProposalContext(context);goToView("proposals"); }
   function proposalFromRequest(lead: Lead, proposalId = "") {
     const origin = { id: lead.id, label: [lead.full_name, lead.destination].filter(Boolean).join(" · "),
@@ -605,7 +657,7 @@ export default function CrmStudioTool() {
   }
 
   function showHistory(context: EntityContext | null) {setSelected(null);setActivityContext(context);goToView("activity");}
-  useEffect(()=>{if(!focused||loading||focused.type==="client")return;const id=focused.taskId?"task-title-"+focused.taskId:focused.type+"-"+focused.id;
+  useEffect(()=>{if(!focused||loading||focused.type==="client"||tripItemFocus||tripPaymentFocus)return;const id=focused.taskId?"task-title-"+focused.taskId:focused.type+"-"+focused.id;
     const element=document.getElementById(id);if(element){element.scrollIntoView({behavior:"smooth",block:"center"});element.focus({preventScroll:true});}
   },[focused,loading]);
   async function resetTemplateTask(taskId:string){setSaving(true);setError("");try{const r=await authorizedFetch("/api/crm/checklist-templates",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reset_task",task_id:taskId})}),d=await r.json();if(!r.ok)throw new Error(d.error);await reloadTrips();}catch(c){setError(c instanceof Error?c.message:"Não foi possível retomar o automatismo.");}finally{setSaving(false);}}
@@ -1143,21 +1195,25 @@ export default function CrmStudioTool() {
     ...activeTrips.filter(trip=>trip.departure_date&&trip.departure_date<=addDays(today,30)&&(!trip.return_date||trip.return_date>=today)).flatMap(trip=>expiryAlertsForTrip(trip,clients,documents,today).filter(alert=>alert.kind==="Passaporte"||alert.date<=(trip.return_date&&trip.return_date>addDays(today,30)?trip.return_date:addDays(today,30))).map(alert=>({id:"doc-"+trip.id+"-"+alert.id,date:trip.departure_date!>=today&&trip.departure_date!<alert.date?trip.departure_date!:alert.date,title:"Rever "+(alert.kind==="Passaporte"?"passaporte":"documento")+" · "+alert.title,detail:tripDetail(trip.id)+" · validade "+dateLabel(alert.date)+(trip.departure_date!>=today&&trip.departure_date!<alert.date?" · rever antes da partida":""),kind:"document" as const,target:alert.target}))),
     ...(dashboardData?.proposals||[]).filter(proposal=>(!proposal.trip_id||activeTrips.some(trip=>trip.id===proposal.trip_id))&&(!proposal.lead_id||activeLeads.some(lead=>lead.id===proposal.lead_id))).map(proposal=>({id:"proposal-"+proposal.id,date:proposal.valid_until,title:"Validade da proposta · "+proposal.title,detail:proposal.trip_id?tripDetail(proposal.trip_id):[proposal.destination,proposal.client_name].filter(Boolean).join(" · "),kind:"proposal" as const,target:{type:"proposal" as const,id:proposal.id}}))
   ].sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||a.title.localeCompare(b.title)):[];
+  const tripAlertsForList = view === "trips" && focused?.type !== "trip" ? new Map(visibleTrips.map(trip => [trip.id,
+    trip.archived_at || ["cancelled","completed"].includes(trip.status) ? [] : [
+      ...bookingAlerts(trip, today, tripClock),
+      ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents, today), followUpForTrip(trip, leads))
+        .filter(alert => alert.kind !== "Partida" && alert.kind !== "Regresso"),
+    ].sort((a,b) => a.date.localeCompare(b.date))
+  ])) : new Map<string, TripAlert[]>();
   const tripItems = (view === "trips" || view === "commissions") && focused?.type !== "trip" ? visibleTrips.map(trip => ({
     id: trip.id, destination: trip.destination || "Destino por definir", client: tripClientName(trip, clients, leads),
     dates: [trip.departure_date, trip.return_date].filter((date): date is string => Boolean(date)).map(dateLabel).join(" – ") || "Por definir",
     operator: trip.operator || "—", reference: trip.reference || "", flightLocators: flightLocatorSummary(trip.services),
     status: trip.archived_at ? "Arquivada" : tripStatuses.find(status=>status.id===trip.status)?.label || trip.status,
     currency: trip.currency, total: trip.total_amount, gross: trip.gross_price ?? trip.total_amount, net: trip.net_price ?? null, finance: financeByTrip.get(trip.id),
+    next: tripAlertsForList.has(trip.id) && !trip.archived_at && !["cancelled","completed"].includes(trip.status)
+      ? tripNextAction(today, financeListStatus === "ready" ? financeByTrip.get(trip.id) : undefined, tripAlertsForList.get(trip.id)!) : undefined,
   })) : [];
   const tripBoardItems = boardVisible ? tripItems.map((item, index) => {
     const trip = visibleTrips[index];
-    const active = trip.status !== "cancelled" && trip.status !== "completed";
-    const alerts = active ? [
-      ...bookingAlerts(trip, today, tripClock),
-      ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents, today), followUpForTrip(trip, leads))
-        .filter(alert => alert.kind !== "Partida" && alert.kind !== "Regresso"),
-    ].sort((first, second) => first.date.localeCompare(second.date)) : [];
+    const alerts = tripAlertsForList.get(trip.id) ?? [];
     const flights = trip.services.filter(service => service.service_type === "flight").length;
     const hotels = trip.services.filter(service => service.service_type === "accommodation").length;
     return { ...item, stage: trip.status, flights, hotels, otherServices: trip.services.length - flights - hotels,
@@ -1217,7 +1273,9 @@ export default function CrmStudioTool() {
         {loading && <p className="rounded-xl bg-white p-8 text-sm text-slate-500">A carregar CRM…</p>}
 
         {!loading && focused && focused.type !== "trip" && focused.type !== "client" && <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3"><p className="text-sm text-orange-800">A mostrar a ficha selecionada.</p><button className="text-sm font-semibold underline" onClick={()=>setFocused(null)}>Ver todas as fichas</button></div>}
-        {!loading && view === "proposals" && <CrmProposals key={proposalTripId + ":" + proposalStatusFilter + ":" + (requestOrigin?.id ?? "")} requestOrigin={requestOrigin ? { label: requestOrigin.label, onBack: returnToRequest } : undefined} initialStatus={proposalStatusFilter} authorizedFetch={authorizedFetch} clients={clients} leads={leads} trips={trips} initialId={proposalId} tripFilter={proposalTripId} initialContext={proposalContext} onChanged={refreshAfterFinance} onOpen={openTarget} onHistory={showHistory}/>}
+        {!loading && view === "proposals" && <CrmProposals key={proposalTripId + ":" + proposalStatusFilter + ":" + (requestOrigin?.id ?? "")} requestOrigin={requestOrigin ? { label: requestOrigin.label, onBack: returnToRequest } :
+          tripProposalOrigin ? { label: tripProposalOrigin.label, backLabel: "Voltar à viagem", showList: true,
+            onBack: () => openTrip(tripProposalOrigin.id, tripProposalOrigin.tab) } : undefined} initialStatus={proposalStatusFilter} authorizedFetch={authorizedFetch} clients={clients} leads={leads} trips={trips} initialId={proposalId} tripFilter={proposalTripId} initialContext={proposalContext} onChanged={refreshAfterFinance} onOpen={openTarget} onHistory={showHistory}/>}
         {!loading && view === "email-templates" && <CrmEmailTemplateEditor authorizedFetch={authorizedFetch} />}
         {!loading && view === "templates" && <CrmChecklistTemplates authorizedFetch={authorizedFetch} onChanged={quietRefresh}/>}
         {!loading && view === "activity" && <CrmActivity key={activityContext?.id||"all"} authorizedFetch={authorizedFetch} context={activityContext} onOpen={openTarget}/>}
@@ -1533,11 +1591,11 @@ export default function CrmStudioTool() {
           {trips.length === 0 ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Ainda não há viagens. Podes converter um pedido ganho ou adicionar uma viagem a um cliente.</p> :
             boardVisible ? <CrmTripBoard items={tripBoardItems} stages={tripStatuses} busy={saving}
               onMove={(id, status) => void moveTrip(id, status)} onOpen={openTrip} onAlert={openTarget}
-              onProposals={openTripProposals} /> : <CrmTripList mode="trips" onOpen={id=>openTrip(id)} items={tripItems} />}
+              onProposals={openTripProposals} onQuickAction={openTripQuickAction} /> : <CrmTripList mode="trips" onOpen={id=>openTrip(id)} onQuickAction={openTripQuickAction} items={tripItems} />}
           </>)}
           {focused?.type === "trip" && !trips.some(trip=>trip.id===focused.id) && <p role="status" className="text-sm text-slate-600">Não foi possível encontrar esta viagem. <button className="underline" type="button" onClick={()=>setFocused(null)}>Ver viagens</button></p>}
           {focused?.type === "trip" && trips.filter(trip=>trip.id===focused.id).map((trip) => <article id={"trip-"+trip.id} tabIndex={-1} key={trip.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-            <button type="button" className="mb-4 text-sm font-semibold text-orange-800 underline" onClick={()=>goToView(tripListView)}>{tripListView==="commissions"?"Voltar a Comissões":"Voltar a Viagens"}</button>
+            <button type="button" className="mb-4 text-sm font-semibold text-orange-800 underline" onClick={returnToTrips}>{tripListView==="commissions"?"Voltar a Comissões":"Voltar a Viagens"}</button>
             <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="break-words text-sm font-semibold text-orange-800">{tripClientName(trip, clients, leads)}{trip.reference ? ` · Reserva ${trip.reference}` : ""}</p>
@@ -1586,7 +1644,7 @@ export default function CrmStudioTool() {
               <button type="button" className={archiveButton} onClick={()=>setTripTab("travelers")}>Viajantes · {new Set([trip.client_id,...(trip.client_ids||[])].filter(Boolean)).size}</button>
             </div>
             <CrmTripTabs id={trip.id} active={tripTab} onChange={tab => {
-              setTripTab(tab);
+              setTripItemFocus(""); setTripPaymentFocus(undefined); setTripTab(tab);
               if (tab === "payments" || tab === "commission") setVisitedFinance(true);
             }} />
             <CrmTripPanel id={trip.id} tab="summary" active={tripTab}>
@@ -1648,7 +1706,7 @@ export default function CrmStudioTool() {
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab={tripTab === "commission" ? "commission" : "payments"} active={tripTab}>
               {visitedFinance && <FinanceTrip authorizedFetch={authorizedFetch} tripId={trip.id}
-                section={tripTab === "commission" ? "commission" : "payments"} onOpenServices={()=>setTripTab("services")} theme={theme} onChanged={refreshAfterFinance}/>}
+                section={tripTab === "commission" ? "commission" : "payments"} scheduleFocus={tripTab === "payments" ? tripPaymentFocus : undefined} onOpenServices={()=>setTripTab("services")} theme={theme} onChanged={refreshAfterFinance}/>}
             </CrmTripPanel>
             {tripTab !== "commission" && <CrmTripPanel id={trip.id} tab="commission" active={tripTab}>{null}</CrmTripPanel>}
             {tripTab === "commission" && <CrmTripPanel id={trip.id} tab="payments" active={tripTab}>{null}</CrmTripPanel>}
@@ -1666,7 +1724,7 @@ export default function CrmStudioTool() {
                 return <div key={client.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
                   <div><p className="font-medium">{client.full_name}</p>
                     {clientDocuments.length ? <ul className="text-sm text-slate-600">{clientDocuments.map(document=>
-                      <li key={document.id}>{documentTypeLabels[document.document_type]} · validade {dateLabel(document.expires_on)}</li>)}</ul> :
+                      <li key={document.id} id={"crm-traveler-document-" + trip.id + "-" + document.id} tabIndex={-1}>{documentTypeLabels[document.document_type]} · validade {dateLabel(document.expires_on)}</li>)}</ul> :
                       <p className="text-sm text-slate-600">Sem documentos registados.</p>}
                   </div>
                   <button type="button" className={archiveButton} onClick={()=>openTarget({type:"client",id:client.id})}>Abrir ficha e OCR</button>

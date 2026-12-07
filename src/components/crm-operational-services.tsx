@@ -43,7 +43,7 @@ export function CrmOperationalServices<T extends Service>({ type, items, tasks, 
       const status = info.status || "pending";
       const departed = item.departure_at && Date.parse(item.departure_at) <= now;
       const nights = item.starts_on && item.ends_on ? (Date.parse(item.ends_on) - Date.parse(item.starts_on)) / 86400000 : null;
-      return <article key={item.id} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 break-words">
+      return <article key={item.id} id={"crm-trip-service-" + item.id} tabIndex={-1} className="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 break-words">
         <header className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0"><h5 className="font-bold">{item.title}</h5>
             <p className="text-sm text-slate-600">{(flight ? [item.provider, info.flight_number, [info.origin, info.destination_airport].filter(Boolean).join(" → ")] :
