@@ -4,7 +4,7 @@ import {supabaseAdminConfig} from "@/lib/crm-api";
 import {rpc,rows} from "@/lib/crm-office-api";
 import {validToken,tokenHash,profile} from "@/lib/crm-post-trip";
 export const runtime="nodejs";
-const html=(content:string,status=200)=>new Response(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Pós-viagem | Travel Frontiers</title><style>body{background:#fff7ed;color:#17212c;font:16px/1.5 system-ui,sans-serif;margin:0;padding:16px}main{box-sizing:border-box;max-width:560px;margin:12px auto;background:#fff;border:1px solid #fed7aa;border-top:4px solid #f97316;border-radius:16px;padding:24px}label,select,textarea{display:block;width:100%;margin-bottom:10px}select,textarea{box-sizing:border-box;padding:8px;font:inherit;border:1px solid #64748b;border-radius:6px}label.inline,input[type=checkbox]{display:inline;width:auto}button{margin-top:16px;background:#f97316;color:#251509;border:0;border-radius:24px;font:700 16px system-ui;padding:12px 20px;cursor:pointer}a{color:#9a3412}
+const html=(content:string,status=200)=>new Response(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Pós-viagem | Travel Frontiers</title><style>body{background:#fff7ed;color:#17212c;font:16px/1.5 system-ui,sans-serif;margin:0;padding:16px}main{box-sizing:border-box;max-width:560px;margin:12px auto;background:#fff;border:1px solid #fed7aa;border-top:4px solid #f97316;border-radius:16px;padding:24px}.brand-logo{display:block;width:72px;height:79px;border-radius:8px}main h1{margin-top:16px}label,select,textarea{display:block;width:100%;margin-bottom:10px}select,textarea{box-sizing:border-box;padding:8px;font:inherit;border:1px solid #64748b;border-radius:6px}label.inline,input[type=checkbox]{display:inline;width:auto}button{margin-top:16px;background:#f97316;color:#251509;border:0;border-radius:24px;font:700 16px system-ui;padding:12px 20px;cursor:pointer}a{color:#9a3412}
 .rating{border:0;margin:0 0 16px;padding:0;min-inline-size:0}
 .rating legend{font-weight:600;padding:0;margin:0 0 6px}
 .stars{display:flex;gap:3px}
@@ -21,8 +21,8 @@ const html=(content:string,status=200)=>new Response(`<!doctype html><html lang=
 .rating-scale .rating-value{display:none;font-weight:600;color:#9a3412}
 .rating:has(input:checked) .rating-hint{display:none}
 ${levels.map((_,i)=>`.rating:has(input[value="${i+1}"]:checked) .rating-value:nth-of-type(${i+2})`).join(",")}{display:inline}
-</style></head><body><main><h1>Como correu a tua viagem?</h1>${content}</main></body></html>`,{status,headers:{
- "Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+</style></head><body><main><img class="brand-logo" src="/logo-footer.png" width="72" height="79" alt="Travel Frontiers"><h1>Como correu a tua viagem?</h1>${content}</main></body></html>`,{status,headers:{
+ "Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 }});
 const expired=()=>html("<p>Este link já foi usado, expirou ou não é válido.</p>",404);
 const unavailable=()=>html("<p>O formulário está temporariamente indisponível. Tenta novamente mais tarde.</p>",503);
