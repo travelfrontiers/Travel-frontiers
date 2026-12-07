@@ -1,4 +1,5 @@
 import type { EmailLanguage } from "./crm-email-templates";
+import { precontractInsuranceNote, type PrecontractDocumentGroups } from "./crm-precontract-documents";
 
 export const emailSignatureImage = "https://promo.travelfrontiers.pt/email-signature.png";
 export const emailSignatureName = "Tiago Ferreira · Travel Frontiers · GupiTravel";
@@ -45,15 +46,25 @@ export function quoteBodyWithLinks(body: string, language: EmailLanguage) {
 const escapes: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, character => escapes[character]);
 
-export function formatCrmEmail(body: string, language: EmailLanguage, links: QuoteDocumentLinks | null, signatureCid: string) {
+export function formatCrmEmail(body: string, language: EmailLanguage, links: QuoteDocumentLinks | null, signatureCid: string, precontractGroups?: PrecontractDocumentGroups | null) {
   const documents = quoteDocumentItems(language, links);
   const textName = /Tiago Ferreira\s+Travel Frontiers\s*$/i.test(body) ? ""
     : /(?:^|\n)Tiago Ferreira\s*$/i.test(body) ? "Travel Frontiers · GupiTravel\n" : emailSignatureName + "\n";
   const textSignature = textName + emailSignatureSite;
-  const text = [body, textSignature,
+  const precontractText = (precontractGroups ?? []).map(group => [
+    group.title,
+    ...group.items.map(item => "• " + item.label + ": " + item.url),
+    ...(group.id === "insurance" ? [precontractInsuranceNote] : []),
+  ].join("\n"));
+  const text = [body, ...precontractText, textSignature,
     ...documents.map(({ label, url }) => label + ": " + url)].join("\n\n");
+  const precontractHtml = (precontractGroups ?? []).map(group =>
+    '<div style="font-family:Arial,sans-serif;font-size:15px;margin-top:18px"><strong>' + escapeHtml(group.title) + '</strong><ul>' +
+    group.items.map(item => '<li style="margin-top:5px"><a href="' + escapeHtml(item.url) + '">' + escapeHtml(item.label) + '</a></li>').join("") +
+    '</ul>' + (group.id === "insurance" ? '<p style="font-size:13px;color:#444">' + escapeHtml(precontractInsuranceNote) + '</p>' : '') + '</div>').join("");
   const html = `<!doctype html><html lang="${language}"><body>
 <div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55">${escapeHtml(body).replace(/\r\n|\r|\n/g, "<br>")}</div>
+${precontractHtml}
 <div style="margin-top:20px">
   <a href="${emailSignatureSite}"><img src="cid:${escapeHtml(signatureCid)}" alt="${emailSignatureName}" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0"></a>
   ${documents.map(({ label, url }) => `<div style="font-family:Arial,sans-serif;font-size:14px;margin-top:6px"><a href="${escapeHtml(url)}">${escapeHtml(label)}</a></div>`).join("")}

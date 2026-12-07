@@ -9,13 +9,14 @@ import { officeButton as button, officeInput as input, officeSecondary as second
 import { downloadCrmDrivePdf, loadGoogle } from "@/lib/crm-drive-client";
 import { downloadNasFile, isNasFile } from "@/lib/crm-nas-client";
 import { precontractBodyWithFields } from "@/lib/crm-precontract-fields";
+import { documentationFields, precontractDeliveryBody, precontractDocumentationBody, precontractInsuranceNote, type PrecontractDocumentGroups } from "@/lib/crm-precontract-documents";
 
 export type CrmEmailMessage = {
   id: string; direction: "in" | "out"; state: string; occurred_at: string;
   sender: string; recipient: string; cc: string | null; subject: string; body: string;
   attachments: { filename: string }[]; proposal_version: number | null;
 };
-type Template = { key: EmailTemplateKey; label: string; subject: string; body: string; required: EmailAttachmentRole[]; standardAttachments?: string[] };
+type Template = { key: EmailTemplateKey; label: string; subject: string; body: string; required: EmailAttachmentRole[]; precontractGroups?: PrecontractDocumentGroups | null };
 type EmailData = { context: EmailContext; templates: Template[]; history: CrmEmailMessage[]; quoteDocuments: QuoteDocumentLinks | null; driveClientId: string | null };
 type Candidate = { key: string; subject: string; date: string };
 type Draft = { template: Template; subject: string; body: string; operationId: string; to: string; copyAgency: boolean; reply?: CrmEmailMessage };
@@ -68,9 +69,10 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
     setModel(null);
     setError("");
     const precontract = template.key === "precontract" && !reply;
-    const fields = precontract ? contextData.context.precontractFields ?? contextData.context.fields : contextData.context.fields;
-    const templateBody = precontract ? precontractBodyWithFields(template.body, fields,
-      template.label.endsWith(" (PT)") ? "pt" : contextData.context.language) : template.body;
+    const language = template.label.endsWith(" (PT)") ? "pt" : contextData.context.language;
+    const fields = precontract ? { ...(contextData.context.precontractFields ?? contextData.context.fields), ...documentationFields(language) } : contextData.context.fields;
+    const templateBody = precontract ? precontractDeliveryBody(precontractBodyWithFields(
+      precontractDocumentationBody(template.body, language), fields, language), language) : template.body;
     setDraft({
       template, operationId: crypto.randomUUID(), reply,
       copyAgency: recipients?.copyAgency ?? false,
@@ -207,13 +209,21 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
             {/* The same remote image is used by email clients. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={emailSignatureImage} alt={emailSignatureName} width={600} className="h-auto max-w-full" />
-            {(draft.template.key === "quote" || draft.template.key === "precontract") && quoteDocumentItems(draft.template.key === "precontract" ? "pt" : data.context.language, data.quoteDocuments).map(({ label, url }) =>
+            {draft.template.key === "quote" && quoteDocumentItems(data.context.language, data.quoteDocuments).map(({ label, url }) =>
               <a className="block text-sm underline" key={url} href={url} target="_blank" rel="noreferrer">{label}</a>)}
           </div>
-          {draft.template.standardAttachments?.length ? <div className="space-y-1 text-sm">
-            <p className="font-semibold">Anexos incluídos automaticamente</p>
-            <ul className="list-disc pl-5">{draft.template.standardAttachments.map(filename => <li key={filename}>{filename}</li>)}</ul>
-          </div> : null}
+          {draft.template.key === "precontract" && !draft.reply && <div className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
+            <p className="font-semibold">Documentos com link próprio</p>
+            <p>O orçamento é enviado em anexo. Revê os requisitos de documentação antes de enviar.</p>
+            {draft.template.precontractGroups?.map(group => <section key={group.id}>
+              <p className="mt-2 font-semibold">{group.title}</p>
+              <ul className="list-disc pl-5">{group.items.map(item => <li key={item.slug}>
+                <a className="underline" href={item.url} target="_blank" rel="noreferrer">{item.label}</a>
+              </li>)}</ul>
+              {group.id === "insurance" && <p className="text-xs text-slate-600">{precontractInsuranceNote}</p>}
+            </section>)}
+            {!draft.template.precontractGroups && <p role="alert" className="text-red-700">Há documentos do modelo sem link disponível.</p>}
+          </div>}
           <fieldset className="grid gap-3 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-semibold">Anexos · até 3,8 MB no total</legend>
             {roles.filter(role => role === "other" || draft.template.required.includes(role)).map(role => <div key={role}>
@@ -232,7 +242,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
           {missing.length > 0 && <p className="text-sm text-orange-800">Completa no texto os campos assinalados: {missing.map(field => field.replaceAll("_", " ")).join(", ")}.</p>}
           {oversized && <p className="text-sm text-red-700">O limite é de 10 ficheiros e 3,8 MB no total.</p>}
           <div className="flex flex-wrap gap-2">
-            <button className={button} disabled={busy || oversized || data.context.archived || !selectedRecipients.addresses.length || selectedRecipients.invalid || Boolean(missing.length || missingAttachments.length)}>Enviar email</button>
+            <button className={button} disabled={busy || oversized || data.context.archived || !selectedRecipients.addresses.length || selectedRecipients.invalid || Boolean(missing.length || missingAttachments.length) || draft.template.key === "precontract" && !draft.reply && !draft.template.precontractGroups}>Enviar email</button>
             <button type="button" className={secondary} disabled={busy} onClick={() => setModel(draft.template)}>Editar modelo</button>
             <button type="button" className={secondary} disabled={busy} onClick={() => setDraft(null)}>Fechar rascunho</button>
           </div>
@@ -272,7 +282,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
             {!!message.attachments.length && <p className="mt-2 break-all text-xs">Anexos: {message.attachments.map(file => file.filename).join(", ")}</p>}
             {message.direction === "in" && (scope !== "proposal" || message.proposal_version === version) && <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className={secondary} disabled={busy || Boolean(draft)} onClick={() => {
-                const template = data.templates.find(item => !item.required.length && !item.standardAttachments?.length);
+                const template = data.templates.find(item => !item.required.length && item.key !== "precontract");
                 if (template) compose(template, message);
               }}>Responder</button>
               {onAcceptReply && <button type="button" className={secondary} disabled={busy} onClick={() => onAcceptReply(message)}>Preparar registo de aceitação</button>}

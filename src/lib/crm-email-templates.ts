@@ -45,7 +45,7 @@ export const emailTemplates: Record<EmailTemplateKey, Template> = {
     },
   },
   precontract: {
-    label: "Antes da reserva · condições pré-contratuais", scopes: ["proposal", "trip"],
+    label: "Antes da reserva · condições pré-contratuais", scopes: ["proposal", "trip"], required: ["quote"],
   },
   follow_up: {
     label: "Pós-orçamento · seguimento", scopes: ["proposal"],

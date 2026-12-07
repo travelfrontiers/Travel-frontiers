@@ -11,6 +11,7 @@ import { configuredQuoteDocuments, formatCrmEmail, quoteBodyWithLinks } from "@/
 import { agencyCopyAddress, maxEmailRecipients, parseEmailRecipients } from "@/lib/crm-email-recipients";
 import { readBounded } from "@/lib/studio-request";
 import { fetchPrecontractFile, readPrecontractTemplate } from "@/lib/crm-precontract-email";
+import { precontractDeliveryBody, precontractDocumentGroups } from "@/lib/crm-precontract-documents";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
       const linkedQuote = key === "quote" && quoteDocuments;
       return [{ key, label: template.label + (key === "precontract" && !edited && context.language !== "pt" ? " (PT)" : ""),
         required: linkedQuote ? ["quote"] : template.required ?? [], subject: copy.subject, body: copy.body,
-        ...(key === "precontract" && { standardAttachments: precontract?.attachments }) }];
+        ...(key === "precontract" && { precontractGroups: precontractDocumentGroups(precontract?.attachments ?? []) }) }];
     });
     return privateJson({ context, templates, history, quoteDocuments, driveClientId: process.env.GOOGLE_DRIVE_CLIENT_ID || null });
   } catch (error) { return failure(error); }
@@ -108,20 +109,19 @@ async function attachmentsFrom(form: FormData) {
   return attachments;
 }
 
-async function precontractAttachments(config: EmailConfig): Promise<Attachment[]> {
+async function verifiedPrecontractDocuments(config: EmailConfig) {
   const template = await readPrecontractTemplate(config);
-  if (!template) throw new CrmError("O modelo pré-contratual está temporariamente indisponível.", 503);
-  return Promise.all(template.attachments.map(async filename => {
+  const groups = template && precontractDocumentGroups(template.attachments);
+  if (!groups) throw new CrmError("O modelo tem documentos sem link aprovado. O email não foi enviado.", 503);
+  await Promise.all(groups.flatMap(group => group.items.map(async item => {
     try {
-      const response = await fetchPrecontractFile(config, filename);
-      if (!response.ok) throw new Error();
-      const content = await readBounded(response.body, maxAttachmentBytes);
+      const file = await fetchPrecontractFile(config, item.filename);
+      if (!file.ok) throw new Error();
+      const content = await readBounded(file.body, 4_000_000);
       if (content.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error();
-      return { filename, content, contentType: "application/pdf", role: "other" } satisfies Attachment;
-    } catch {
-      throw new CrmError(`Anexo do modelo indisponível: ${filename}. Tenta novamente.`, 503);
-    }
-  }));
+    } catch { throw new CrmError("Documento indisponível: " + item.label + ". O email não foi enviado.", 503); }
+  })));
+  return groups;
 }
 
 async function send(config: EmailConfig, request: Request, type: string) {
@@ -150,12 +150,6 @@ async function send(config: EmailConfig, request: Request, type: string) {
     throw new CrmError("A FIN e as condições gerais já acompanham este modelo.");
   }
   const attachments = await attachmentsFrom(form);
-  if (key === "precontract") {
-    attachments.unshift(...await precontractAttachments(config));
-    if (attachments.length > 10 || attachments.reduce((total, file) => total + file.content.length, 0) > maxAttachmentBytes) {
-      throw new CrmError("Os anexos do modelo e os ficheiros adicionais excedem 3,8 MB ou dez ficheiros.", 413);
-    }
-  }
   const quoteDocuments = key === "quote" ? configuredQuoteDocuments() : null;
   const required = quoteDocuments ? ["quote" as const] : emailTemplates[key].required;
   const missing = required?.filter(role => !attachments.some(file => file.role === role));
@@ -176,8 +170,10 @@ async function send(config: EmailConfig, request: Request, type: string) {
 
   const signatureCid = `tf-signature-${id}@travelfrontiers.pt`;
   const messageLanguage = key === "precontract" ? "pt" : context.language;
-  const documentLinks = key === "precontract" ? configuredQuoteDocuments() : quoteDocuments;
-  const message = formatCrmEmail(quoteDocuments ? quoteBodyWithLinks(body, context.language) : body, messageLanguage, documentLinks, signatureCid);
+  const precontractGroups = key === "precontract" ? await verifiedPrecontractDocuments(config) : null;
+  const outgoingBody = key === "precontract" ? precontractDeliveryBody(body, messageLanguage) :
+    quoteDocuments ? quoteBodyWithLinks(body, context.language) : body;
+  const message = formatCrmEmail(outgoingBody, messageLanguage, quoteDocuments, signatureCid, precontractGroups);
   if ([...message.text].length > mailBodyLimit) throw new CrmError("Encurta a mensagem para incluir a assinatura e os links.");
   const signature = await readFile(join(process.cwd(), "public", "email-signature-inline.jpg")).catch(() => {
     throw new CrmError("Não foi possível incluir a assinatura. Tenta novamente.", 503);
