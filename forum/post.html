@@ -145,10 +145,13 @@
             <!-- Like & Share Section -->
             <footer class="post-footer">
                 <div class="footer-actions">
-                    <button id="likeBtn" class="like-button">
-                        <span class="like-icon">♥</span>
-                        <span id="likeCount">0</span> <span data-translate="post.likes">Gostos</span>
-                    </button>
+                    <div id="sharedLike" hidden>
+                        <button id="sharedLikeButton" type="button" class="like-button" aria-pressed="false">
+                            <span aria-hidden="true">♥</span> <span id="sharedLikeLabel">Gosto</span> <span id="sharedLikeCount" hidden></span>
+                        </button>
+                        <span id="sharedLikeStatus" role="status" class="form-feedback"></span>
+                    </div>
+
                     <div class="share-bar">
                         <span class="share-label" data-translate="post.share">Partilhar:</span>
                         <!-- Social logos from Bootstrap Icons v1.13.1 (MIT). -->
@@ -202,6 +205,7 @@
 
             <!-- Comment Form -->
             <form id="commentForm" class="comment-form">
+                <div hidden aria-hidden="true"><label>Deixar vazio <input name="_gotcha" tabindex="-1" autocomplete="off"></label></div>
                 <h3 data-translate="comments.leaveComment">Deixe um Comentário</h3>
                 
                 <div class="form-group">
@@ -234,6 +238,6 @@
         </div>
     </footer>
 
-    <script src="/forum/script.js?v=20261207-guides"></script>
+    <script src="/forum/script.js?v=20261207-moderation"></script>
 </body>
 </html>

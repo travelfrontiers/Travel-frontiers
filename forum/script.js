@@ -296,18 +296,8 @@ class ForumManager {
     constructor() {
         this.posts = [];
         this.comments = {};
-        this.likes = this.loadLikes();
         this.currentPostId = null;
         this._currentPost = null; // Store for re-rendering on lang change
-    }
-
-    loadLikes() {
-        const stored = localStorage.getItem('forumLikes');
-        return stored ? JSON.parse(stored) : {};
-    }
-
-    saveLikes() {
-        localStorage.setItem('forumLikes', JSON.stringify(this.likes));
     }
 
     async loadAllPosts() {
@@ -316,10 +306,7 @@ class ForumManager {
             const response = await fetch('/forum/posts/index.json');
             if (response.ok) {
                 const postsList = await response.json();
-                this.posts = postsList.map(post => {
-                    post.likes = this.likes[post.id] || post.likes || 0;
-                    return post;
-                });
+                this.posts = postsList;
                 return this.posts;
             }
         } catch (error) {
@@ -351,15 +338,8 @@ class ForumManager {
     }
 
     selectPost(post) {
-        post.likes = this.likes[post.id] || post.likes || 0;
         this.currentPostId = post.id;
         this._currentPost = post;
-    }
-
-    addLike(postId) {
-        this.likes[postId] = (this.likes[postId] || 0) + 1;
-        this.saveLikes();
-        return this.likes[postId];
     }
 
     getApprovedComments(postId) {
@@ -468,8 +448,7 @@ if (currentPage === 'forum' && postsContainer) {
             const meta = forumElement('div', 'post-card-meta');
             meta.append(
                 forumElement('span', 'post-card-author', '✍ ' + (post.author || '').split(' ')[0]),
-                forumElement('span', 'post-card-date', formatRelativeDate(post.date)),
-                forumElement('span', 'post-card-likes', '♥ ' + (post.likes || 0))
+                forumElement('span', 'post-card-date', formatRelativeDate(post.date))
             );
             content.append(forumElement('div', 'post-card-destination', '📍 ' + post.destination),
                 forumElement('h3', 'post-card-title', title),
@@ -570,6 +549,7 @@ if (currentPage === 'post' && postContent) {
             }
         }
         displayPost(post);
+        void setupSharedLike(postId);
         setupCommentForm(postId);
         await Promise.all([
             staticGuide && forum.loadComments(postId),
@@ -838,23 +818,6 @@ if (currentPage === 'post' && postContent) {
             };
         }
 
-        // Like button
-        const likeBtn = document.getElementById('likeBtn');
-        document.getElementById('likeCount').textContent = post.likes;
-
-        if (forum.likes[post.id]) {
-            likeBtn.classList.add('liked');
-        }
-
-        // Remove old listener by cloning
-        const newLikeBtn = likeBtn.cloneNode(true);
-        likeBtn.parentNode.replaceChild(newLikeBtn, likeBtn);
-        newLikeBtn.addEventListener('click', () => {
-            const newCount = forum.addLike(post.id);
-            document.getElementById('likeCount').textContent = newCount;
-            newLikeBtn.classList.add('liked');
-        });
-
         // Update page title
         if (!staticGuide) document.title = `${title} - Travel Frontiers Forum`;
     };
@@ -904,6 +867,45 @@ if (currentPage === 'post' && postContent) {
         }));
     };
 
+    const forumApi = 'https://promo.travelfrontiers.pt/api/forum';
+    const engagementText = {
+        pt: {like:'Gosto', undo:'Retirar gosto', likes:'gostos', likeOne:'gosto', fail:'Não foi possível guardar o gosto.', duplicate:'Já recebemos este comentário ou está a ser enviado. Evita repetir.', limit:'Foram feitos demasiados envios. Tenta mais tarde.'},
+        en: {like:'Like', undo:'Remove like', likes:'likes', likeOne:'like', fail:'Could not save your vote.', duplicate:'This comment was already received or is being sent.', limit:'Too many submissions. Try again later.'},
+        fr: {like:'J’aime', undo:'Retirer la mention J’aime', likes:'mentions J’aime', likeOne:'mention J’aime', fail:'Impossible d’enregistrer votre vote.', duplicate:'Ce commentaire a déjà été reçu ou est en cours d’envoi.', limit:'Trop d’envois. Réessayez plus tard.'}
+    };
+    async function setupSharedLike(id) {
+        const panel=document.getElementById('sharedLike'), btn=document.getElementById('sharedLikeButton');
+        if(!panel||!btn)return;
+        const label=document.getElementById('sharedLikeLabel'), counter=document.getElementById('sharedLikeCount');
+        const status=document.getElementById('sharedLikeStatus');
+        let current=null;
+        const copy=()=>engagementText[currentForumLang]||engagementText.pt;
+        const paint=(x)=>{
+            if(!Number.isSafeInteger(x?.count)||x.count<0||typeof x.liked!=='boolean')throw Error('invalid_like');
+            current=x; label.textContent=x.liked?copy().undo:copy().like;
+            btn.setAttribute('aria-pressed',String(x.liked));btn.classList.toggle('liked',x.liked);
+            counter.hidden=x.count===0;
+            counter.textContent=x.count>0?x.count+' '+(x.count===1?copy().likeOne:copy().likes):'';
+            panel.hidden=false;
+        };
+        try {
+            const response=await fetch(forumApi+'/likes?id='+encodeURIComponent(id),{credentials:'include',cache:'no-store'});
+            if(!response.ok)return;
+            paint(await response.json());
+        } catch { return; }
+        btn.addEventListener('click',async()=>{
+            if(!current||btn.disabled)return;
+            btn.disabled=true; status.textContent='';
+            try {
+                const r=await fetch(forumApi+'/likes',{method:'POST',credentials:'include',
+                  headers:{'Content-Type':'application/json'},body:JSON.stringify({id,liked:!current.liked})});
+                if(!r.ok)throw Error('vote_failed');
+                paint(await r.json());
+            } catch {status.textContent=copy().fail;}
+            finally {btn.disabled=false;}
+        });
+    }
+
     function setupCommentForm(postId) {
         if (!commentForm) return;
 
@@ -914,23 +916,34 @@ if (currentPage === 'post' && postContent) {
             const email = document.getElementById('commenterEmail').value;
             const text = document.getElementById('commenterText').value;
             const feedbackEl = document.getElementById('formFeedback');
+            const submit = commentForm.querySelector('button[type="submit"]');
+            if(submit?.disabled)return;
+            if(submit)submit.disabled=true;
+            const honeypot=commentForm.querySelector('[name="_gotcha"]')?.value||'';
 
             const formData = new FormData();
             formData.append('name', name);
             formData.append('email', email);
             formData.append('comment', text);
             formData.append('postId', postId);
+            formData.append('_gotcha',honeypot);
+            formData.append('subject','Travel Frontiers · Comentário no Fórum');
 
             const successText = getForumTranslation('comments.success') || 'Comentário enviado!';
             const errorText = getForumTranslation('comments.error') || 'Erro ao enviar comentário.';
 
             try {
-                const response = await fetch('https://formspree.io/f/mwveqvbl', {
-                    method: 'POST',
-                    body: formData,
-                    headers: { 'Accept': 'application/json' }
+                let response = await fetch(forumApi+'/comments',{
+                    method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({name,email,comment:text,postId,_gotcha:honeypot})
                 });
-
+                const relay = await response.json().catch(()=>null);
+                // Only fall back if the relay explicitly says it never sent anything.
+                if (response.status===503 && relay?.fallback===true) {
+                    response = await fetch('https://formspree.io/f/mwveqvbl', {
+                        method:'POST',body:formData,headers:{'Accept':'application/json'}
+                    });
+                }
                 if (response.ok) {
                     if (feedbackEl) {
                         feedbackEl.textContent = successText;
@@ -939,7 +952,8 @@ if (currentPage === 'post' && postContent) {
                     commentForm.reset();
                 } else {
                     if (feedbackEl) {
-                        feedbackEl.textContent = errorText;
+                        const copy=engagementText[currentForumLang]||engagementText.pt;
+                        feedbackEl.textContent = response.status===409?copy.duplicate:response.status===429?copy.limit:errorText;
                         feedbackEl.className = 'form-feedback error';
                     }
                 }
@@ -949,7 +963,7 @@ if (currentPage === 'post' && postContent) {
                     feedbackEl.textContent = errorText;
                     feedbackEl.className = 'form-feedback error';
                 }
-            }
+            } finally { if(submit)submit.disabled=false; }
         });
     }
 
