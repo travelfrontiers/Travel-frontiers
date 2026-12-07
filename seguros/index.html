@@ -3,6 +3,8 @@
 
 .plus-reasons{margin-top:16px}.plus-reasons>summary{display:inline-flex;align-items:center;gap:12px;cursor:pointer;background:#143d53;color:#fff;border:1px solid #143d53;border-radius:9px;padding:9px 14px;font-weight:650;list-style:none}.plus-reasons>summary::-webkit-details-marker{display:none}.plus-reasons>summary::after{content:"+";font-size:19px;line-height:1}.plus-reasons[open]>summary::after{content:"−"}.plus-reasons summary:focus-visible{outline:3px solid #54a9a9;outline-offset:3px}.reason-body{margin-top:12px;padding:clamp(12px,3vw,20px);background:#f2f6f8;border:1px solid #dce5ea;border-radius:12px}.reason-filters{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 6px}.reason-filters label{flex:1 1 190px;min-width:0;font-weight:650}.reason-filters input,.reason-filters select{display:block;width:100%;margin-top:4px;background:white;color:#142b3c}.reason-list{list-style:none;margin:10px 0 14px;padding:0;display:grid;gap:6px}.reason-list li{background:white;border:1px solid #dce5ea;border-radius:8px}.reason-list summary{cursor:pointer;padding:9px 12px;font-weight:650}.reason-list summary small{color:#536a78;margin-left:6px;white-space:nowrap}.reason-list p{padding:0 12px 10px;margin:0}.reason-list [hidden]{display:none}
 .policy-docs{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding:0;list-style:none}.policy-docs a{font-weight:650}.policy-docs li{max-width:100%}.coverage-note{margin-top:16px}
+
+.email-tool>summary{display:list-item;padding:0;border-bottom:0}.email-tool>summary::marker{color:#168b85}.email-tool>summary>.eyebrow{margin-right:8px}.email-tool-title{font-size:19px;color:#143d53}.email-tool-body{margin-top:14px}.email-tool [hidden]{display:none!important}.email-tool label{display:block;font-weight:650;min-width:0}.email-fields,.email-doc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:12px 0}.email-tool select,.email-tool input,.email-tool textarea{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid #c9d7df;border-radius:9px;color:#142b3c;background:white}.email-tool textarea{font:inherit;background:#f3f6f8;resize:vertical;min-height:110px}.email-preview-label{margin-top:16px}.email-tool .controls{margin-bottom:6px}.email-tool button:disabled{opacity:.5;cursor:not-allowed}.email-doc button{align-self:end;justify-self:start}.email-tool :focus-visible{outline:3px solid #54a9a9;outline-offset:2px}.email-tool #email-copied{color:#126451;font-weight:650}
 </style></head>
 <body>
 <header><div class="inner">
@@ -11,6 +13,28 @@
   <p class="sub">O seguro habitual é o Normal. Se quiseres proteção mais abrangente em caso de cancelamento antecipado, podes pedir uma cotação para a opção superior.</p>
 </div></header>
 <main>
+<details class="panel email-tool no-print" id="texto-email" aria-labelledby="email-tool-title">
+  <summary><span class="eyebrow">Ferramenta de trabalho</span><span class="email-tool-title" id="email-tool-title">Preparar texto para o email</span></summary>
+  <div class="email-tool-body">
+    <p>Substitui apenas o bloco do Silver Plus no pré-contratual. Mantém o texto e o link do Seguro Normal.</p>
+    <div class="email-fields">
+      <label>Opção a apresentar<select id="email-plan"><option value="silver">Silver Plus (exemplo)</option><option value="other">Outro seguro</option><option value="none">Sem proposta de seguro superior</option></select></label>
+      <label id="email-price-field">Preço cotado (€) <span class="muted">· opcional</span><input id="email-price" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+      <label id="email-basis-field" hidden>O preço é<select id="email-basis"><option value="person">Por pessoa</option><option value="total">Total da proposta</option></select></label>
+    </div>
+    <div id="email-other" hidden>
+      <label>Nome do seguro<input id="email-name" type="text" maxlength="100" placeholder="Nome indicado na cotação" autocomplete="off"></label>
+      <p class="muted">Usa links partilháveis da documentação do seguro, sem dados pessoais. Confirma que abrem sem sessão iniciada.</p>
+      <div id="email-documents"></div>
+      <button type="button" id="email-add">Adicionar documento</button>
+    </div>
+    <label for="email-preview" class="email-preview-label">Texto para o email</label>
+    <textarea id="email-preview" rows="9" readonly spellcheck="false"></textarea>
+    <p class="muted" id="email-hint"></p>
+    <div class="controls"><button type="button" class="primary" id="email-copy">Copiar texto</button><span id="email-copied" role="status"></span></div>
+    <p class="muted">Os dados que introduzes ficam nesta página enquanto a tens aberta. A ferramenta não os guarda nem envia nenhum email.</p>
+  </div>
+</details>
 <div class="topline"><div><div class="eyebrow">01 / Comparação</div><h2>O que muda no cancelamento?</h2></div><button class="no-print" type="button" onclick="window.print()">Imprimir / guardar PDF</button></div>
 <section class="panel">
   <div class="split">
@@ -101,6 +125,146 @@
   }
   search.addEventListener('input', filter);
   topic.addEventListener('change', filter);
+})();
+</script>
+<script>
+(() => {
+  const box = document.getElementById('texto-email');
+  const get = id => box.querySelector('#email-' + id);
+  const plan = get('plan'), price = get('price'), basis = get('basis'), name = get('name');
+  const docs = get('documents'), preview = get('preview'), hint = get('hint');
+  const copy = get('copy'), status = get('copied');
+  const silver = [
+    {label:'Exemplo Silver Plus · Certificado e coberturas',url:'https://promo.travelfrontiers.pt/documentos-pre-contratuais/seguro-silver-plus'},
+    {label:'Opção Plus · Nota informativa sobre cancelamento antecipado',url:'https://promo.travelfrontiers.pt/documentos-pre-contratuais/seguro-plus-nota'}
+  ];
+  const money = new Intl.NumberFormat('pt-PT',{style:'currency',currency:'EUR'});
+  function documentRow() {
+    const row = document.createElement('div');
+    row.className = 'email-doc';
+    row.innerHTML = '<label>Nome do documento<input type="text" maxlength="120" placeholder="Ex.: Condições do seguro" autocomplete="off"></label><label>Link para o documento<input type="url" maxlength="3000" placeholder="https://…" autocomplete="off"></label><button type="button">Retirar documento</button>';
+    row.querySelector('button').addEventListener('click', () => {
+      row.remove();
+      if (!docs.children.length) documentRow();
+      get('add').focus();
+      render();
+    });
+    docs.append(row);
+    return row.querySelector('input');
+  }
+  function safeLink(raw) {
+    try {
+      const url = new URL(raw);
+      return url.protocol === 'https:' && url.hostname && !url.username && !url.password ? url.href : '';
+    } catch { return ''; }
+  }
+  function draft() {
+    if (plan.value === 'none') return {paragraphs:[], links:[], help:'Retira o bloco do Silver Plus do email. Não precisas de colar texto. Mantém a documentação do Seguro Normal.'};
+    const hasPrice = price.value !== '';
+    if (price.validity.badInput || (hasPrice && !price.validity.valid)) {
+      return {paragraphs:[],links:[],help:'Indica um preço válido, superior a zero, ou deixa o campo em branco.'};
+    }
+    const custom = plan.value === 'other';
+    if (custom && !name.value.trim()) return {paragraphs:[],links:[],help:'Escreve o nome do seguro indicado na cotação.'};
+    let links = silver;
+    if (custom) {
+      links = [];
+      for (const row of docs.children) {
+        const [title, link] = row.querySelectorAll('input');
+        const label = title.value.trim(), raw = link.value.trim();
+        if (!label && !raw) continue;
+        const url = safeLink(raw);
+        if (!label || !url) return {paragraphs:[],links:[],help:'Preenche o nome e um link HTTPS válido para cada documento.'};
+        if (links.some(doc => doc.url === url)) return {paragraphs:[],links:[],help:'Este link já está na lista. Usa um link diferente para cada documento.'};
+        links.push({label,url});
+      }
+      if (!links.length) return {paragraphs:[],links:[],help:'Acrescenta pelo menos um documento deste seguro com o respetivo link.'};
+    }
+    const heading = custom ? 'Opção de seguro facultativa: ' + name.value.trim() : 'Exemplo de seguro superior: Silver Plus';
+    const paragraphs = [
+      heading,
+      custom
+        ? 'Se quiseres optar por este seguro, consulta os documentos abaixo para veres as coberturas, os limites e as exclusões.'
+        : 'O Silver Plus é um exemplo de opção superior com proteção mais abrangente em caso de cancelamento antecipado, nos termos da apólice.'
+    ];
+    if (hasPrice) paragraphs.push('Preço cotado: ' + money.format(price.valueAsNumber) + (basis.value === 'total' ? ' no total.' : ' por pessoa.'));
+    paragraphs.push('Esta opção é facultativa e não está incluída automaticamente na reserva. Se tiveres interesse, responde a este email.');
+    return {paragraphs,links,help:''};
+  }
+  function toText(value) {
+    return value.paragraphs.join('\n\n') + '\n\n' + value.links.map(link => '• ' + link.label + ': ' + link.url).join('\n');
+  }
+  function toHtml(value) {
+    const container = document.createElement('div');
+    value.paragraphs.forEach((message, index) => {
+      const p = document.createElement('p');
+      if (index === 0) {
+        const strong = document.createElement('strong');
+        strong.textContent = message;
+        p.append(strong);
+      } else p.textContent = message;
+      container.append(p);
+    });
+    const list = document.createElement('ul');
+    value.links.forEach(link => {
+      const li = document.createElement('li'), a = document.createElement('a');
+      a.href = link.url;
+      a.textContent = link.label;
+      li.append(a);
+      list.append(li);
+    });
+    container.append(list);
+    return container.innerHTML;
+  }
+  function render() {
+    get('other').hidden = plan.value !== 'other';
+    get('price-field').hidden = plan.value === 'none';
+    get('basis-field').hidden = plan.value === 'none' || !price.value;
+    status.textContent = '';
+    const value = draft();
+    copy.disabled = !value.paragraphs.length;
+    preview.value = copy.disabled ? '' : toText(value);
+    preview.hidden = plan.value === 'none';
+    box.querySelector('.email-preview-label').hidden = preview.hidden;
+    copy.hidden = preview.hidden;
+    hint.textContent = value.help;
+  }
+  documentRow();
+  box.addEventListener('input', render);
+  plan.addEventListener('change', () => {
+    price.value = '';
+    basis.value = 'person';
+    render();
+  });
+  box.addEventListener('change', render);
+  get('add').addEventListener('click', () => documentRow().focus());
+  copy.addEventListener('click', async () => {
+    const value = draft();
+    if (!value.paragraphs.length) return;
+    const plain = toText(value);
+    try {
+      if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([plain],{type:'text/plain'}),
+          'text/html': new Blob([toHtml(value)],{type:'text/html'})
+        })]);
+      } else await navigator.clipboard.writeText(plain);
+      status.textContent = 'Texto copiado.';
+    } catch {
+      try {
+        await navigator.clipboard.writeText(plain);
+        status.textContent = 'Texto copiado.';
+      } catch {
+        preview.focus();
+        preview.select();
+        status.textContent = 'Não foi possível copiar automaticamente. Copia o texto selecionado.';
+      }
+    }
+  });
+  const openDirect = () => { if (location.hash === '#texto-email') box.open = true; };
+  window.addEventListener('hashchange', openDirect);
+  openDirect();
+  render();
 })();
 </script>
 </body></html>
