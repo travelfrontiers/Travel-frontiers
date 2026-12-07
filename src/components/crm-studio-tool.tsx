@@ -71,6 +71,13 @@ type Lead = {
   date_flexible: boolean; travel_period: string | null; archived_at: string | null; client_id: string | null; adults: number; children_ages: number[]; travel_style: string | null;
   budget: string | null; notes: string | null; status: LeadStatus; internal_notes: string | null; follow_up_date: string | null; lost_reason: string | null;
 };
+function matchesLeadFollowUp(lead: Lead, filter: string, today: string) {
+  if (!filter) return true;
+  if (filter === "none") return !lead.follow_up_date;
+  if (lead.status === "won" || lead.status === "lost" || !lead.follow_up_date) return false;
+  return filter === "overdue" ? lead.follow_up_date < today : lead.follow_up_date >= today;
+}
+
 type Client = { id: string; full_name: string; birth_date?: string | null; email: string | null; phone: string | null; nif?: string | null; address?: string | null; language: "pt" | "en" | "fr"; internal_notes: string | null; source: string; created_at: string; updated_at: string };
 
 type ClientDocument = { id: string; client_id: string; document_type: "passport" | "identity_card" | "residence_permit" | "other"; document_number: string; expires_on: string; created_at: string; updated_at: string };
@@ -243,6 +250,7 @@ export default function CrmStudioTool() {
   const [draggingLeadId, setDraggingLeadId] = useState<string | null>(null);
   const [dropTargetStatus, setDropTargetStatus] = useState<LeadStatus | null>(null);
   const [movingLeadId, setMovingLeadId] = useState<string | null>(null);
+  const [leadMove, setLeadMove] = useState<{ id: string; status: LeadStatus } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [protectedDelete,setProtectedDelete]=useState<string|null>(null);
@@ -348,9 +356,14 @@ export default function CrmStudioTool() {
   const visibleLeads = useMemo(() => {
     const normalized = search.trim().toLocaleLowerCase("pt-PT"), today = localToday();
     return leads.filter(lead => Boolean(lead.archived_at) === showArchivedLeads && (!normalized || (lead.full_name+" "+(lead.email||"")+" "+(lead.destination||"")+" "+(lead.phone||"")).toLocaleLowerCase("pt-PT").includes(normalized)) &&
-      (!leadFilter || lead.status===leadFilter) && (!followupFilter || (followupFilter==="none" ? !lead.follow_up_date : !["won","lost"].includes(lead.status) && Boolean(lead.follow_up_date) && (followupFilter==="overdue" ? lead.follow_up_date!<today : lead.follow_up_date!>=today))))
+      (!leadFilter || lead.status===leadFilter) && matchesLeadFollowUp(lead, followupFilter, today))
       .sort((a,b)=>leadSort==="name"?a.full_name.localeCompare(b.full_name):leadSort==="oldest"?a.created_at.localeCompare(b.created_at):b.created_at.localeCompare(a.created_at));
   }, [leads, search, leadFilter, followupFilter, leadSort, showArchivedLeads]);
+
+  useEffect(() => {
+    if (!leadMove || view !== "pipeline" || selected) return;
+    document.getElementById("crm-lead-card-" + leadMove.id)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [leadMove, view, selected]);
 
   const directoryToday = localToday();
   const clientDirectory = useMemo(() => {
@@ -548,6 +561,21 @@ export default function CrmStudioTool() {
   },[focused,loading]);
   async function resetTemplateTask(taskId:string){setSaving(true);setError("");try{const r=await authorizedFetch("/api/crm/checklist-templates",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reset_task",task_id:taskId})}),d=await r.json();if(!r.ok)throw new Error(d.error);await reloadTrips();}catch(c){setError(c instanceof Error?c.message:"Não foi possível retomar o automatismo.");}finally{setSaving(false);}}
 
+  function applySavedLead(previous: Lead, savedLead: Lead) {
+    if (savedLead?.id !== previous.id || !leadStatuses.some(stage => stage.id === savedLead.status)) {
+      throw new Error("Não foi possível confirmar a fase guardada do pedido.");
+    }
+    const updated = { ...previous, ...savedLead };
+    setLeads(current => current.some(entry => entry.id === updated.id)
+      ? current.map(entry => entry.id === updated.id ? updated : entry) : [updated, ...current]);
+    setSelected(current => current?.id === updated.id ? updated : current);
+    if (previous.status === updated.status || updated.archived_at) return;
+    // Keep an active phase filter, but follow the card to its destination.
+    setLeadFilter(current => current === previous.status ? updated.status : current);
+    setFollowupFilter(current => matchesLeadFollowUp(updated, current, localToday()) ? current : "");
+    setLeadMove({ id: updated.id, status: updated.status });
+  }
+
   async function saveLead(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
@@ -560,8 +588,8 @@ export default function CrmStudioTool() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível guardar as alterações.");
-      setLeads((current) => current.map((lead) => lead.id === selected.id ? result.lead as Lead : lead));
-      setSelected(result.lead as Lead); setSaved(true);
+      applySavedLead(selected, result.lead as Lead);
+      setSaved(true);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar as alterações."); }
     finally { setSaving(false); }
   }
@@ -578,7 +606,7 @@ export default function CrmStudioTool() {
   async function moveLead(leadId: string, status: LeadStatus) {
     const lead = leads.find((entry) => entry.id === leadId);
     if (!lead || lead.archived_at || lead.status === status || movingLeadId) return;
-    setMovingLeadId(leadId); setError("");
+    setMovingLeadId(leadId); setLeadMove(null); setError("");
     try {
       const response = await authorizedFetch(`/api/crm/leads/${lead.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -586,9 +614,7 @@ export default function CrmStudioTool() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível mover o pedido.");
-      const updatedLead = result.lead as Lead;
-      setLeads((current) => current.map((entry) => entry.id === lead.id ? updatedLead : entry));
-      setSelected((current) => current?.id === lead.id ? updatedLead : current);
+      applySavedLead(lead, result.lead as Lead);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível mover o pedido."); }
     finally { setMovingLeadId(null); setDraggingLeadId(null); }
   }
@@ -1234,7 +1260,6 @@ export default function CrmStudioTool() {
         </>}
 
         {!loading && view === "pipeline" && <>
-          {expiryAlerts.length > 0 && <section aria-labelledby="expiry-alerts-title" className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-amber-800">Atenção à documentação</p><h2 id="expiry-alerts-title" className="mt-1 text-lg font-semibold text-amber-950">{expiryAlerts.length} {expiryAlerts.length === 1 ? "documento vencido ou a vencer" : "documentos vencidos ou a vencer"}</h2><p className="mt-1 text-sm text-amber-900">Inclui documentos já vencidos e os que expiram nos próximos 30 dias.</p></div><button type="button" onClick={() => goToView("clients")} className="rounded-full border border-amber-800 px-4 py-2 text-sm font-semibold text-amber-950 hover:bg-amber-100">Ver clientes</button></div><ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{expiryAlerts.slice(0, 9).map(({ document, client: documentClient, days }) => <li key={document.id} className="rounded-xl border border-amber-200 bg-white/80 px-4 py-3"><p className="font-semibold text-slate-900">{documentClient?.full_name || "Cliente"} · {documentTypeLabels[document.document_type]}</p><p className={`mt-1 text-sm ${days < 0 ? "text-red-700" : "text-amber-800"}`}>{days < 0 ? `Vencido há ${Math.abs(days)} ${Math.abs(days) === 1 ? "dia" : "dias"}` : days === 0 ? "Vence hoje" : `Vence em ${days} ${days === 1 ? "dia" : "dias"}`} · {dateLabel(document.expires_on)}</p></li>)}</ul>{expiryAlerts.length > 9 && <p className="mt-3 text-sm text-amber-900">E mais {expiryAlerts.length - 9} documentos. Consulta a secção Clientes.</p>}</section>}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-lg font-semibold">Kanban comercial</h2><p className="text-sm text-slate-500">Arrasta os pedidos entre fases ou muda a fase no cartão. Seleciona um cartão para ver os detalhes.</p></div><div className="flex flex-wrap items-center gap-3"><button type="button" className="rounded-full bg-orange-800 px-4 py-2 text-sm font-semibold text-white" onClick={() => { setShowArchivedLeads(false); setShowLeadForm(open => !open); }}>Novo pedido</button><span className="text-sm text-slate-500">{visibleLeads.length} {visibleLeads.length === 1 ? "pedido" : "pedidos"}</span><button type="button" className={archiveButton} aria-pressed={showArchivedLeads} onClick={() => setShowArchivedLeads(!showArchivedLeads)}>{showArchivedLeads ? "Voltar ao Kanban" : "Pedidos arquivados"}</button><label className="w-full max-w-sm"><span className="sr-only">Pesquisar pedidos</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Pesquisar nome, email ou destino" className={inputClass} /></label></div></div>
           {showLeadForm && !showArchivedLeads && <CrmManualLeadForm<Lead> clients={clients} authorizedFetch={authorizedFetch}
             onCancel={() => setShowLeadForm(false)} onSaved={lead => {
@@ -1242,6 +1267,9 @@ export default function CrmStudioTool() {
             }} />}
           {leads.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-sm text-slate-600">Ainda não há pedidos. Podes registar um pedido recebido fora do formulário.</p>}
           <div className="mb-5 grid gap-3 sm:grid-cols-3"><label className="text-sm">Fase<select value={leadFilter} onChange={e=>setLeadFilter(e.target.value)} className={inputClass}><option value="">Todas</option>{leadStatuses.map(st=><option key={st.id} value={st.id}>{st.label}</option>)}</select></label><label className="text-sm">Próximo contacto<select value={followupFilter} onChange={e=>setFollowupFilter(e.target.value)} className={inputClass}><option value="">Todos</option><option value="overdue">Atrasado</option><option value="upcoming">Hoje ou futuro</option><option value="none">Sem data</option></select></label><label className="text-sm">Ordenar<select value={leadSort} onChange={e=>setLeadSort(e.target.value)} className={inputClass}><option value="newest">Mais recentes</option><option value="oldest">Mais antigos</option><option value="name">Nome</option></select></label></div>
+          {!showArchivedLeads && leadMove && <p role="status" className="mb-3 text-sm font-medium text-emerald-800">
+            Pedido movido para «{leadStatuses.find(stage => stage.id === leadMove.status)?.label}».
+          </p>}
           {showArchivedLeads ? <ul aria-label="Pedidos arquivados" className="grid gap-3 sm:grid-cols-2">
             {visibleLeads.map(lead => <li key={lead.id}><button type="button" onClick={() => openTarget({ type: "lead", id: lead.id })} className="w-full rounded-xl border border-slate-200 bg-white p-4 text-left">
               <span className="block font-semibold">{lead.full_name}</span>
@@ -1250,7 +1278,7 @@ export default function CrmStudioTool() {
             {!visibleLeads.length && <li className="text-sm text-slate-600">Sem pedidos arquivados para estes filtros.</li>}
           </ul> : <div aria-label="Quadro Kanban de pedidos" className="grid auto-cols-[minmax(270px,310px)] grid-flow-col grid-rows-1 gap-4 overflow-x-auto pb-4">{leadStatuses.map((status) => {
             const columnLeads = visibleLeads.filter((lead) => lead.status === status.id);
-            return <section key={status.id} aria-label={status.label} onDragOver={(event) => { event.preventDefault(); setDropTargetStatus(status.id); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetStatus((current) => current === status.id ? null : current); }} onDrop={(event) => { event.preventDefault(); const leadId = event.dataTransfer.getData("text/plain") || draggingLeadId; if (leadId) void moveLead(leadId, status.id); setDropTargetStatus(null); }} className={`min-h-[440px] rounded-2xl border p-3 transition-colors ${dropTargetStatus === status.id ? "border-orange-700 bg-orange-50 ring-2 ring-orange-700/20" : "border-slate-200 bg-slate-100/70"}`}><div className="mb-3 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{status.label}</h3><span className="rounded-full bg-white px-2.5 py-1 text-xs text-slate-600">{columnLeads.length}</span></div><div className="space-y-3">{columnLeads.map((lead) => <article key={lead.id} draggable={movingLeadId !== lead.id} onDragStart={(event) => { setDraggingLeadId(lead.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", lead.id); }} onDragEnd={() => { setDraggingLeadId(null); setDropTargetStatus(null); }} className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-orange-700 hover:shadow ${draggingLeadId === lead.id ? "opacity-50" : ""} ${movingLeadId === lead.id ? "opacity-60" : "cursor-grab active:cursor-grabbing"}`}><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => { setSelected(lead); setSaved(false); }} className="min-w-0 text-left"><span className="block truncate font-semibold text-slate-900">{lead.full_name}</span><span className="mt-1 block truncate text-sm text-slate-600">{lead.destination || "Destino por definir"}</span></button><span aria-hidden="true" className="text-slate-300">⠿</span></div><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500"><span>{lead.adults} {lead.adults === 1 ? "adulto" : "adultos"}{lead.children_ages.length ? ` · ${lead.children_ages.length} criança(s)` : ""}</span>{lead.date_flexible && <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">Datas flexíveis</span>}{lead.budget && <span>{budgetLabels[lead.budget] || lead.budget}</span>}</div><p className="mt-3 text-xs text-slate-400">{dateLabel(lead.created_at)}</p><label className="mt-3 block text-xs font-medium text-slate-500">Mover para<select value={lead.status} disabled={movingLeadId === lead.id} onChange={(event) => void moveLead(lead.id, event.target.value as LeadStatus)} aria-label={`Mover ${lead.full_name} para outra fase`} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-orange-700 focus:outline-none">{leadStatuses.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label></article>)}{columnLeads.length === 0 && <div className={`rounded-xl border border-dashed p-4 text-center text-xs ${dropTargetStatus === status.id ? "border-orange-500 bg-white text-orange-800" : "border-slate-300 text-slate-400"}`}>{dropTargetStatus === status.id ? "Larga aqui para mover" : "Sem pedidos nesta fase"}</div>}</div></section>;
+            return <section key={status.id} aria-label={status.label} onDragOver={(event) => { event.preventDefault(); setDropTargetStatus(status.id); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetStatus((current) => current === status.id ? null : current); }} onDrop={(event) => { event.preventDefault(); const leadId = event.dataTransfer.getData("text/plain") || draggingLeadId; if (leadId) void moveLead(leadId, status.id); setDropTargetStatus(null); }} className={`min-h-[440px] rounded-2xl border p-3 transition-colors ${dropTargetStatus === status.id ? "border-orange-700 bg-orange-50 ring-2 ring-orange-700/20" : "border-slate-200 bg-slate-100/70"}`}><div className="mb-3 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{status.label}</h3><span className="rounded-full bg-white px-2.5 py-1 text-xs text-slate-600">{columnLeads.length}</span></div><div className="space-y-3">{columnLeads.map((lead) => <article key={lead.id} id={"crm-lead-card-" + lead.id} draggable={movingLeadId !== lead.id} onDragStart={(event) => { setDraggingLeadId(lead.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", lead.id); }} onDragEnd={() => { setDraggingLeadId(null); setDropTargetStatus(null); }} className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-orange-700 hover:shadow ${draggingLeadId === lead.id ? "opacity-50" : ""} ${movingLeadId === lead.id ? "opacity-60" : "cursor-grab active:cursor-grabbing"}`}><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => { setSelected(lead); setSaved(false); }} className="min-w-0 text-left"><span className="block truncate font-semibold text-slate-900">{lead.full_name}</span><span className="mt-1 block truncate text-sm text-slate-600">{lead.destination || "Destino por definir"}</span></button><span aria-hidden="true" className="text-slate-300">⠿</span></div><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500"><span>{lead.adults} {lead.adults === 1 ? "adulto" : "adultos"}{lead.children_ages.length ? ` · ${lead.children_ages.length} criança(s)` : ""}</span>{lead.date_flexible && <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">Datas flexíveis</span>}{lead.budget && <span>{budgetLabels[lead.budget] || lead.budget}</span>}</div><p className="mt-3 text-xs text-slate-400">{dateLabel(lead.created_at)}</p><label className="mt-3 block text-xs font-medium text-slate-500">Mover para<select value={lead.status} disabled={movingLeadId === lead.id} onChange={(event) => void moveLead(lead.id, event.target.value as LeadStatus)} aria-label={`Mover ${lead.full_name} para outra fase`} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-orange-700 focus:outline-none">{leadStatuses.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label></article>)}{columnLeads.length === 0 && <div className={`rounded-xl border border-dashed p-4 text-center text-xs ${dropTargetStatus === status.id ? "border-orange-500 bg-white text-orange-800" : "border-slate-300 text-slate-400"}`}>{dropTargetStatus === status.id ? "Larga aqui para mover" : "Sem pedidos nesta fase"}</div>}</div></section>;
           })}</div>}
         </>}
 
