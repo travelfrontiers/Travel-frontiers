@@ -11,12 +11,12 @@ const expired=()=>html("<p>Este link já foi usado, expirou ou não é válido.<
 const unavailable=()=>html("<p>O formulário está temporariamente indisponível. Tenta novamente mais tarde.</p>",503);
 const ratings=(name:string,label:string)=>`<label>${label}<select name="${name}" required><option value="">Escolhe uma nota</option><option value="1">1 · Muito fraco</option><option value="2">2 · Fraco</option><option value="3">3 · Razoável</option><option value="4">4 · Bom</option><option value="5">5 · Excelente</option></select></label>`;
 export async function GET(req:NextRequest){
- const t=req.nextUrl.searchParams.get("t"), db=supabaseAdminConfig();
+ const t=req.nextUrl.searchParams.get("t"), pilot=req.nextUrl.searchParams.get("teste")==="1", db=supabaseAdminConfig();
  if(!validToken(t))return expired();if(!db)return unavailable();
  try{
-  const [record]=await rows<{submitted_at:string|null;expires_at:string;invited_at:string|null;dispatch:string|null}>(db,"crm_post_trip",new URLSearchParams({select:"submitted_at,expires_at,invited_at,dispatch",token_hash:"eq."+tokenHash(t)}));
-  if(!record||record.submitted_at||Date.parse(record.expires_at)<=Date.now()||(!record.invited_at&&record.dispatch!=="invite"))return expired();
-  return html(`<p>A resposta é privada e ajuda a Travel Frontiers a melhorar. Não incluas dados de passaporte, de pagamento ou outros dados pessoais nos comentários.</p><form method="post" action="/api/crm/post-trip/feedback"><input type="hidden" name="t" value="${t}">${ratings("service","Como avaliaste o nosso acompanhamento?")}${ratings("trip","Como avaliaste a viagem no geral?")}<label>O que correu melhor? (opcional)<textarea name="liked" rows="3" maxlength="1500"></textarea></label><label>O que mudarias? (opcional)<textarea name="improvement" rows="3" maxlength="1500"></textarea></label><label class="inline"><input name="contact" type="checkbox" value="yes"> Gostava que me contactassem</label><br><button type="submit">Enviar feedback privado</button></form><p><a href="${profile}">Prefiro deixar uma avaliação pública no Trustpilot</a></p>`);
+  const [record]=await rows<{submitted_at:string|null;expires_at:string;invited_at:string|null;dispatch:string|null}>(db,pilot?"crm_post_trip_pilot":"crm_post_trip",new URLSearchParams({select:pilot?"submitted_at,expires_at":"submitted_at,expires_at,invited_at,dispatch",token_hash:"eq."+tokenHash(t)}));
+  if(!record||record.submitted_at||Date.parse(record.expires_at)<=Date.now()||(!pilot&&!record.invited_at&&record.dispatch!=="invite"))return expired();
+  return html(`${pilot?'<p><strong>Modo de teste</strong> · A tua resposta ficará separada das avaliações reais e não gera alertas.</p>':""}<p>A resposta é privada e ajuda a Travel Frontiers a melhorar. Não incluas dados de passaporte, de pagamento ou outros dados pessoais nos comentários.</p><form method="post" action="/api/crm/post-trip/feedback"><input type="hidden" name="t" value="${t}">${pilot?'<input type="hidden" name="teste" value="1">':""}${ratings("service","Como avaliaste o nosso acompanhamento?")}${ratings("trip","Como avaliaste a viagem no geral?")}<label>O que correu melhor? (opcional)<textarea name="liked" rows="3" maxlength="1500"></textarea></label><label>O que mudarias? (opcional)<textarea name="improvement" rows="3" maxlength="1500"></textarea></label><label class="inline"><input name="contact" type="checkbox" value="yes"> Gostava que me contactassem</label><br><button type="submit">Enviar feedback privado</button></form>${pilot?"":`<p><a href="${profile}">Prefiro deixar uma avaliação pública no Trustpilot</a></p>`}`);
  }catch{return unavailable();}
 }
 export async function POST(req:NextRequest){
@@ -32,8 +32,9 @@ export async function POST(req:NextRequest){
   const t=data.get("t");if(!validToken(t))return expired();
   const service=data.get("service")||"",trip=data.get("trip")||"",liked=(data.get("liked")||"").trim(),improvement=(data.get("improvement")||"").trim();
   if(!/^[1-5]$/.test(service)||!/^[1-5]$/.test(trip)||liked.length>1500||improvement.length>1500)return html("<p>Revê as notas e os comentários e volta a enviar.</p>",400);
-  const ok=await rpc<boolean>(db,"crm_post_trip_answer",{p_hash:tokenHash(t),p_service:Number(service),p_trip:Number(trip),p_liked:liked,p_improvement:improvement,p_contact:data.get("contact")==="yes"});
-  if(ok&&(Number(service)<=2||Number(trip)<=2||data.get("contact")==="yes"))after(notifyPostTripFollowup);
-  return ok?html(`<p>Obrigado! O teu feedback ficou registado em privado.</p><p><a href="${profile}">Deixar uma avaliação pública no Trustpilot</a></p>`):expired();
+  const pilot=data.get("teste")==="1";
+  const ok=await rpc<boolean>(db,pilot?"crm_post_trip_pilot_answer":"crm_post_trip_answer",{p_hash:tokenHash(t),p_service:Number(service),p_trip:Number(trip),p_liked:liked,p_improvement:improvement,p_contact:data.get("contact")==="yes"});
+  if(ok&&!pilot&&(Number(service)<=2||Number(trip)<=2||data.get("contact")==="yes"))after(notifyPostTripFollowup);
+  return ok?html(pilot?'<p>Obrigado! A resposta de teste ficou guardada. No CRM, abre a ficha da reserva e vai a Acompanhamento → Pós-viagem → Teste interno.</p>':`<p>Obrigado! O teu feedback ficou registado em privado.</p><p><a href="${profile}">Deixar uma avaliação pública no Trustpilot</a></p>`):expired();
  }catch{return unavailable();}
 }

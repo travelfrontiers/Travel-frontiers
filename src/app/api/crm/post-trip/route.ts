@@ -4,8 +4,11 @@ const fields="paused,pause_reason,resumed_on,invited_at,reminded_at,dispatch,cla
 async function getState(config:Awaited<ReturnType<typeof crmConfig>>,id:string){
  const [trip]=await rows<{status:string;archived_at:string|null;return_date:string|null}>(config,"crm_trips",new URLSearchParams({select:"status,archived_at,return_date",id:"eq."+id}));
  if(!trip)throw new CrmError("A viagem já não existe.",404);
- const [state]=await rows(config,"crm_post_trip",new URLSearchParams({select:fields,trip_id:"eq."+id}));
- return {trip,state:state??null,automatic:process.env.CRM_POST_TRIP_ENABLED==="true"&&process.env.VERCEL_ENV==="production"};
+ const [stateRows,pilotRows]=await Promise.all([
+  rows(config,"crm_post_trip",new URLSearchParams({select:fields,trip_id:"eq."+id})),
+  rows(config,"crm_post_trip_pilot",new URLSearchParams({select:"expires_at,submitted_at,service_score,trip_score,liked,improvement,contact_requested",trip_id:"eq."+id})),
+ ]);
+ return {trip,state:stateRows[0]??null,pilot:pilotRows[0]??null,automatic:process.env.CRM_POST_TRIP_ENABLED==="true"&&process.env.VERCEL_ENV==="production"};
 }
 export async function GET(request:NextRequest){
  try{
