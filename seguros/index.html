@@ -11,16 +11,31 @@
   <div class="email-tool-body">
     <p>Substitui apenas o bloco do Silver Plus no pré-contratual. Mantém o texto e o link do Seguro Normal.</p>
     <div class="email-fields">
-      <label>Opção a apresentar<select id="email-plan"><option value="silver">Silver Plus (exemplo)</option><option value="other">Outro seguro</option><option value="none">Sem proposta de seguro superior</option></select></label>
+      <label>Seguro a apresentar<select id="email-plan">
+        <option value="none">Só Seguro Normal (habitual)</option>
+        <optgroup label="Fidelidade · com Plus">
+          <option value="Classic Plus">Classic Plus</option>
+          <option value="Silver Plus" selected>Silver Plus</option>
+          <option value="Gold Plus">Gold Plus</option>
+          <option value="Platinum Plus">Platinum Plus</option>
+        </optgroup>
+        <optgroup label="Fidelidade · sem Plus">
+          <option value="Classic">Classic</option>
+          <option value="Silver">Silver</option>
+          <option value="Gold">Gold</option>
+          <option value="Platinum">Platinum</option>
+        </optgroup>
+      </select></label>
       <label id="email-price-field">Preço cotado (€) <span class="muted">· opcional</span><input id="email-price" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
       <label id="email-basis-field" hidden>O preço é<select id="email-basis"><option value="person">Por pessoa</option><option value="total">Total da proposta</option></select></label>
     </div>
-    <div id="email-other" hidden>
-      <label>Nome do seguro<input id="email-name" type="text" maxlength="100" placeholder="Nome indicado na cotação" autocomplete="off"></label>
-      <p class="muted">Usa links partilháveis da documentação do seguro, sem dados pessoais. Confirma que abrem sem sessão iniciada.</p>
+    <p class="muted" id="email-doc-note"></p>
+    <details id="email-extra" class="email-extra">
+      <summary>Acrescentar documento do plano (opcional)</summary>
+      <p class="muted">Usa links partilháveis, sem dados pessoais, que abram sem sessão iniciada.</p>
       <div id="email-documents"></div>
       <button type="button" id="email-add">Adicionar documento</button>
-    </div>
+    </details>
     <label for="email-preview" class="email-preview-label">Texto para o email</label>
     <textarea id="email-preview" rows="9" readonly spellcheck="false"></textarea>
     <p class="muted" id="email-hint"></p>
@@ -140,13 +155,14 @@ $('mode').onclick=e=>{if(!e.target.dataset.mode)return;mode=e.target.dataset.mod
 (() => {
   const box = document.getElementById('texto-email');
   const get = id => box.querySelector('#email-' + id);
-  const plan = get('plan'), price = get('price'), basis = get('basis'), name = get('name');
+  const plan = get('plan'), price = get('price'), basis = get('basis');
   const docs = get('documents'), preview = get('preview'), hint = get('hint');
   const copy = get('copy'), status = get('copied');
-  const silver = [
-    {label:'Exemplo Silver Plus · Certificado e coberturas',url:'https://promo.travelfrontiers.pt/documentos-pre-contratuais/seguro-silver-plus'},
-    {label:'Opção Plus · Nota informativa sobre cancelamento antecipado',url:'https://promo.travelfrontiers.pt/documentos-pre-contratuais/seguro-plus-nota'}
-  ];
+  const documentsByType = {
+    table: {label:'Fidelidade · Quadro de coberturas de referência (AP 317)',url:'https://static1.squarespace.com/static/55e8bfa0e4b0440921dce9a1/t/6a2c449053e0ce5e94c37577/1781286032119/02+-+IPC+%2B+CG317+-+Plus.pdf#page=33'},
+    silver: {label:'Exemplo Silver Plus · Certificado e coberturas',url:'https://promo.travelfrontiers.pt/documentos-pre-contratuais/seguro-silver-plus'},
+    plus: {label:'Opção Plus · Nota informativa sobre cancelamento antecipado',url:'https://promo.travelfrontiers.pt/documentos-pre-contratuais/seguro-plus-nota'}
+  };
   const money = new Intl.NumberFormat('pt-PT',{style:'currency',currency:'EUR'});
   function documentRow() {
     const row = document.createElement('div');
@@ -154,7 +170,6 @@ $('mode').onclick=e=>{if(!e.target.dataset.mode)return;mode=e.target.dataset.mod
     row.innerHTML = '<label>Nome do documento<input type="text" maxlength="120" placeholder="Ex.: Condições do seguro" autocomplete="off"></label><label>Link para o documento<input type="url" maxlength="3000" placeholder="https://…" autocomplete="off"></label><button type="button">Retirar documento</button>';
     row.querySelector('button').addEventListener('click', () => {
       row.remove();
-      if (!docs.children.length) documentRow();
       get('add').focus();
       render();
     });
@@ -173,28 +188,28 @@ $('mode').onclick=e=>{if(!e.target.dataset.mode)return;mode=e.target.dataset.mod
     if (price.validity.badInput || (hasPrice && !price.validity.valid)) {
       return {paragraphs:[],links:[],help:'Indica um preço válido, superior a zero, ou deixa o campo em branco.'};
     }
-    const custom = plan.value === 'other';
-    if (custom && !name.value.trim()) return {paragraphs:[],links:[],help:'Escreve o nome do seguro indicado na cotação.'};
-    let links = silver;
-    if (custom) {
-      links = [];
-      for (const row of docs.children) {
-        const [title, link] = row.querySelectorAll('input');
-        const label = title.value.trim(), raw = link.value.trim();
-        if (!label && !raw) continue;
-        const url = safeLink(raw);
-        if (!label || !url) return {paragraphs:[],links:[],help:'Preenche o nome e um link HTTPS válido para cada documento.'};
-        if (links.some(doc => doc.url === url)) return {paragraphs:[],links:[],help:'Este link já está na lista. Usa um link diferente para cada documento.'};
-        links.push({label,url});
-      }
-      if (!links.length) return {paragraphs:[],links:[],help:'Acrescenta pelo menos um documento deste seguro com o respetivo link.'};
+    const product = plan.value;
+    const isPlus = product.endsWith(' Plus');
+    const silver = product === 'Silver Plus';
+    const links = [silver ? documentsByType.silver : documentsByType.table];
+    if (isPlus) links.push(documentsByType.plus);
+    for (const row of docs.children) {
+      const [title, link] = row.querySelectorAll('input');
+      const label = title.value.trim(), raw = link.value.trim();
+      if (!label && !raw) continue;
+      const url = safeLink(raw);
+      if (!label || !url) return {paragraphs:[],links:[],help:'Preenche o nome e um link HTTPS válido para cada documento.'};
+      if (links.some(doc => doc.url === url)) return {paragraphs:[],links:[],help:'Este link já está na lista. Usa um link diferente para cada documento.'};
+      links.push({label,url});
     }
-    const heading = custom ? 'Opção de seguro facultativa: ' + name.value.trim() : 'Exemplo de seguro superior: Silver Plus';
     const paragraphs = [
-      heading,
-      custom
-        ? 'Se quiseres optar por este seguro, consulta os documentos abaixo para veres as coberturas, os limites e as exclusões.'
-        : 'O Silver Plus é um exemplo de opção superior com proteção mais abrangente em caso de cancelamento antecipado, nos termos da apólice.'
+      'Opção de seguro facultativa: ' + product,
+      isPlus
+        ? 'Este plano inclui a modalidade Plus, com proteção em caso de cancelamento antecipado por motivos previstos nas condições do seguro.'
+        : 'Este plano não inclui a modalidade Plus. Consulta o quadro e as condições da cotação para confirmares as coberturas e os limites.',
+      silver
+        ? 'O certificado abaixo é um exemplo; as condições aplicáveis são as da tua cotação.'
+        : 'O quadro abaixo é de referência e não substitui os documentos da cotação nem o certificado da tua viagem.'
     ];
     if (hasPrice) paragraphs.push('Preço cotado: ' + money.format(price.valueAsNumber) + (basis.value === 'total' ? ' no total.' : ' por pessoa.'));
     paragraphs.push('Esta opção é facultativa e não está incluída automaticamente na reserva. Se tiveres interesse, responde a este email.');
@@ -226,7 +241,12 @@ $('mode').onclick=e=>{if(!e.target.dataset.mode)return;mode=e.target.dataset.mod
     return container.innerHTML;
   }
   function render() {
-    get('other').hidden = plan.value !== 'other';
+    const none = plan.value === 'none';
+    get('extra').hidden = none;
+    get('doc-note').hidden = none;
+    get('doc-note').textContent = plan.value === 'Silver Plus'
+      ? 'Inclui o exemplo do certificado Silver Plus e a nota Plus.'
+      : 'Inclui documentação de referência, não um certificado individual. Podes juntar um link com o documento específico da cotação.';
     get('price-field').hidden = plan.value === 'none';
     get('basis-field').hidden = plan.value === 'none' || !price.value;
     status.textContent = '';
@@ -238,11 +258,12 @@ $('mode').onclick=e=>{if(!e.target.dataset.mode)return;mode=e.target.dataset.mod
     copy.hidden = preview.hidden;
     hint.textContent = value.help;
   }
-  documentRow();
   box.addEventListener('input', render);
   plan.addEventListener('change', () => {
     price.value = '';
     basis.value = 'person';
+    docs.replaceChildren();
+    get('extra').open = false;
     render();
   });
   box.addEventListener('change', render);
