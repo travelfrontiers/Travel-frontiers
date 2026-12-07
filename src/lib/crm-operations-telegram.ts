@@ -63,3 +63,13 @@ export async function notifyPostTripFollowup(){
   await telegram(c.token,"sendMessage",{chat_id:Number(c.chat),text:"Uma resposta ao pós-viagem precisa de atenção. Vê a tarefa «Dar seguimento ao feedback pós-viagem» no CRM."});
  }catch{console.error("Post-trip Telegram notification failed");}
 }
+
+// Do not forward the visitor's name, address or message text to Telegram.
+export async function notifyForumComment(postId:string){
+ const c=config();
+ if(!c||!(/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(postId)))return;
+ const url="https://www.travelfrontiers.pt/forum/post.html?id="+encodeURIComponent(postId);
+ try{
+  await telegram(c.token,"sendMessage",{chat_id:Number(c.chat),text:"Novo comentário no Fórum Travel Frontiers, a aguardar moderação. Consulta a submissão no Formspree.\n"+url,link_preview_options:{is_disabled:true}});
+ }catch{console.error("Forum Telegram notification failed");}
+}
