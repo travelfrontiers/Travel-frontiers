@@ -4,12 +4,12 @@ const documents = [
   { slug: "fin", filename: "FIN-GupiTravel.pdf", label: "FIN · Ficha de Informação Normalizada", group: "travel" },
   { slug: "condicoes-gerais", filename: "Condicoes-Gerais-de-Venda-GupiTravel-2026.pdf", label: "Condições gerais de venda", group: "travel" },
   { slug: "seguro-basic", filename: "Garantias-e-Capitais-Seguro-Basic.pdf", label: "Seguro Normal · Garantias e capitais", group: "insurance" },
-  { slug: "seguro-silver-plus", filename: "Silver-Plus.pdf", label: "Seguro Plus · Certificado e coberturas (Silver Plus)", group: "insurance" },
-  { slug: "seguro-plus-nota", filename: "doc_civ153.pdf", label: "Seguro Plus · Nota informativa sobre cancelamento antecipado", group: "insurance" },
+  { slug: "seguro-silver-plus", filename: "Silver-Plus.pdf", label: "Exemplo Silver Plus · Certificado e coberturas", group: "insurance" },
+  { slug: "seguro-plus-nota", filename: "doc_civ153.pdf", label: "Opção Plus · Nota informativa sobre cancelamento antecipado", group: "insurance" },
   { slug: "iban", filename: "IbanGupiTravel.pdf", label: "IBAN da GupiTravel", group: "payment" },
 ] as const;
 const origin = "https://promo.travelfrontiers.pt/documentos-pre-contratuais/";
-export const precontractInsuranceNote = "Existem duas opções: Normal e Plus. O Plus inclui as coberturas do Normal e acrescenta cancelamento antecipado, nas condições da apólice. Consulta o orçamento para saber qual se aplica à tua viagem.";
+export const precontractInsuranceNote = "A documentação de referência é a do Seguro Normal. O Silver Plus é um exemplo de opção superior. Receber estes documentos não significa que o seguro superior tenha sido contratado.";
 const groups = [
   { id: "travel", title: "Documentos da viagem" },
   { id: "insurance", title: "Seguros de viagem" },
