@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClient, useCurrentUser } from "sanity";
 import { ArrowUpRight, Check, Copy, Moon, Sun, CalendarDays, FileWarning, Inbox, ListTodo, Plane, Send, ShieldCheck, Users } from "lucide-react";
 import styles from "./crm-studio-tool.module.css";
@@ -16,6 +16,7 @@ import CrmBilling from "./crm-billing";
 import CrmPostTrip from "./crm-post-trip";
 import TripClientSelect from "./crm-trip-client-select";
 import CrmProposals from "./crm-proposals";
+import { requestProposalAction, requestProposalStatus, type LeadProposalLink } from "@/lib/crm-lead-proposals";
 import { deliveryTaskId } from "@/lib/crm-reservation-flow";
 import { ReservationFlow, type FlowEmail } from "./crm-reservation-flow";
 import CrmEmailPanel from "./crm-email-panel";
@@ -208,6 +209,10 @@ export default function CrmStudioTool() {
   }
   const [token, setToken] = useState("");
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [leadLinks, setLeadLinks] = useState<Record<string, { recent: LeadProposalLink[]; active?: LeadProposalLink }>>({});
+  const [requestOrigin, setRequestOrigin] = useState<{ id: string; label: string; top: number; left: number } | null>(null);
+  const pipelineBoard = useRef<HTMLDivElement>(null);
+  const returnScroll = useRef<{ top: number; left: number } | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [documents, setDocuments] = useState<ClientDocument[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -288,6 +293,7 @@ export default function CrmStudioTool() {
   const boardVisible = view === "trips" && focused?.type !== "trip" && tripLayout === "board" && !showArchivedTrips;
 
   function goToView(nextView: View) {
+    setRequestOrigin(null);
     setFocused(null);
     setView(nextView);
   }
@@ -334,7 +340,10 @@ export default function CrmStudioTool() {
       if (!clientsResponse.ok) throw new Error(clientsResult.error || "Não foi possível carregar os clientes.");
       if (!tripsResponse.ok) throw new Error(tripsResult.error || "Não foi possível carregar as viagens.");
       if (!documentsResponse.ok) throw new Error(documentsResult.error || "Não foi possível carregar os documentos.");
-      setLeads(leadsResult.leads as Lead[]);
+      const records = leadsResult.leads as (Lead & { recent_proposals?: LeadProposalLink[]; active_proposals?: LeadProposalLink[] })[];
+      setLeadLinks(Object.fromEntries(records.filter(record => Array.isArray(record.recent_proposals) && Array.isArray(record.active_proposals))
+        .map(record => [record.id, { recent: record.recent_proposals!, active: record.active_proposals![0] }])));
+      setLeads(records.map(({ recent_proposals: _recent, active_proposals: _active, ...lead }) => lead));
       setClients(clientsResult.clients as Client[]);
       setTrips(tripsResult.trips as Trip[]);
       setDocuments(documentsResult.documents as ClientDocument[]);
@@ -555,6 +564,46 @@ export default function CrmStudioTool() {
     setProposalContext(null); setProposalId(""); setProposalStatusFilter(""); setProposalTripId(id); goToView("proposals");
   }
   function newProposal(context: EntityContext) { setSelected(null);setProposalId("");setProposalStatusFilter("");setProposalTripId("");setProposalContext(context);goToView("proposals"); }
+  function proposalFromRequest(lead: Lead, proposalId = "") {
+    const origin = { id: lead.id, label: [lead.full_name, lead.destination].filter(Boolean).join(" · "),
+      top: window.scrollY, left: pipelineBoard.current?.scrollLeft ?? 0 };
+    setSelected(null);
+    setProposalId(proposalId);
+    setProposalStatusFilter("");
+    setProposalTripId("");
+    setProposalContext(proposalId ? null : { type: "lead", id: lead.id, label: lead.full_name });
+    goToView("proposals");
+    setRequestOrigin(origin);
+    window.scrollTo(0, 0);
+  }
+  function returnToRequest() {
+    if (!requestOrigin) return;
+    returnScroll.current = requestOrigin;
+    const lead = leads.find(item => item.id === requestOrigin.id);
+    goToView("pipeline");
+    setSaved(false);
+    setSelected(lead ?? null);
+    if (!lead) setError("O pedido já não está disponível.");
+  }
+  useLayoutEffect(() => {
+    if (view !== "pipeline" || !returnScroll.current) return;
+    const { top, left } = returnScroll.current;
+    returnScroll.current = null;
+    if (pipelineBoard.current) pipelineBoard.current.scrollLeft = left;
+    window.scrollTo(0, top);
+    document.getElementById("lead-title")?.focus({ preventScroll: true });
+  }, [view]);
+  function leadNextAction(lead: Lead) {
+    const activeTrip = trips.find(item => item.lead_id === lead.id && !item.archived_at && item.status !== "cancelled");
+    const links = leadLinks[lead.id];
+    if (!links && !(lead.status === "won" && activeTrip)) return null;
+    return requestProposalAction(lead.status, links?.active, activeTrip?.id);
+  }
+  function runLeadAction(lead: Lead, action: NonNullable<ReturnType<typeof leadNextAction>>) {
+    if (action.type === "trip") openTrip(action.id);
+    else proposalFromRequest(lead, action.type === "proposal" ? action.id : "");
+  }
+
   function showHistory(context: EntityContext | null) {setSelected(null);setActivityContext(context);goToView("activity");}
   useEffect(()=>{if(!focused||loading||focused.type==="client")return;const id=focused.taskId?"task-title-"+focused.taskId:focused.type+"-"+focused.id;
     const element=document.getElementById(id);if(element){element.scrollIntoView({behavior:"smooth",block:"center"});element.focus({preventScroll:true});}
@@ -595,6 +644,7 @@ export default function CrmStudioTool() {
   }
 
   function manualLeadSaved(lead: Lead) {
+    if (!leads.some(item => item.id === lead.id)) setLeadLinks(current => ({ ...current, [lead.id]: { recent: [] } }));
     setLeads(current => [lead, ...current.filter(item => item.id !== lead.id)]);
     setShowLeadForm(false);
     setEditingLeadId("");
@@ -1167,7 +1217,7 @@ export default function CrmStudioTool() {
         {loading && <p className="rounded-xl bg-white p-8 text-sm text-slate-500">A carregar CRM…</p>}
 
         {!loading && focused && focused.type !== "trip" && focused.type !== "client" && <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3"><p className="text-sm text-orange-800">A mostrar a ficha selecionada.</p><button className="text-sm font-semibold underline" onClick={()=>setFocused(null)}>Ver todas as fichas</button></div>}
-        {!loading && view === "proposals" && <CrmProposals key={proposalTripId + ":" + proposalStatusFilter} initialStatus={proposalStatusFilter} authorizedFetch={authorizedFetch} clients={clients} leads={leads} trips={trips} initialId={proposalId} tripFilter={proposalTripId} initialContext={proposalContext} onChanged={refreshAfterFinance} onOpen={openTarget} onHistory={showHistory}/>}
+        {!loading && view === "proposals" && <CrmProposals key={proposalTripId + ":" + proposalStatusFilter + ":" + (requestOrigin?.id ?? "")} requestOrigin={requestOrigin ? { label: requestOrigin.label, onBack: returnToRequest } : undefined} initialStatus={proposalStatusFilter} authorizedFetch={authorizedFetch} clients={clients} leads={leads} trips={trips} initialId={proposalId} tripFilter={proposalTripId} initialContext={proposalContext} onChanged={refreshAfterFinance} onOpen={openTarget} onHistory={showHistory}/>}
         {!loading && view === "email-templates" && <CrmEmailTemplateEditor authorizedFetch={authorizedFetch} />}
         {!loading && view === "templates" && <CrmChecklistTemplates authorizedFetch={authorizedFetch} onChanged={quietRefresh}/>}
         {!loading && view === "activity" && <CrmActivity key={activityContext?.id||"all"} authorizedFetch={authorizedFetch} context={activityContext} onOpen={openTarget}/>}
@@ -1276,9 +1326,14 @@ export default function CrmStudioTool() {
               <span className="block text-sm text-slate-600">{lead.destination || "Destino por definir"} · {leadStatuses.find(status => status.id === lead.status)?.label}</span>
             </button></li>)}
             {!visibleLeads.length && <li className="text-sm text-slate-600">Sem pedidos arquivados para estes filtros.</li>}
-          </ul> : <div aria-label="Quadro Kanban de pedidos" className="grid auto-cols-[minmax(270px,310px)] grid-flow-col grid-rows-1 gap-4 overflow-x-auto pb-4">{leadStatuses.map((status) => {
+          </ul> : <div ref={pipelineBoard} aria-label="Quadro Kanban de pedidos" className="grid auto-cols-[minmax(270px,310px)] grid-flow-col grid-rows-1 gap-4 overflow-x-auto pb-4">{leadStatuses.map((status) => {
             const columnLeads = visibleLeads.filter((lead) => lead.status === status.id);
-            return <section key={status.id} aria-label={status.label} onDragOver={(event) => { event.preventDefault(); setDropTargetStatus(status.id); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetStatus((current) => current === status.id ? null : current); }} onDrop={(event) => { event.preventDefault(); const leadId = event.dataTransfer.getData("text/plain") || draggingLeadId; if (leadId) void moveLead(leadId, status.id); setDropTargetStatus(null); }} className={`min-h-[440px] rounded-2xl border p-3 transition-colors ${dropTargetStatus === status.id ? "border-orange-700 bg-orange-50 ring-2 ring-orange-700/20" : "border-slate-200 bg-slate-100/70"}`}><div className="mb-3 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{status.label}</h3><span className="rounded-full bg-white px-2.5 py-1 text-xs text-slate-600">{columnLeads.length}</span></div><div className="space-y-3">{columnLeads.map((lead) => <article key={lead.id} id={"crm-lead-card-" + lead.id} draggable={movingLeadId !== lead.id} onDragStart={(event) => { setDraggingLeadId(lead.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", lead.id); }} onDragEnd={() => { setDraggingLeadId(null); setDropTargetStatus(null); }} className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-orange-700 hover:shadow ${draggingLeadId === lead.id ? "opacity-50" : ""} ${movingLeadId === lead.id ? "opacity-60" : "cursor-grab active:cursor-grabbing"}`}><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => { setSelected(lead); setSaved(false); }} className="min-w-0 text-left"><span className="block truncate font-semibold text-slate-900">{lead.full_name}</span><span className="mt-1 block truncate text-sm text-slate-600">{lead.destination || "Destino por definir"}</span></button><span aria-hidden="true" className="text-slate-300">⠿</span></div><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500"><span>{lead.adults} {lead.adults === 1 ? "adulto" : "adultos"}{lead.children_ages.length ? ` · ${lead.children_ages.length} criança(s)` : ""}</span>{lead.date_flexible && <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">Datas flexíveis</span>}{lead.budget && <span>{budgetLabels[lead.budget] || lead.budget}</span>}</div><p className="mt-3 text-xs text-slate-400">{dateLabel(lead.created_at)}</p><label className="mt-3 block text-xs font-medium text-slate-500">Mover para<select value={lead.status} disabled={movingLeadId === lead.id} onChange={(event) => void moveLead(lead.id, event.target.value as LeadStatus)} aria-label={`Mover ${lead.full_name} para outra fase`} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-orange-700 focus:outline-none">{leadStatuses.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label></article>)}{columnLeads.length === 0 && <div className={`rounded-xl border border-dashed p-4 text-center text-xs ${dropTargetStatus === status.id ? "border-orange-500 bg-white text-orange-800" : "border-slate-300 text-slate-400"}`}>{dropTargetStatus === status.id ? "Larga aqui para mover" : "Sem pedidos nesta fase"}</div>}</div></section>;
+            return <section key={status.id} aria-label={status.label} onDragOver={(event) => { event.preventDefault(); setDropTargetStatus(status.id); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetStatus((current) => current === status.id ? null : current); }} onDrop={(event) => { event.preventDefault(); const leadId = event.dataTransfer.getData("text/plain") || draggingLeadId; if (leadId) void moveLead(leadId, status.id); setDropTargetStatus(null); }} className={`min-h-[440px] rounded-2xl border p-3 transition-colors ${dropTargetStatus === status.id ? "border-orange-700 bg-orange-50 ring-2 ring-orange-700/20" : "border-slate-200 bg-slate-100/70"}`}><div className="mb-3 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{status.label}</h3><span className="rounded-full bg-white px-2.5 py-1 text-xs text-slate-600">{columnLeads.length}</span></div><div className="space-y-3">{columnLeads.map((lead) => <article key={lead.id} id={"crm-lead-card-" + lead.id} draggable={movingLeadId !== lead.id} onDragStart={(event) => { setDraggingLeadId(lead.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", lead.id); }} onDragEnd={() => { setDraggingLeadId(null); setDropTargetStatus(null); }} className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-orange-700 hover:shadow ${draggingLeadId === lead.id ? "opacity-50" : ""} ${movingLeadId === lead.id ? "opacity-60" : "cursor-grab active:cursor-grabbing"}`}><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => { setSelected(lead); setSaved(false); }} className="min-w-0 text-left"><span className="block truncate font-semibold text-slate-900">{lead.full_name}</span><span className="mt-1 block truncate text-sm text-slate-600">{lead.destination || "Destino por definir"}</span></button><span aria-hidden="true" className="text-slate-300">⠿</span></div><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500"><span>{lead.adults} {lead.adults === 1 ? "adulto" : "adultos"}{lead.children_ages.length ? ` · ${lead.children_ages.length} criança(s)` : ""}</span>{lead.date_flexible && <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">Datas flexíveis</span>}{lead.budget && <span>{budgetLabels[lead.budget] || lead.budget}</span>}</div><p className="mt-3 text-xs text-slate-400">{dateLabel(lead.created_at)}</p><label className="mt-3 block text-xs font-medium text-slate-500">Mover para<select value={lead.status} disabled={movingLeadId === lead.id} onChange={(event) => void moveLead(lead.id, event.target.value as LeadStatus)} aria-label={`Mover ${lead.full_name} para outra fase`} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-orange-700 focus:outline-none">{leadStatuses.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>{(() => {
+              const action = leadNextAction(lead);
+              return action && <button type="button" disabled={movingLeadId !== null}
+                className="mt-3 min-h-10 rounded-lg border border-orange-200 bg-orange-50 px-3 text-left text-xs font-semibold text-orange-900 disabled:opacity-50"
+                onClick={() => runLeadAction(lead, action)}>{action.label}</button>;
+            })()}</article>)}{columnLeads.length === 0 && <div className={`rounded-xl border border-dashed p-4 text-center text-xs ${dropTargetStatus === status.id ? "border-orange-500 bg-white text-orange-800" : "border-slate-300 text-slate-400"}`}>{dropTargetStatus === status.id ? "Larga aqui para mover" : "Sem pedidos nesta fase"}</div>}</div></section>;
           })}</div>}
         </>}
 
@@ -1713,22 +1768,66 @@ export default function CrmStudioTool() {
       </section>
 
       {selected && <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside role="dialog" aria-modal="true" aria-labelledby="lead-title" className="h-full w-full max-w-xl overflow-y-auto bg-white p-6 shadow-2xl sm:p-8">
-        <div className="flex items-start justify-between gap-4"><div><p className="text-sm text-slate-500">{selected.archived_at ? "Pedido arquivado" : "Pedido de viagem"}</p><h2 id="lead-title" className="mt-1 text-2xl font-bold">{selected.full_name}</h2></div><button type="button" onClick={() => setSelected(null)} className="rounded-full border border-slate-300 px-3 py-1 text-sm" aria-label="Fechar detalhes">Fechar</button></div>
+        <div className="flex items-start justify-between gap-4"><div><p className="text-sm text-slate-500">{selected.archived_at ? "Pedido arquivado" : "Pedido de viagem"}</p><h2 id="lead-title" tabIndex={-1} className="mt-1 text-2xl font-bold">{selected.full_name}</h2></div><button type="button" onClick={() => setSelected(null)} className="rounded-full border border-slate-300 px-3 py-1 text-sm" aria-label="Fechar detalhes">Fechar</button></div>
         {error && <p role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        <section aria-label="Tratar deste pedido" className="mt-4 space-y-3 rounded-xl border border-orange-200 bg-orange-50 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">{selected.destination || "Destino por definir"} · {leadStatuses.find(stage => stage.id === selected.status)?.label}</p>
+              <p className="mt-1 text-sm text-slate-700">{selected.follow_up_date ? "Próximo contacto: " + dateLabel(selected.follow_up_date) : "Sem próximo contacto marcado"}</p>
+              <p className="mt-1 text-sm text-slate-700">{[selected.departure_date && dateLabel(selected.departure_date), selected.return_date && dateLabel(selected.return_date)].filter(Boolean).join(" a ") || selected.travel_period || "Datas por definir"} · {selected.adults} adulto(s){selected.children_ages.length ? " · " + selected.children_ages.length + " criança(s)" : ""} · {selected.budget ? budgetLabels[selected.budget] || selected.budget : "Orçamento por definir"}</p>
+            </div>
+            {!selected.archived_at && (() => {
+              const action = leadNextAction(selected);
+              return action && <button type="button" className="min-h-11 rounded-xl bg-orange-800 px-4 text-sm font-semibold text-white" onClick={() => runLeadAction(selected, action)}>{action.label}</button>;
+            })()}
+          </div>
+          {!leadLinks[selected.id] && <p className="text-sm text-slate-700">Não foi possível carregar as propostas deste pedido. Podes consultá-las em Propostas.</p>}
+          {leadLinks[selected.id] && (() => {
+            const { recent, active } = leadLinks[selected.id];
+            const proposals = active && !recent.some(p => p.id === active.id) ? [active,...recent] : recent;
+            return proposals.length > 0 && <div className="border-t border-orange-200 pt-2">
+              <h3 className="text-xs font-semibold text-slate-700">Propostas deste pedido</h3>
+              <ul className="mt-1 space-y-1">{proposals.map(proposal => <li key={proposal.id}>
+                <button type="button" className="min-h-10 break-words text-left text-sm text-orange-900 underline" onClick={() => proposalFromRequest(selected, proposal.id)}>
+                  {proposal.title} · {requestProposalStatus[proposal.status]} · v{proposal.current_version}
+                </button>
+              </li>)}</ul>
+            </div>;
+          })()}
+          {trips.filter(item => item.lead_id === selected.id).map(item => <button key={item.id} type="button" className="block min-h-10 text-left text-sm text-orange-900 underline"
+            onClick={() => openTrip(item.id)}>Abrir viagem · {item.reference || item.destination || "Viagem"}{item.archived_at ? " · Arquivada" : ""}</button>)}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={archiveButton} onClick={() => {
+              const panel = document.getElementById("lead-email-panel");
+              panel?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
+              panel?.scrollIntoView({ block: "start" });
+            }}>Ver emails</button>
+            <button type="button" className={archiveButton} onClick={() => showHistory({ type: "lead", id: selected.id, label: selected.full_name })}>Histórico</button>
+            {!selected.archived_at && leadLinks[selected.id]?.active && selected.status !== "lost" && selected.status !== "won" &&
+              <button type="button" className={archiveButton} onClick={() => proposalFromRequest(selected)}>Nova proposta</button>}
+            {!selected.archived_at && selected.status === "won" && !trips.some(item => item.lead_id === selected.id) &&
+              <button type="button" className={archiveButton} disabled={saving} onClick={() => void convertLead(selected)}>Criar viagem e checklist</button>}
+          </div>
+        </section>
         <dl className="mt-6 grid grid-cols-2 gap-4 text-sm"><div className="col-span-2"><dt className="text-slate-500">Email</dt><dd>{selected.email ? <a className="font-medium text-orange-800 underline" href={`mailto:${selected.email}`}>{selected.email}</a> : "Por preencher"}</dd></div><div><dt className="text-slate-500">Origem</dt><dd className="font-medium">{isManualLeadSource(selected.source) ? manualLeadSources[selected.source] : selected.source === "public_form" ? "Formulário" : "Outro"}</dd></div>{selected.phone && <div><dt className="text-slate-500">Telefone</dt><dd><a className="font-medium" href={`tel:${selected.phone}`}>{selected.phone}</a></dd></div>}<div><dt className="text-slate-500">Idioma</dt><dd className="font-medium">{selected.language.toUpperCase()}</dd></div>{selected.destination && <div className="col-span-2"><dt className="text-slate-500">Destino</dt><dd className="font-medium">{selected.destination}</dd></div>}<div><dt className="text-slate-500">Partida</dt><dd className="font-medium">{selected.departure_date || "Por definir"}</dd></div><div><dt className="text-slate-500">Regresso</dt><dd className="font-medium">{selected.return_date || "Por definir"}</dd></div><div><dt className="text-slate-500">Flexibilidade nas datas</dt><dd className="font-medium">{selected.date_flexible ? "Sim" : "Não"}</dd></div>{selected.travel_period && <div><dt className="text-slate-500">Período aproximado</dt><dd className="font-medium">{selected.travel_period}</dd></div>}<div><dt className="text-slate-500">Viajantes</dt><dd className="font-medium">{selected.adults} adultos · {selected.children_ages.length} crianças{selected.children_ages.length ? ` (${selected.children_ages.join(", ")} anos)` : ""}</dd></div><div><dt className="text-slate-500">Orçamento / pessoa</dt><dd className="font-medium">{selected.budget ? budgetLabels[selected.budget] || selected.budget : "—"}</dd></div>{selected.travel_style && <div className="col-span-2"><dt className="text-slate-500">Estilo de viagem</dt><dd className="font-medium">{selected.travel_style}</dd></div>}{selected.notes && <div className="col-span-2"><dt className="text-slate-500">Mais detalhes</dt><dd className="whitespace-pre-wrap font-medium">{selected.notes}</dd></div>}</dl>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <button type="button" className={archiveButton} disabled={saving} onClick={() => void changeArchive(selected, "leads")}>{selected.archived_at ? "Restaurar pedido" : "Arquivar pedido"}</button>
-          <button type="button" className={archiveButton + " border-red-200 text-red-700"} disabled={saving || trips.some(trip => trip.lead_id === selected.id)} onClick={() => void deleteLead(selected)}>Apagar pedido</button>
-        </div>
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer font-semibold">Outras ações</summary>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className={archiveButton} disabled={saving} onClick={() => void changeArchive(selected, "leads")}>{selected.archived_at ? "Restaurar pedido" : "Arquivar pedido"}</button>
+            <button type="button" className={archiveButton + " border-red-200 text-red-700"} disabled={saving || trips.some(trip => trip.lead_id === selected.id)} onClick={() => void deleteLead(selected)}>Apagar pedido</button>
+            {!selected.archived_at && !selected.client_id && <button type="button" className={archiveButton} disabled={saving} onClick={() => void createClientFromLead(selected)}>Criar cliente a partir do pedido</button>}
+            {selected.client_id && <button type="button" className={archiveButton} onClick={() => openTarget({type:"client",id:selected.client_id!})}>Abrir ficha do cliente</button>}
+          </div>
+        </details>
         {isManualLeadSource(selected.source) && !selected.archived_at && <div className="mt-4">
           {editingLeadId === selected.id ? <CrmManualLeadForm<Lead> key={selected.id} clients={clients} existing={selected} authorizedFetch={authorizedFetch}
             onCancel={() => setEditingLeadId("")} onSaved={manualLeadSaved} /> :
             <button type="button" className={archiveButton} onClick={() => setEditingLeadId(selected.id)}>Editar dados do pedido</button>}
         </div>}
-        {trips.some(trip => trip.lead_id === selected.id) && <p className="mt-2 text-sm text-slate-500">Este pedido tem uma viagem associada e pode ser arquivado.</p>}
-        <div className="mt-5 flex flex-wrap gap-2">{!selected.archived_at && <button className="rounded-full border border-slate-300 px-4 py-2 text-sm" onClick={()=>newProposal({type:"lead",id:selected.id,label:selected.full_name})}>Nova proposta</button>}<button className="rounded-full border border-slate-300 px-4 py-2 text-sm" onClick={()=>showHistory({type:"lead",id:selected.id,label:selected.full_name})}>Histórico</button></div>{!selected.archived_at && <><div className="mt-6 rounded-xl border border-orange-100 bg-orange-50 p-4"><p className="text-sm text-slate-700">Podes criar o cliente com os dados deste pedido; nome, email, telefone e idioma são copiados automaticamente.</p><button type="button" disabled={saving || Boolean(selected.client_id)} onClick={() => void createClientFromLead(selected)} className="mt-3 rounded-full border border-orange-800 px-5 py-2.5 text-sm font-semibold text-orange-800 hover:bg-white disabled:cursor-not-allowed disabled:opacity-60">{saving ? "A guardar…" : selected.client_id ? "Cliente já associado" : "Criar cliente a partir do pedido"}</button></div>
-        <div className="mt-6"><CrmEmailPanel key={selected.id} authorizedFetch={authorizedFetch} scope="lead" id={selected.id} /></div>
-        <form key={selected.id + ":" + (selected.follow_up_date ?? "")} onSubmit={saveLead} className="mt-8 space-y-5 border-t border-slate-200 pt-6"><label className="block space-y-2 text-sm font-semibold">Fase comercial<select name="status" defaultValue={selected.status} className={inputClass}>{leadStatuses.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}</select></label><label className="block space-y-2 text-sm font-semibold">Próximo contacto<input name="follow_up_date" type="date" defaultValue={selected.follow_up_date || ""} className={inputClass} /><span className="text-xs font-normal text-slate-500">Aparece no Dashboard e no calendário.</span></label>{selected.status === "lost" && <label className="block space-y-2 text-sm font-semibold">Motivo de perda<textarea name="lost_reason" defaultValue={selected.lost_reason || ""} rows={2} maxLength={500} className={inputClass} /></label>}<label className="block space-y-2 text-sm font-semibold">Notas internas<textarea name="internal_notes" defaultValue={selected.internal_notes || ""} rows={5} maxLength={4000} className={inputClass} placeholder="Acompanhamento e próximos passos" /></label>{saved && <p role="status" className="text-sm text-orange-800">Alterações guardadas.</p>}<div className="flex flex-wrap gap-3"><button disabled={saving} className="rounded-full bg-orange-800 px-6 py-3 font-semibold text-white hover:bg-orange-900 disabled:opacity-60">{saving ? "A guardar…" : "Guardar alterações"}</button>{selected.status === "won" && !trips.some((trip) => trip.lead_id === selected.id) && <button type="button" disabled={saving} onClick={() => void convertLead(selected)} className="rounded-full border border-orange-800 px-5 py-3 font-semibold text-orange-800 hover:bg-orange-50 disabled:opacity-60">Criar viagem e checklist</button>}</div></form></>}
+        <div id="lead-email-panel" className="mt-6"><CrmEmailPanel key={selected.id} authorizedFetch={authorizedFetch} scope="lead" id={selected.id} /></div>
+        {!selected.archived_at && <>
+        <form key={selected.id + ":" + (selected.follow_up_date ?? "")} onSubmit={saveLead} className="mt-8 space-y-5 border-t border-slate-200 pt-6"><label className="block space-y-2 text-sm font-semibold">Fase comercial<select name="status" defaultValue={selected.status} className={inputClass}>{leadStatuses.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}</select></label><label className="block space-y-2 text-sm font-semibold">Próximo contacto<input name="follow_up_date" type="date" defaultValue={selected.follow_up_date || ""} className={inputClass} /><span className="text-xs font-normal text-slate-500">Aparece no Dashboard e no calendário.</span></label>{selected.status === "lost" && <label className="block space-y-2 text-sm font-semibold">Motivo de perda<textarea name="lost_reason" defaultValue={selected.lost_reason || ""} rows={2} maxLength={500} className={inputClass} /></label>}<label className="block space-y-2 text-sm font-semibold">Notas internas<textarea name="internal_notes" defaultValue={selected.internal_notes || ""} rows={5} maxLength={4000} className={inputClass} placeholder="Acompanhamento e próximos passos" /></label>{saved && <p role="status" className="text-sm text-orange-800">Alterações guardadas.</p>}<div className="flex flex-wrap gap-3"><button disabled={saving} className="rounded-full bg-orange-800 px-6 py-3 font-semibold text-white hover:bg-orange-900 disabled:opacity-60">{saving ? "A guardar…" : "Guardar alterações"}</button></div></form></>}
       </aside></div>}
     </main>
   );
