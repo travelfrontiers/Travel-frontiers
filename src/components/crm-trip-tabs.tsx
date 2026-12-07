@@ -6,7 +6,7 @@ const groups = [
   { label: "Reserva", sections: [["travelers", "Viajantes"], ["flights", "Voos"], ["hotels", "Hotéis"], ["services", "Outros serviços"]] },
   { label: "Financeiro", sections: [["payments", "Pagamentos"], ["billing", "Faturação"], ["commission", "Comissão"], ["insurance", "Seguros"]] },
   { label: "Documentos", sections: [["documents", "Documentos"]] },
-  { label: "Acompanhamento", sections: [["tasks", "Tarefas"], ["communications", "Comunicações e alertas"], ["history", "Histórico"]] },
+  { label: "Acompanhamento", sections: [["tasks", "Tarefas"], ["communications", "Comunicações e alertas"], ["posttrip", "Pós-viagem"], ["history", "Histórico"]] },
 ] as const;
 export type TripTab = typeof groups[number]["sections"][number][0];
 export type TripFinanceTab = Extract<TripTab, "payments" | "commission">;

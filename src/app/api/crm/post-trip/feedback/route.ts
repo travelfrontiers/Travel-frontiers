@@ -1,0 +1,39 @@
+import {after,type NextRequest} from "next/server";
+import {notifyPostTripFollowup} from "@/lib/crm-operations-telegram";
+import {supabaseAdminConfig} from "@/lib/crm-api";
+import {rpc,rows} from "@/lib/crm-office-api";
+import {validToken,tokenHash,profile} from "@/lib/crm-post-trip";
+export const runtime="nodejs";
+const html=(content:string,status=200)=>new Response(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Pós-viagem | Travel Frontiers</title><style>body{background:#fff7ed;color:#17212c;font:16px/1.5 system-ui,sans-serif;margin:0;padding:16px}main{box-sizing:border-box;max-width:560px;margin:12px auto;background:#fff;border:1px solid #fed7aa;border-top:4px solid #f97316;border-radius:16px;padding:24px}label,select,textarea{display:block;width:100%;margin-bottom:10px}select,textarea{box-sizing:border-box;padding:8px;font:inherit;border:1px solid #64748b;border-radius:6px}label.inline,input[type=checkbox]{display:inline;width:auto}button{margin-top:16px;background:#f97316;color:#251509;border:0;border-radius:24px;font:700 16px system-ui;padding:12px 20px;cursor:pointer}a{color:#9a3412}</style></head><body><main><h1>Como correu a tua viagem?</h1>${content}</main></body></html>`,{status,headers:{
+ "Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+}});
+const expired=()=>html("<p>Este link já foi usado, expirou ou não é válido.</p>",404);
+const unavailable=()=>html("<p>O formulário está temporariamente indisponível. Tenta novamente mais tarde.</p>",503);
+const ratings=(name:string,label:string)=>`<label>${label}<select name="${name}" required><option value="">Escolhe uma nota</option><option value="1">1 · Muito fraco</option><option value="2">2 · Fraco</option><option value="3">3 · Razoável</option><option value="4">4 · Bom</option><option value="5">5 · Excelente</option></select></label>`;
+export async function GET(req:NextRequest){
+ const t=req.nextUrl.searchParams.get("t"), db=supabaseAdminConfig();
+ if(!validToken(t))return expired();if(!db)return unavailable();
+ try{
+  const [record]=await rows<{submitted_at:string|null;expires_at:string;invited_at:string|null;dispatch:string|null}>(db,"crm_post_trip",new URLSearchParams({select:"submitted_at,expires_at,invited_at,dispatch",token_hash:"eq."+tokenHash(t)}));
+  if(!record||record.submitted_at||Date.parse(record.expires_at)<=Date.now()||(!record.invited_at&&record.dispatch!=="invite"))return expired();
+  return html(`<p>A resposta é privada e ajuda a Travel Frontiers a melhorar. Não incluas dados de passaporte, de pagamento ou outros dados pessoais nos comentários.</p><form method="post" action="/api/crm/post-trip/feedback"><input type="hidden" name="t" value="${t}">${ratings("service","Como avaliaste o nosso acompanhamento?")}${ratings("trip","Como avaliaste a viagem no geral?")}<label>O que correu melhor? (opcional)<textarea name="liked" rows="3" maxlength="1500"></textarea></label><label>O que mudarias? (opcional)<textarea name="improvement" rows="3" maxlength="1500"></textarea></label><label class="inline"><input name="contact" type="checkbox" value="yes"> Gostava que me contactassem</label><br><button type="submit">Enviar feedback privado</button></form><p><a href="${profile}">Prefiro deixar uma avaliação pública no Trustpilot</a></p>`);
+ }catch{return unavailable();}
+}
+export async function POST(req:NextRequest){
+ const db=supabaseAdminConfig();if(!db)return unavailable();
+ try{
+  if(!req.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded"))return html("<p>Pedido inválido.</p>",400);
+  const bytes=Number(req.headers.get("content-length")||"0");
+  if(bytes>40000)return html("<p>O comentário é demasiado longo.</p>",413);
+  const reader=req.body?.getReader();if(!reader)return html("<p>Pedido inválido.</p>",400);
+  const decoder=new TextDecoder();let size=0,raw="";
+  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>40000){await reader.cancel();return html("<p>O comentário é demasiado longo.</p>",413);}raw+=decoder.decode(value,{stream:true});}
+  const data=new URLSearchParams(raw+decoder.decode());
+  const t=data.get("t");if(!validToken(t))return expired();
+  const service=data.get("service")||"",trip=data.get("trip")||"",liked=(data.get("liked")||"").trim(),improvement=(data.get("improvement")||"").trim();
+  if(!/^[1-5]$/.test(service)||!/^[1-5]$/.test(trip)||liked.length>1500||improvement.length>1500)return html("<p>Revê as notas e os comentários e volta a enviar.</p>",400);
+  const ok=await rpc<boolean>(db,"crm_post_trip_answer",{p_hash:tokenHash(t),p_service:Number(service),p_trip:Number(trip),p_liked:liked,p_improvement:improvement,p_contact:data.get("contact")==="yes"});
+  if(ok&&(Number(service)<=2||Number(trip)<=2||data.get("contact")==="yes"))after(notifyPostTripFollowup);
+  return ok?html(`<p>Obrigado! O teu feedback ficou registado em privado.</p><p><a href="${profile}">Deixar uma avaliação pública no Trustpilot</a></p>`):expired();
+ }catch{return unavailable();}
+}

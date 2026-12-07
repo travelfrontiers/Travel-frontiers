@@ -13,6 +13,7 @@ import CrmClientDrawer from "./crm-client-drawer";
 import { activeClientTravel, clientPage, directoryDocumentFlags, latestDocumentExpiries, matchesClientSearch } from "@/lib/crm-client-directory";
 import CrmClientBillingFields from "./crm-client-billing-fields";
 import CrmBilling from "./crm-billing";
+import CrmPostTrip from "./crm-post-trip";
 import TripClientSelect from "./crm-trip-client-select";
 import CrmProposals from "./crm-proposals";
 import { deliveryTaskId } from "@/lib/crm-reservation-flow";
@@ -1490,6 +1491,7 @@ export default function CrmStudioTool() {
             </div>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <button type="button" className={archiveButton} onClick={()=>setTripTab("communications")}>Comunicações e roteiro</button>
+              <button type="button" className={archiveButton} onClick={()=>setTripTab("posttrip")}>Pós-viagem</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("tasks")}>Tarefas · {trip.tasks.filter(task=>!task.completed).length} pendentes</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("travelers")}>Viajantes · {new Set([trip.client_id,...(trip.client_ids||[])].filter(Boolean)).size}</button>
             </div>
@@ -1560,6 +1562,9 @@ export default function CrmStudioTool() {
             </CrmTripPanel>
             {tripTab !== "commission" && <CrmTripPanel id={trip.id} tab="commission" active={tripTab}>{null}</CrmTripPanel>}
             {tripTab === "commission" && <CrmTripPanel id={trip.id} tab="payments" active={tripTab}>{null}</CrmTripPanel>}
+            <CrmTripPanel id={trip.id} tab="posttrip" active={tripTab}>
+              <CrmPostTrip key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id}/>
+            </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="billing" active={tripTab}>
               <CrmBilling key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
             </CrmTripPanel>

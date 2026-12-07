@@ -56,3 +56,10 @@ export async function handleOperationsTelegram(db:Config,update:unknown){
   return {uncertain:true};
  }
 }
+
+export async function notifyPostTripFollowup(){
+ const c=config();if(!c)return;
+ try{
+  await telegram(c.token,"sendMessage",{chat_id:Number(c.chat),text:"Uma resposta ao pós-viagem precisa de atenção. Vê a tarefa «Dar seguimento ao feedback pós-viagem» no CRM."});
+ }catch{console.error("Post-trip Telegram notification failed");}
+}

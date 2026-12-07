@@ -1,0 +1,8 @@
+# Pós-viagem
+- Na ficha: Acompanhamento → Pós-viagem (também há atalho no topo).
+- Pausar trava os convites e lembretes ainda não entregues ao serviço de email. Não retira emails já enviados. Regista opcionalmente um motivo interno. Usa a pausa para tratar o incidente e retoma depois, não para selecionar apenas clientes satisfeitos.
+- Um único convite por viagem para o contacto principal. Duas ligações independentes: Trustpilot (perfil público, sem transmitir a lista de contactos) e feedback privado (token de uso único, válido 60 dias).
+- Primeiro convite a partir de dois dias após o regresso e um lembrete pelo menos cinco dias após o convite se não houve resposta privada. Como não escolhemos importar contactos para o Trustpilot, o CRM não sabe se o cliente avaliou lá. Uma nota baixa ou um pedido de contacto cria uma tarefa e o bot envia um aviso genérico, se estiver configurado.
+- Viagens canceladas, arquivadas, em planeamento, sem data ou sem email válido não enviam. O envio é sempre revisto imediatamente antes da entrega ao serviço de email. Um envio já em curso não se pode recuperar.
+- A migração é aditiva. Sem ativação explícita, o agendador não envia nada. Antes de ativar, configurar as credenciais SMTP autorizadas, CRON_SECRET, CRM_POST_TRIP_START_FROM (data de regresso inicial, sem importar o passado), CRM_POST_TRIP_TOKEN_SECRET (segredo estável, com pelo menos 32 caracteres) e só então CRM_POST_TRIP_ENABLED=true em produção. Não mudar o segredo com convites ativos sem plano de rotação. Não é preciso um plano Trustpilot pago.
+- Se o resultado do SMTP for incerto, o estado «Envio a confirmar» trava novas tentativas automáticas para evitar duplicados. Confirmar primeiro no correio enviado.
