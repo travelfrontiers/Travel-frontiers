@@ -2,7 +2,7 @@
 import {useEffect,useState} from "react";
 import {officeInput,officeSecondary,type AuthorizedFetch} from "@/lib/crm-office-types";
 import {addDays} from "@/lib/crm-calendar";
-type Data={pilot:null|{expires_at:string;submitted_at:string|null;service_score:number|null;trip_score:number|null;liked:string|null;improvement:string|null;contact_requested:boolean};automatic:boolean;trip:{status:string;archived_at:string|null;return_date:string|null};state:null|{
+type Data={automatic:boolean;trip:{status:string;archived_at:string|null;return_date:string|null};state:null|{
  paused:boolean;pause_reason:string|null;resumed_on:string|null;invited_at:string|null;reminded_at:string|null;dispatch:string|null;claimed_at:string|null;
  submitted_at:string|null;service_score:number|null;trip_score:number|null;liked:string|null;improvement:string|null;contact_requested:boolean
 }};
@@ -52,16 +52,6 @@ export default function CrmPostTrip({tripId,authorizedFetch}:{tripId:string;auth
     <><label className="block text-sm">Motivo interno da pausa (opcional)<input className={officeInput} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
     <button type="button" className={button} disabled={saving} onClick={()=>void change(true)}>Pausar pós-viagem</button></>}
     <p className="text-xs">A pausa trava o convite e o lembrete ainda não enviados. Não retira um email já enviado.</p>
-   </div>}
-   {data.pilot&&<div className="space-y-2 rounded-xl border border-orange-200 p-3 text-sm">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Teste interno</h4><button type="button" className={button} onClick={()=>setReload(n=>n+1)}>Atualizar resposta de teste</button></div>
-    {!data.pilot.submitted_at?<p>{Date.parse(data.pilot.expires_at)>Date.now()?"À espera da resposta de teste.":"A ligação de teste expirou."}</p>:<>
-      <p>Recebido: {time(data.pilot.submitted_at)} · Acompanhamento: <strong>{data.pilot.service_score}/5</strong> · Viagem: <strong>{data.pilot.trip_score}/5</strong></p>
-      {data.pilot.liked&&<div><strong>O que correu melhor</strong><p className="whitespace-pre-wrap">{data.pilot.liked}</p></div>}
-      {data.pilot.improvement&&<div><strong>O que mudaria</strong><p className="whitespace-pre-wrap">{data.pilot.improvement}</p></div>}
-      {data.pilot.contact_requested&&<p>No teste, foi assinalado um pedido de contacto.</p>}
-    </>}
-    <p className="text-xs">Não conta como avaliação real e não cria tarefas nem alertas.</p>
    </div>}
    {s?.submitted_at&&<div className="space-y-2 text-sm"><h4 className="font-semibold">Feedback privado · {time(s.submitted_at)}</h4><p>Acompanhamento: <strong>{s.service_score}/5</strong> · Viagem: <strong>{s.trip_score}/5</strong></p>
     {s.liked&&<div><strong>O que correu melhor</strong><p className="whitespace-pre-wrap">{s.liked}</p></div>}
