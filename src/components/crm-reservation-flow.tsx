@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { itineraryWorkspaceUrl } from "@/lib/itinerary-workspace";
+import { CrmCancellationTerms } from "./crm-cancellation-terms";
 import CrmEmailPanel from "./crm-email-panel";
 import { officeSecondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 
@@ -14,9 +15,9 @@ export function emailStatus(message?: FlowEmail) {
     message.proposal_version && "v" + message.proposal_version].filter(Boolean).join(" · ");
 }
 
-export function ReservationFlow({id,paid,delivered,messages,authorizedFetch,onUpdated,onPayment,onProposals}:{
-  id:string;paid:boolean|null;delivered:boolean;messages:FlowEmail[]|null;authorizedFetch:AuthorizedFetch;
-  onUpdated:()=>Promise<void>;onPayment:()=>void;onProposals:()=>void;
+export function ReservationFlow({id,paid,balance,delivered,messages,authorizedFetch,onUpdated,onPayment,onBilling,onProposals}:{
+  id:string;paid:boolean|null;balance:string|null;delivered:boolean;messages:FlowEmail[]|null;authorizedFetch:AuthorizedFetch;
+  onUpdated:()=>Promise<void>;onPayment:()=>void;onBilling:()=>void;onProposals:()=>void;
 }) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -37,21 +38,25 @@ export function ReservationFlow({id,paid,delivered,messages,authorizedFetch,onUp
     <h3 className="font-semibold">Acompanhar a reserva</h3>
     <button type="button" className={officeSecondary} onClick={onProposals}>{quote?"Acompanhar proposta":"Abrir propostas da viagem"}</button>
     {quote && <p className="text-sm">Orçamento · {emailStatus(quote)}</p>}
-    <details key={pre?.state || "pre"} open={pre?.state !== "sent"}>
-      <summary className="cursor-pointer py-2 text-sm font-semibold">Email pré-contratual obrigatório · {messages?emailStatus(pre):"Estado indisponível"}</summary>
+    <CrmCancellationTerms key={id} id={id} authorizedFetch={authorizedFetch} />
+    <p className="text-sm font-semibold">Pré-contratual · {messages ? emailStatus(pre) : "Estado indisponível"}</p>
     <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="precontract" onSent={onUpdated} />
-    </details>
     {paid ? <>
-      <details key={post?.state || "post"} open={post?.state !== "sent"}>
-        <summary className="cursor-pointer py-2 text-sm font-semibold">Email pós-contratual obrigatório · {messages?emailStatus(post):"Estado indisponível"}</summary>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">Primeiro pagamento registado</p>
+        <button type="button" className={officeSecondary} onClick={onBilling}>Ir para faturação</button>
+      </div>
+      <p className="text-sm">Pós-contratual · {messages ? emailStatus(post) : "Estado indisponível"}</p>
       <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="booking" onSent={onUpdated} />
-      </details>
       <p className="text-sm">Roteiro · {delivered?"Entregue ao cliente":"Por entregar"}</p>
       <div className="flex flex-wrap gap-2">
         <a className={officeSecondary + " inline-flex items-center"} href={itineraryWorkspaceUrl({type:"trip",id})}>Abrir roteiro</a>
         {!delivered && <button type="button" className={officeSecondary} disabled={busy} onClick={()=>void act()}>Marcar roteiro como entregue</button>}
       </div>
-    </> : <p className="text-sm">{paid===null?"A confirmar os pagamentos.":"A aguardar o primeiro pagamento para preparar o roteiro e o email pós-contratual."} <button type="button" className="underline" onClick={onPayment}>Ver pagamentos</button></p>}
+    </> : <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm">{paid === null ? "Estado do pagamento por confirmar." : "A aguardar o primeiro pagamento."}{balance ? " Saldo em falta: " + balance + "." : ""}</p>
+      <button type="button" className={officeSecondary} onClick={onPayment}>{paid === null ? "Ver pagamentos" : "Registar pagamento"}</button>
+    </div>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

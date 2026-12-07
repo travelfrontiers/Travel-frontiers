@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
   try {
     const config = await crmConfig(request);
     const params = request.nextUrl.searchParams;
-    const context = await contextFor(config, params.get("scope"), params.get("id"), params.has("version") ? Number(params.get("version")) : undefined, true);
+    const context = await contextFor(config, params.get("scope"), params.get("id"), params.has("version") ? Number(params.get("version")) : undefined, params.get("view") !== "precontract-replies");
     if (params.get("view") === "precontract-replies") {
       if (context.scope !== "trip") throw new CrmError("Ficha inválida.");
       return privateJson(await precontractSummary(config, context));

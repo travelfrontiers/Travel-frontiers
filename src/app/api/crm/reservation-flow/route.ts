@@ -19,6 +19,14 @@ export async function GET(request: NextRequest) {
       return privateJson({trips:trips.map(trip=>({id:trip.id,title:[trip.destination || "Viagem",trip.reference,trip.departure_date].filter(Boolean).join(" · ")}))});
     }
     const tripId = params.get("trip_id");
+    if (params.get("view") === "cancellation") {
+      if (!uuid(tripId)) throw new CrmError("Viagem inválida.");
+      const query = new URLSearchParams({ select: "cancellation_terms", trip_id: "eq." + tripId, limit: "1" });
+      const result = await fetch(config.url + "/rest/v1/crm_trip_precontract?" + query, { headers: config.headers, cache: "no-store" });
+      if (!result.ok) throw new CrmError("Não foi possível carregar as condições de cancelamento.", 502);
+      const [saved] = await result.json() as { cancellation_terms: string | null }[];
+      return privateJson({ cancellationTerms: saved?.cancellation_terms ?? "" });
+    }
     if (tripId !== null) {
       if (!uuid(tripId)) throw new CrmError("Viagem inválida.");
       const [trip] = await rows<{destination:string|null;reference:string|null;customer_received:number;status:string;archived_at:string|null}>(
@@ -37,7 +45,23 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const config = await crmConfig(request);
-    const {trip_id:id,action} = await payload(request);
+    const {trip_id:id,action,cancellation_terms:rawTerms} = await payload(request);
+    if (action === "save-cancellation") {
+      if (!uuid(id) || typeof rawTerms !== "string" || rawTerms.length > 6000 || rawTerms.includes("\0")) {
+        throw new CrmError("Indica um texto de cancelamento com até 6 000 caracteres.");
+      }
+      const [active] = await rows<{ id: string }>(config, "crm_trips", new URLSearchParams({
+        select: "id", id: "eq." + id, archived_at: "is.null", status: "neq.cancelled",
+      }));
+      if (!active) throw new CrmError("A viagem já não está disponível para edição.", 409);
+      const cancellationTerms = rawTerms.replace(/\r\n?/g, "\n").trim();
+      const result = await fetch(config.url + "/rest/v1/crm_trip_precontract?on_conflict=trip_id", {
+        method: "POST", cache: "no-store", headers: { ...config.headers, Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({ trip_id: id, cancellation_terms: cancellationTerms || null, updated_at: new Date().toISOString() }),
+      });
+      if (!result.ok) throw new CrmError("Não foi possível guardar as condições de cancelamento.", 502);
+      return privateJson({ cancellationTerms });
+    }
     if (!uuid(id) || !["prepare","delivered","itinerary-facts"].includes(String(action))) throw new CrmError("Ação inválida.");
     const [trip] = await rows<{destination:string;departure_date:string;return_date:string;customer_received:number;status:string;archived_at:string|null}>(
       config,"crm_commission_overview",new URLSearchParams({select:"destination,departure_date,return_date,customer_received,status,archived_at",trip_id:"eq."+id}));

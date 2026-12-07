@@ -8,6 +8,7 @@ import type { EmailContext } from "@/lib/crm-email-context";
 import { officeButton as button, officeInput as input, officeSecondary as secondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { downloadCrmDrivePdf, loadGoogle } from "@/lib/crm-drive-client";
 import { downloadNasFile, isNasFile } from "@/lib/crm-nas-client";
+import { precontractBodyWithFields } from "@/lib/crm-precontract-fields";
 
 export type CrmEmailMessage = {
   id: string; direction: "in" | "out"; state: string; occurred_at: string;
@@ -66,12 +67,16 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
     const suggestedRecipients = recipientsFor(contextData);
     setModel(null);
     setError("");
+    const precontract = template.key === "precontract" && !reply;
+    const fields = precontract ? contextData.context.precontractFields ?? contextData.context.fields : contextData.context.fields;
+    const templateBody = precontract ? precontractBodyWithFields(template.body, fields,
+      template.label.endsWith(" (PT)") ? "pt" : contextData.context.language) : template.body;
     setDraft({
       template, operationId: crypto.randomUUID(), reply,
       copyAgency: recipients?.copyAgency ?? false,
       to: recipients?.to ?? (reply ? reply.sender : suggestedRecipients),
-      subject: reply ? ( /^re:/i.test(reply.subject) ? reply.subject : "Re: " + reply.subject).slice(0, 240) : fillEmailTemplate(template.subject, contextData.context.fields),
-      body: reply ? "" : fillEmailTemplate(template.key === "quote" && contextData.quoteDocuments ? quoteBodyWithLinks(template.body, contextData.context.language) : template.body, contextData.context.fields),
+      subject: reply ? ( /^re:/i.test(reply.subject) ? reply.subject : "Re: " + reply.subject).slice(0, 240) : fillEmailTemplate(template.subject, fields),
+      body: reply ? "" : fillEmailTemplate(template.key === "quote" && contextData.quoteDocuments ? quoteBodyWithLinks(templateBody, contextData.context.language) : templateBody, fields),
     });
     setAttachments(template.key === "quote" && suggestedPdf ? { quote: [suggestedPdf] } : {});
   }
@@ -196,7 +201,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
             </label>
           </fieldset>
           <label className="block text-sm">Assunto<input required maxLength={240} className={input} value={draft.subject} onChange={event => setDraft({ ...draft, subject: event.target.value })} /></label>
-          <label className="block text-sm">Mensagem<textarea required maxLength={16000} rows={12} className={input} value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })} /></label>
+          <label className="block text-sm">Mensagem<textarea required maxLength={24000} rows={12} className={input} value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })} /></label>
           <div className="space-y-2">
             <p className="text-sm font-semibold">Assinatura</p>
             {/* The same remote image is used by email clients. */}

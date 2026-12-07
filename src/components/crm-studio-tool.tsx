@@ -218,6 +218,7 @@ export default function CrmStudioTool() {
   const [tripProposalOrigin,setTripProposalOrigin] = useState<{id: string; label: string; tab: TripTab} | null>(null);
   const [tripItemFocus,setTripItemFocus] = useState("");
   const [tripPaymentFocus,setTripPaymentFocus] = useState<{ due?: string } | undefined>(undefined);
+  const [receiptFromFlow, setReceiptFromFlow] = useState(false);
   const returnScroll = useRef<{ top: number; left: number } | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [documents, setDocuments] = useState<ClientDocument[]>([]);
@@ -555,7 +556,7 @@ export default function CrmStudioTool() {
   function openTrip(id: string, tab: TripTab = "summary", taskId?: string, backTo: "trips"|"commissions" = "trips") {
     if (view === backTo && focused?.type !== "trip") captureTripPosition(id, backTo);
     else if (view !== "proposals" && focused?.type !== "trip") tripPosition.current = null;
-    setTripItemFocus(""); setTripPaymentFocus(undefined);
+    setTripItemFocus(""); setTripPaymentFocus(undefined); setReceiptFromFlow(false);
     setTripListView(backTo);
     setSelected(null); setError(""); setTripTab(tab); setVisitedFinance(tab === "payments" || tab === "commission");
     goToView("trips"); setFocused({ type: "trip", id, taskId });
@@ -1644,7 +1645,7 @@ export default function CrmStudioTool() {
               <button type="button" className={archiveButton} onClick={()=>setTripTab("travelers")}>Viajantes · {new Set([trip.client_id,...(trip.client_ids||[])].filter(Boolean)).size}</button>
             </div>
             <CrmTripTabs id={trip.id} active={tripTab} onChange={tab => {
-              setTripItemFocus(""); setTripPaymentFocus(undefined); setTripTab(tab);
+              setTripItemFocus(""); setTripPaymentFocus(undefined); setReceiptFromFlow(false); setTripTab(tab);
               if (tab === "payments" || tab === "commission") setVisitedFinance(true);
             }} />
             <CrmTripPanel id={trip.id} tab="summary" active={tripTab}>
@@ -1706,7 +1707,10 @@ export default function CrmStudioTool() {
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab={tripTab === "commission" ? "commission" : "payments"} active={tripTab}>
               {visitedFinance && <FinanceTrip authorizedFetch={authorizedFetch} tripId={trip.id}
-                section={tripTab === "commission" ? "commission" : "payments"} scheduleFocus={tripTab === "payments" ? tripPaymentFocus : undefined} onOpenServices={()=>setTripTab("services")} theme={theme} onChanged={refreshAfterFinance}/>}
+                section={tripTab === "commission" ? "commission" : "payments"} scheduleFocus={tripTab === "payments" ? tripPaymentFocus : undefined}
+                receiptFocus={tripTab === "payments" && receiptFromFlow}
+                onBackToReservation={tripTab === "payments" && receiptFromFlow ? () => {setReceiptFromFlow(false);setTripTab("communications");} : undefined}
+                onOpenServices={()=>setTripTab("services")} theme={theme} onChanged={refreshAfterFinance}/>}
             </CrmTripPanel>
             {tripTab !== "commission" && <CrmTripPanel id={trip.id} tab="commission" active={tripTab}>{null}</CrmTripPanel>}
             {tripTab === "commission" && <CrmTripPanel id={trip.id} tab="payments" active={tripTab}>{null}</CrmTripPanel>}
@@ -1773,10 +1777,13 @@ export default function CrmStudioTool() {
                 revision={flowMessages?.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent")} />}>
             {!trip.archived_at && trip.status!=="cancelled" && <ReservationFlow id={trip.id}
               paid={financeListStatus==="ready" ? Number(financeByTrip.get(trip.id)?.customer_received)>0 : null}
+              balance={financeListStatus === "ready" && Number(financeByTrip.get(trip.id)?.balance) > 0
+                ? formatMoney(financeByTrip.get(trip.id)?.balance ?? null, trip.currency) : null}
               delivered={trip.tasks.some(t=>t.completed && t.id===deliveryTaskId(trip.id))}
               messages={flowMessages?.filter(m=>m.trip_id===trip.id) ?? null} authorizedFetch={authorizedFetch}
               onUpdated={async()=>{await Promise.all([loadFlow(),reloadTrips()]);}}
-              onPayment={()=>{setTripTab("payments");setVisitedFinance(true);}} onProposals={()=>openTripProposals(trip.id)}/>}
+              onPayment={()=>{setTripPaymentFocus(undefined);setReceiptFromFlow(financeListStatus === "ready");setTripTab("payments");setVisitedFinance(true);}}
+              onBilling={()=>setTripTab("billing")} onProposals={()=>openTripProposals(trip.id)}/>}
             <div className="mb-4 flex flex-wrap gap-2">
               <button type="button" className={archiveButton} onClick={()=>{setCalendarKind("");setCalendarDay(trip.departure_date || "");goToView("calendar");}}>Abrir calendário</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("summary")}>Consultar alertas no resumo</button>

@@ -10,6 +10,7 @@ export type EmailContext = {
   scope: EmailScope; id: string;
   client_id: string | null; lead_id: string | null; proposal_id: string | null; proposal_version: number | null; trip_id: string | null;
   recipient: string | null; contacts: EmailContact[]; language: EmailLanguage; fields: Record<string, string>;
+  precontractFields?: Record<string, string>;
   firstPaymentRecorded?: boolean; archived: boolean; driveId: string | null; driveFileName: string | null; currentVersion: number | null; proposalStatus: Proposal["status"] | null;
 };
 export const validEmail = (value: unknown): value is string =>
@@ -37,9 +38,9 @@ type Dossier = {
   full_name?: string; email?: string | null; language?: EmailLanguage; travel_period?: string | null;
   client_id: string | null; lead_id?: string | null; destination: string | null; reference?: string | null;
   departure_date: string | null; return_date: string | null; total_amount?: number | null; currency?: string;
-  operator?: string | null; archived_at?: string | null;
+  operator?: string | null; archived_at?: string | null; adults?: number | null; children_count?: number | null;
 };
-type Finance = { customer_received: number; customer_net: number; balance: number | null; next_due_on: string | null; currency: string; total_amount: number | null };
+type Finance = { customer_received: number; customer_net: number; balance: number | null; next_due_on: string | null; currency: string; total_amount: number | null; applied_discount?: number | null };
 type PaymentLine = { label: string; due_on: string; amount_remaining: number };
 type Hotel = { title: string; booking?: { board?: string } | null };
 type DriveFile = { drive_file_id: string; file_name: string };
@@ -66,7 +67,7 @@ export async function loadEmailContext(config: EmailConfig, scope: EmailScope, i
   const [client, finance, hotels, driveFile, travelers] = await Promise.all([
     source.client_id ? row<OfficeClient>(config, "crm_clients", source.client_id, "id,full_name,email,language") : null,
     tripId ? emailRest<Finance[]>(config, "crm_trip_finance_overview", {
-      trip_id: "eq." + tripId, select: "customer_received,customer_net,balance,next_due_on,currency,total_amount", limit: "1",
+      trip_id: "eq." + tripId, select: "customer_received,customer_net,balance,next_due_on,currency,total_amount,applied_discount", limit: "1",
     }).then(result => result[0]) : null,
     tripId ? emailRest<Hotel[]>(config, "crm_trip_services", {
       trip_id: "eq." + tripId, service_type: "eq.accommodation", select: "title,booking", order: "sort_order.asc,id", limit: "5",
@@ -76,6 +77,17 @@ export async function loadEmailContext(config: EmailConfig, scope: EmailScope, i
       trip_id: "eq." + tripId, select: "client:crm_clients(id,full_name,email)", order: "client_id", limit: "30",
     }) : [],
   ]);
+  type EmailService = { service_type: string; title: string; provider: string | null; starts_on: string | null;
+    booking?: { status?: string; origin?: string; destination_airport?: string; flight_number?: string; departure_time?: string } | null };
+  const [terms, services] = includePrecontract && tripId ? await Promise.all([
+    emailRest<{ cancellation_terms: string | null }[]>(config, "crm_trip_precontract", {
+      trip_id: "eq." + tripId, select: "cancellation_terms", limit: "1",
+    }).then(entries => entries[0]?.cancellation_terms ?? "").catch(() => ""),
+    emailRest<EmailService[]>(config, "crm_trip_services", {
+      trip_id: "eq." + tripId, service_type: "in.(flight,insurance)", select: "service_type,title,provider,starts_on,booking",
+      order: "starts_on.asc.nullslast,sort_order.asc,id", limit: "30",
+    }).catch(() => []),
+  ]) : ["", []] as const;
   const language = client?.language ?? source.language ?? "pt";
   const locale = { pt: "pt-PT", en: "en-GB", fr: "fr-FR" }[language];
   const dates = (date?: string | null) => date ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(date + "T00:00:00Z")) : "";
@@ -123,6 +135,31 @@ export async function loadEmailContext(config: EmailConfig, scope: EmailScope, i
       condicoes: document?.conditions || "", incluido: document?.inclusions || "", excluido: document?.exclusions || "",
     },
   };
+  if (includePrecontract && tripId) {
+    const travelerCount = Number(source.adults ?? 0) + Number(source.children_count ?? 0);
+    const total = Number.isInteger(travelerCount) && travelerCount > 0 ? String(travelerCount) : "";
+    const relevant = services.filter(service => service.booking?.status !== "cancelled");
+    const flights = relevant.filter(service => service.service_type === "flight").map(service => {
+      const booking = service.booking;
+      const route = [booking?.origin, booking?.destination_airport].filter(Boolean).join(" → ");
+      return "• " + [booking?.flight_number || service.title, route, dates(service.starts_on), booking?.departure_time].filter(Boolean).join(" · ");
+    }).join("\n");
+    const insurance = relevant.filter(service => service.service_type === "insurance" &&
+      service.booking?.status === "confirmed")
+      .map(service => [service.title, service.provider].filter(Boolean).join(" · ")).join(" / ");
+    const f = context.fields;
+    context.precontractFields = {
+      ...f,
+      nome_cliente: f.cliente, valor_total: f.valor, localizador: f.referencia, numero_reserva: f.referencia,
+      operador_turistico: f.operador, data_partida: f.partida, data_regresso: f.regresso,
+      condicoes_pagamento: f.plano_pagamentos, calendario_pagamentos: f.plano_pagamentos,
+      desconto: sameTotal && typeof finance?.applied_discount === "number" ? money(finance.applied_discount) : "",
+      cancelamento: terms, datas_cancelamento: terms, datas_de_cancelamento: terms, condicoes_cancelamento: terms, condicoes_de_cancelamento: terms,
+      viajantes: total, numero_viajantes: total, voos: flights, detalhes_voos: flights,
+      seguro: insurance, seguro_contratado: insurance, hotel: f.hotel_regime, alojamento: f.hotel_regime,
+      regime: accommodation.map(hotel => hotel.booking?.board).filter(Boolean).join(" / "),
+    };
+  }
   return context;
 }
 

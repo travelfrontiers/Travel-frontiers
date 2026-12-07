@@ -185,7 +185,7 @@ function QuickTravelerPayment({payerId,openingBalanceCents,detail,busy,error,onS
   </form>;
 }
 
-export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section,scheduleFocus}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab;scheduleFocus?: {due?: string}}) {
+export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section,scheduleFocus,receiptFocus,onBackToReservation}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab;scheduleFocus?: {due?: string};receiptFocus?: boolean;onBackToReservation?:()=>void}) {
   const [detail,setDetail]=useState<FinanceDetail|null>(null);
   const [editor,setEditor]=useState<Editor|null>(null);
   const [loading,setLoading]=useState(true);
@@ -212,6 +212,10 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     const target = document.getElementById(payment ? "crm-payment-schedule-" + payment.id : "crm-payment-schedule-" + tripId);
     target?.focus({preventScroll:true});target?.scrollIntoView({block:"start"});
   }, [loading,section,scheduleFocus,tripId]); // Do not jump back after registering a payment.
+
+  useEffect(() => {
+    if (!loading && detail?.summary.total_amount != null && section === "payments" && receiptFocus) setEditor({type:"receipt"});
+  }, [loading,section,receiptFocus]); // Do not reopen after saving or cancelling.
 
   async function mutate(action:string,data:Record<string,unknown>={}) {
     if(!detail||busy) return;
@@ -294,6 +298,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       {currency==="EUR" && section==="payments" && !summary.archived_at && <button type="button" className={detail.commission ? secondary : primary} disabled={busy} aria-expanded={editor?.type==="commission"} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever custo e comissão":"Definir custo e comissão"}</button>}
       <button className={summary.total_amount===null && currency!=="EUR" ? primary : secondary} disabled={busy} onClick={()=>setEditor({type:"total"})}>{summary.total_amount===null?"Definir total da reserva":"Editar total da reserva"}</button>
       <button className={primary} disabled={busy||summary.total_amount===null} onClick={()=>setEditor({type:"receipt"})}>Registar pagamento</button>
+      {onBackToReservation && <button type="button" className={secondary} disabled={busy} onClick={onBackToReservation}>Voltar ao acompanhamento</button>}
       {canSchedule && <button type="button" className={secondary} disabled={busy} onClick={()=>setEditor({type:"schedule"})}>Agendar pagamento</button>}
     </div>
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
