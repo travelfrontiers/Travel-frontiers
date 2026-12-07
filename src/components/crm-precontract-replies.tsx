@@ -8,8 +8,8 @@ type Summary = { sentAt: string | null; replies: Reply[] };
 type Phase = "loading" | "checking" | "done" | "error";
 const format = (date: string) => new Date(date).toLocaleString("pt-PT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Lisbon" });
 
-export default function CrmPrecontractReplies({ id, authorizedFetch, auto, revision, onOpen }: {
-  id: string; authorizedFetch: AuthorizedFetch; auto: boolean; revision: boolean | undefined; onOpen: () => void;
+export default function CrmPrecontractReplies({ id, authorizedFetch, auto, revision }: {
+  id: string; authorizedFetch: AuthorizedFetch; auto: boolean; revision: boolean | undefined;
 }) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [phase, setPhase] = useState<Phase>("loading");
@@ -46,7 +46,7 @@ export default function CrmPrecontractReplies({ id, authorizedFetch, auto, revis
   }, [authorizedFetch, id, auto, revision, refresh]);
 
   const busy = phase === "loading" || phase === "checking";
-  return <section aria-label="Respostas ao pré-contratual" className="mb-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+  return <section id={"precontract-replies-"+id} tabIndex={-1} aria-label="Respostas ao pré-contratual" className="mb-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h3 className="font-semibold text-slate-900">Respostas ao pré-contratual</h3>
@@ -62,7 +62,6 @@ export default function CrmPrecontractReplies({ id, authorizedFetch, auto, revis
       <div className="flex flex-wrap gap-2">
         {(summary?.sentAt || phase === "error") && <button type="button" disabled={busy} onClick={() => setRefresh(count => count + 1)}
           className="min-h-10 rounded-lg border px-3 text-sm disabled:opacity-50">{phase === "error" ? "Tentar novamente" : "Atualizar"}</button>}
-        <button type="button" onClick={onOpen} className="min-h-10 rounded-lg border px-3 text-sm">Ver comunicações</button>
       </div>
     </div>
     {summary?.replies.map(reply => <details key={reply.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">

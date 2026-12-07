@@ -29,9 +29,9 @@ export function CrmTripTabs({ id, active, onChange }: { id: string; active: Trip
 }
 
 // Keep mounted editors alive when switching sections of the same trip.
-export function CrmTripPanel({ id, tab, active, children }: { id: string; tab: TripTab; active: TripTab; children: ReactNode }) {
+export function CrmTripPanel({ id, tab, active, children, pinned }: { id: string; tab: TripTab; active: TripTab; children: ReactNode; pinned?: ReactNode }) {
   const [visited,setVisited]=useState(active===tab||tab==="summary");
   useEffect(()=>{if(active===tab)setVisited(true);},[active,tab]);
   return <section id={id + "-panel-" + tab} aria-label={sections.find(([key]) => key === tab)?.[1]}
-    hidden={active !== tab}>{(visited||active===tab||tab==="summary")?children:null}</section>;
+    hidden={active !== tab}>{pinned}{(visited||active===tab||tab==="summary")?children:null}</section>;
 }

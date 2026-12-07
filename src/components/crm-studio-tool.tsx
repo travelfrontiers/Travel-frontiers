@@ -1491,6 +1491,12 @@ export default function CrmStudioTool() {
               {([{label:"Total a cobrar",value:financeByTrip.get(trip.id)?.payable_total,tab:"payments"},{label:"Já recebido",value:financeByTrip.get(trip.id)?.customer_net,tab:"payments"},{label:"Saldo do cliente",value:financeByTrip.get(trip.id)?.balance,tab:"payments"},{label:"Comissão da reserva",value:financeByTrip.get(trip.id)?.commission_confirmed??financeByTrip.get(trip.id)?.commission_expected,tab:"commission"}] as const).map(item=><button type="button" key={item.label} onClick={()=>{setTripTab(item.tab);setVisitedFinance(true);}} className="rounded-xl border border-slate-200 px-3 py-2 text-left hover:border-orange-500"><span className="block text-xs text-slate-500">{item.label} ↗</span><strong className="block text-base tabular-nums">{formatMoney(item.value??null,trip.currency)}</strong></button>)}
             </div>
             <div className="mb-3 flex flex-wrap items-center gap-2">
+              <button type="button" aria-controls={"precontract-replies-"+trip.id}
+                className="min-h-11 rounded-xl border border-orange-200 bg-orange-50 px-3 text-sm font-semibold text-orange-900"
+                onClick={()=>{
+                  setTripTab("communications");
+                  requestAnimationFrame(() => document.getElementById("precontract-replies-"+trip.id)?.focus());
+                }}>Respostas ao pré-contratual</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("communications")}>Comunicações e roteiro</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("posttrip")}>Pós-viagem</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("tasks")}>Tarefas · {trip.tasks.filter(task=>!task.completed).length} pendentes</button>
@@ -1501,10 +1507,6 @@ export default function CrmStudioTool() {
               if (tab === "payments" || tab === "commission") setVisitedFinance(true);
             }} />
             <CrmTripPanel id={trip.id} tab="summary" active={tripTab}>
-            <CrmPrecontractReplies key={trip.id} id={trip.id} authorizedFetch={authorizedFetch}
-              auto={!trip.archived_at && trip.status !== "cancelled"}
-              revision={flowMessages?.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent")}
-              onOpen={() => setTripTab("communications")} />
             {!trip.archived_at && trip.status !== "cancelled" &&
               <CrmTripAlerts flowAction={flowMessages === null ? "Consultar acompanhamento da reserva"
                 : !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent") ? "Rever email pré-contratual"
@@ -1624,7 +1626,10 @@ export default function CrmStudioTool() {
                 onCheckin={(id, completed) => void toggleCheckin(trip, id, completed)}
                 finance={service => <CrmServiceFinanceEditor tripId={trip.id} service={service} authorizedFetch={authorizedFetch} onChanged={reloadTrips} />} />
             </CrmTripPanel>)}
-            <CrmTripPanel id={trip.id} tab="communications" active={tripTab}>
+            <CrmTripPanel id={trip.id} tab="communications" active={tripTab}
+              pinned={<CrmPrecontractReplies key={trip.id} id={trip.id} authorizedFetch={authorizedFetch}
+                auto={!trip.archived_at && trip.status !== "cancelled"}
+                revision={flowMessages?.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent")} />}>
             {!trip.archived_at && trip.status!=="cancelled" && <ReservationFlow id={trip.id}
               paid={financeListStatus==="ready" ? Number(financeByTrip.get(trip.id)?.customer_received)>0 : null}
               delivered={trip.tasks.some(t=>t.completed && t.id===deliveryTaskId(trip.id))}
