@@ -61,6 +61,10 @@ export async function GET(request: NextRequest) {
     const config = await crmConfig(request);
     const params = request.nextUrl.searchParams;
     const context = await contextFor(config, params.get("scope"), params.get("id"), params.has("version") ? Number(params.get("version")) : undefined, true);
+    if (params.get("view") === "precontract-replies") {
+      if (context.scope !== "trip") throw new CrmError("Ficha inválida.");
+      return privateJson(await precontractSummary(config, context));
+    }
     const [history, stored, precontract] = await Promise.all([
       emailRest<EmailRow[]>(config, "crm_emails", {
         ...emailScopeFilter(context), select: columns, order: "occurred_at.desc,id", limit: "60",
@@ -229,8 +233,72 @@ function sameDossier(message: EmailRow, context: EmailContext) {
   return (context.scope === "proposal" ? message.proposal_id : context.scope === "trip" ? message.trip_id : message.lead_id) === context.id;
 }
 
+const precontractFilter = { template_key: "eq.precontract" };
+const syncColumns = "id,direction,state,template_key,internet_message_id,client_id,lead_id,proposal_id,proposal_version,trip_id,recipient,sender";
+
+async function precontractSummary(config: EmailConfig, context: EmailContext) {
+  const filter = { ...emailScopeFilter(context), ...precontractFilter };
+  const [outbound, replies] = await Promise.all([
+    emailRest<{ occurred_at: string }[]>(config, "crm_emails", { ...filter, direction: "eq.out", state: "eq.sent", select: "occurred_at", order: "occurred_at.desc,id", limit: "1" }),
+    emailRest<EmailRow[]>(config, "crm_emails", { ...filter, direction: "eq.in", state: "eq.received", select: "id,sender,subject,body,occurred_at,attachments", order: "occurred_at.desc,id", limit: "20" }),
+  ]);
+  return { sentAt: outbound[0]?.occurred_at ?? null, replies };
+}
+
+// Automatic lookups only read bodies for verified replies to this trip's precontract thread.
+async function syncPrecontract(config: EmailConfig, context: EmailContext) {
+  if (context.scope !== "trip") throw new CrmError("Ficha inválida.");
+  const filter = emailScopeFilter(context);
+  const recent = { select: syncColumns, order: "occurred_at.desc,id", limit: "100" };
+  const sent = await emailRest<EmailRow[]>(config, "crm_emails", {
+    ...filter, ...precontractFilter, ...recent, direction: "eq.out", state: "eq.sent",
+  });
+  const recipients = [...new Set(sent.flatMap(m => parseEmailRecipients(m.recipient).addresses))].slice(0, maxEmailRecipients);
+  if (!recipients.length) return precontractSummary(config, context);
+  const recipientSet = new Set(recipients);
+  const quoted = recipients.map(address => JSON.stringify(address)).join(",");
+  const [inbound, outbound] = await Promise.all([
+    emailRest<EmailRow[]>(config, "crm_emails", { ...recent, direction: "eq.in", sender: "in.(" + quoted + ")", limit: "500" }),
+    emailRest<EmailRow[]>(config, "crm_emails", { ...recent, direction: "eq.out", recipient_addresses: "ov.{" + quoted + "}", limit: "500" }),
+  ]);
+  const known = new Map([...inbound, ...outbound, ...sent].map(m => [m.internet_message_id, m]));
+  const to = mailboxSettings().auth.user.toLowerCase();
+  await withInbox(recipients, async (candidates, read) => {
+    let processed = 0;
+    for (const message of [...candidates].reverse()) {
+      if (processed >= 12) break;
+      const previous = known.get(message.messageId);
+      if (previous && (previous.direction !== "in" || !sameDossier(previous, context) || previous.template_key || previous.sender !== message.sender)) continue;
+      const target = message.references.map(ref => known.get(ref)).find(Boolean);
+      if (!target || !sameDossier(target, context) || target.template_key !== "precontract") continue;
+      if (target.direction === "out" ? target.state !== "sent" || !parseEmailRecipients(target.recipient).addresses.includes(message.sender)
+        : target.state !== "received" || !recipientSet.has(message.sender)) continue;
+      processed++;
+      if (previous) {
+        const [updated] = await emailRest<EmailRow[]>(config, "crm_emails", {
+          id: "eq." + previous.id, ...filter, direction: "eq.in", template_key: "is.null", select: syncColumns,
+        }, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ template_key: "precontract" }) });
+        if (updated) known.set(message.messageId, updated);
+        continue;
+      }
+      const content = await read(message);
+      const [created] = await emailRest<EmailRow[]>(config, "crm_emails", { on_conflict: "internet_message_id", select: syncColumns }, {
+        method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+        body: JSON.stringify({
+          ...associations(context), client_id: target.client_id ?? context.client_id,
+          direction: "in", state: "received", template_key: "precontract", internet_message_id: message.messageId,
+          mailbox_key: message.key, sender: message.sender, recipient: to, subject: message.subject,
+          body: content.body, attachments: content.attachments, occurred_at: message.date,
+        }),
+      });
+      if (created) known.set(message.messageId, created);
+    }
+  });
+  return precontractSummary(config, context);
+}
+
 async function sync(config: EmailConfig, context: EmailContext, selected: unknown) {
-  const select = "id,direction,state,internet_message_id,client_id,lead_id,proposal_id,proposal_version,trip_id,recipient";
+  const select = syncColumns;
   const query = { select, order: "occurred_at.desc,id", limit: "500" };
   const dossierOutbound = await emailRest<EmailRow[]>(config, "crm_emails", { ...query, ...emailScopeFilter(context), direction: "eq.out" });
   const contactEmails = context.contacts.flatMap(contact => contact.email ? [contact.email] : []);
@@ -267,7 +335,7 @@ async function sync(config: EmailConfig, context: EmailContext, selected: unknow
       const [created] = await emailRest<EmailRow[]>(config, "crm_emails", { on_conflict: "internet_message_id", select }, {
         method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
         body: JSON.stringify({
-          ...links, direction: "in", state: "received", internet_message_id: message.messageId,
+          ...links, direction: "in", state: "received", template_key: target?.template_key === "precontract" ? "precontract" : null, internet_message_id: message.messageId,
           mailbox_key: message.key, sender: message.sender, recipient: to.toLowerCase(),
           subject: message.subject, body: content.body, attachments: content.attachments, occurred_at: message.date,
         }),
@@ -288,6 +356,7 @@ export async function POST(request: NextRequest) {
     const data = await payload(request);
     if (data.action === "verify") return privateJson(await verifyMailbox());
     const context = await contextFor(config, data.scope, data.id, data.version);
+    if (data.action === "sync-precontract") return privateJson(await syncPrecontract(config, context));
     if (data.action === "sync" || data.action === "link") return await sync(config, context, data.action === "link" ? data.mailbox_key ?? null : undefined);
     if (data.action === "template") {
       const key = templateFor(context, data.template);

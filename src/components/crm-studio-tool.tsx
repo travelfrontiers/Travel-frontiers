@@ -19,6 +19,7 @@ import CrmProposals from "./crm-proposals";
 import { deliveryTaskId } from "@/lib/crm-reservation-flow";
 import { ReservationFlow, type FlowEmail } from "./crm-reservation-flow";
 import CrmEmailPanel from "./crm-email-panel";
+import CrmPrecontractReplies from "./crm-precontract-replies";
 import CrmEmailTemplateEditor from "./crm-email-template-editor";
 import CrmManualLeadForm from "./crm-manual-lead-form";
 import { isManualLeadSource, manualLeadSources } from "@/lib/crm-manual-lead";
@@ -1500,6 +1501,10 @@ export default function CrmStudioTool() {
               if (tab === "payments" || tab === "commission") setVisitedFinance(true);
             }} />
             <CrmTripPanel id={trip.id} tab="summary" active={tripTab}>
+            <CrmPrecontractReplies key={trip.id} id={trip.id} authorizedFetch={authorizedFetch}
+              auto={!trip.archived_at && trip.status !== "cancelled"}
+              revision={flowMessages?.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent")}
+              onOpen={() => setTripTab("communications")} />
             {!trip.archived_at && trip.status !== "cancelled" &&
               <CrmTripAlerts flowAction={flowMessages === null ? "Consultar acompanhamento da reserva"
                 : !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent") ? "Rever email pré-contratual"
