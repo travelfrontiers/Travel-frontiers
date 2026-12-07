@@ -18,13 +18,16 @@ const html=(content:string,status=200)=>new Response(`<!doctype html><html lang=
 .stars input:focus-visible+span{outline:2px solid #1d4ed8;outline-offset:-2px}
 .stars label:hover span{background:#fff7ed}
 .rating-scale{margin:2px 0 0;font-size:13px;color:#475569}
+.rating-scale .rating-value{display:none;font-weight:600;color:#9a3412}
+.rating:has(input:checked) .rating-hint{display:none}
+${levels.map((_,i)=>`.rating:has(input[value="${i+1}"]:checked) .rating-value:nth-of-type(${i+2})`).join(",")}{display:inline}
 </style></head><body><main><h1>Como correu a tua viagem?</h1>${content}</main></body></html>`,{status,headers:{
  "Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 }});
 const expired=()=>html("<p>Este link já foi usado, expirou ou não é válido.</p>",404);
 const unavailable=()=>html("<p>O formulário está temporariamente indisponível. Tenta novamente mais tarde.</p>",503);
 const levels=["Muito fraco","Fraco","Razoável","Bom","Excelente"];
-const ratings=(name:string,label:string)=>`<fieldset class="rating" aria-describedby="${name}-scale"><legend>${label}</legend><div class="stars">${levels.map((level,i)=>`<label><input type="radio" name="${name}" value="${i+1}" aria-label="${i+1} ${i===0?"estrela":"estrelas"}: ${level}" required><span aria-hidden="true"></span></label>`).join("")}</div><p class="rating-scale" id="${name}-scale">1 · Muito fraco / 5 · Excelente</p></fieldset>`;
+const ratings=(name:string,label:string)=>`<fieldset class="rating" aria-describedby="${name}-scale"><legend>${label}</legend><div class="stars">${levels.map((level,i)=>`<label><input type="radio" name="${name}" value="${i+1}" aria-label="${i+1} ${i===0?"estrela":"estrelas"}: ${level}" required><span aria-hidden="true"></span></label>`).join("")}</div><p class="rating-scale" id="${name}-scale"><span class="rating-hint">Escolhe de 1 a 5 estrelas</span>${levels.map((level,i)=>`<span class="rating-value">${i+1} de 5 · ${level}</span>`).join("")}</p></fieldset>`;
 export async function GET(req:NextRequest){
  const t=req.nextUrl.searchParams.get("t"), pilot=req.nextUrl.searchParams.get("teste")==="1", db=supabaseAdminConfig();
  if(!validToken(t))return expired();if(!db)return unavailable();
