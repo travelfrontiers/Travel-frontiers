@@ -10,7 +10,7 @@ import { readStoredTemplates, saveStoredTemplate, validTemplate } from "@/lib/cr
 import { configuredQuoteDocuments, formatCrmEmail, quoteBodyWithLinks } from "@/lib/crm-email-signature";
 import { agencyCopyAddress, maxEmailRecipients, parseEmailRecipients } from "@/lib/crm-email-recipients";
 import { readBounded } from "@/lib/studio-request";
-import { fetchPrecontractFile, readPrecontractTemplate } from "@/lib/crm-precontract-email";
+import { readPrecontractTemplate } from "@/lib/crm-precontract-email";
 import { precontractDeliveryBody, precontractDocumentGroups } from "@/lib/crm-precontract-documents";
 
 export const runtime = "nodejs";
@@ -115,8 +115,8 @@ async function verifiedPrecontractDocuments(config: EmailConfig) {
   if (!groups) throw new CrmError("O modelo tem documentos sem link aprovado. O email não foi enviado.", 503);
   await Promise.all(groups.flatMap(group => group.items.map(async item => {
     try {
-      const file = await fetchPrecontractFile(config, item.filename);
-      if (!file.ok) throw new Error();
+      const file = await fetch(item.url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000) });
+      if (!file.ok || !file.headers.get("content-type")?.startsWith("application/pdf")) throw new Error();
       const content = await readBounded(file.body, 4_000_000);
       if (content.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error();
     } catch { throw new CrmError("Documento indisponível: " + item.label + ". O email não foi enviado.", 503); }

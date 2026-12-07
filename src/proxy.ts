@@ -6,7 +6,7 @@ export function proxy(request: NextRequest) {
     const headers = new Headers(request.headers);
     headers.set("x-tf-locale", locale ?? "pt");
     headers.set("x-tf-path", pathname);
-    if (locale || /^\/(admin|_next|static)(?:\/|$)/.test(pathname) || pathname.includes(".")) {
+    if (locale || /^\/(admin|_next|static|documentos-pre-contratuais)(?:\/|$)/.test(pathname) || pathname.includes(".")) {
         return NextResponse.next({ request: { headers } });
     }
     const destination = request.nextUrl.clone();
