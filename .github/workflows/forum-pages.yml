@@ -43,6 +43,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       publish: ${{ steps.pages-mode.outputs.publish }}
+      artifact_name: ${{ steps.bundle-name.outputs.name }}
     permissions:
       contents: read
       pages: read
@@ -71,9 +72,13 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Build checked without deployment. Enable GitHub Actions under Settings > Pages to start publishing."
           fi
+      - name: Name this attempt's bundle
+        id: bundle-name
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
         with:
           path: _pages
+          name: ${{ steps.bundle-name.outputs.name }}
   deploy:
     needs: build
     if: github.ref == 'refs/heads/main' && needs.build.outputs.publish == 'true'
@@ -90,3 +95,5 @@ jobs:
       - name: Publish verified website
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
