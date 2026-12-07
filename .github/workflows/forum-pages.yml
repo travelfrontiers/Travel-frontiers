@@ -1,0 +1,92 @@
+name: Travel Frontiers - GitHub Pages
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &website_paths
+      - '.github/workflows/forum-pages.yml'
+      - 'scripts/build-forum-pages.py'
+      - 'scripts/forum-pages-requirements.txt'
+      - 'scripts/verify-forum-pages.py'
+      - 'forum/**'
+      - 'admin/**'
+      - 'en/**'
+      - 'fr/**'
+      - 'img/**'
+      - 'legacy-app/**'
+      - 'public/**'
+      - 'seguros/**'
+      - '*.html'
+      - '*.css'
+      - 'script.js'
+      - 'privacy.js'
+      - 'CNAME'
+      - 'favicon.ico'
+      - 'og-image.png'
+      - 'sitemap.xml'
+      - 'robots.txt'
+  push:
+    branches: [main]
+    paths: *website_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: travel-frontiers-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.pages-mode.outputs.publish }}
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r scripts/forum-pages-requirements.txt
+      - run: |
+          node --check forum/script.js
+          python scripts/build-forum-pages.py --out _pages
+          python scripts/verify-forum-pages.py _pages
+      - name: Confirm the Pages publishing mode
+        id: pages-mode
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mode="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null || true)"
+          if [ "$mode" = workflow ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Build checked without deployment. Enable GitHub Actions under Settings > Pages to start publishing."
+          fi
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          path: _pages
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish verified website
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

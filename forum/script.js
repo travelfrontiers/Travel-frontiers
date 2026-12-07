@@ -140,13 +140,28 @@ const forumTranslations = {
 
 let currentForumLang = 'pt';
 
+// Data is present only in the GitHub Pages build. The branch/legacy site falls back
+// to the same JSON and query-string URLs, so rolling back doesn't break the list.
+const readEmbedded = (id) => {
+    try { return JSON.parse(document.getElementById(id)?.textContent || 'null'); }
+    catch { return null; }
+};
+let guideRoutes = readEmbedded('forum-guide-routes');
+const staticGuide = readEmbedded('forum-guide-data');
+const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function guidePath(id, lang) {
+    if (!idPattern.test(id) || !guideRoutes || !Object.hasOwn(guideRoutes, id)) return '';
+    return guideRoutes[id][lang] || guideRoutes[id].pt || '';
+}
+
+
 function initForumLanguage() {
     // Priority: URL param > localStorage > default (pt)
     const urlParams = new URLSearchParams(window.location.search);
     const urlLang = urlParams.get('lang');
     const storedLang = localStorage.getItem('forumLang');
-    currentForumLang = urlLang || storedLang || 'pt';
-    if (!forumTranslations[currentForumLang]) currentForumLang = 'pt';
+    currentForumLang = document.documentElement.dataset.guideLanguage || urlLang || storedLang || 'pt';
+    if (!Object.hasOwn(forumTranslations, currentForumLang)) currentForumLang = 'pt';
 
     // Update UI
     const langCode = document.getElementById('langCode');
@@ -157,6 +172,15 @@ function initForumLanguage() {
 }
 
 function changeForumLanguage(lang) {
+    if (!Object.hasOwn(forumTranslations, lang)) return;
+    if (staticGuide) {
+        const path = guideRoutes?.[staticGuide.id]?.[lang];
+        if (path && lang !== currentForumLang) {
+            localStorage.setItem('forumLang', lang);
+            window.location.assign(path);
+        }
+        return;
+    }
     currentForumLang = lang;
     localStorage.setItem('forumLang', lang);
 
@@ -289,7 +313,7 @@ class ForumManager {
     async loadAllPosts() {
         try {
             // Load all posts from central index (1 single fast request)
-            const response = await fetch('./posts/index.json');
+            const response = await fetch('/forum/posts/index.json');
             if (response.ok) {
                 const postsList = await response.json();
                 this.posts = postsList.map(post => {
@@ -304,34 +328,32 @@ class ForumManager {
         return [];
     }
 
-    async loadPost(postId) {
+    async loadComments(postId) {
         try {
-            const postResponse = await fetch(`./posts/${postId}.json`);
-            if (!postResponse.ok) throw new Error('Post not found');
+            const response = await fetch(`/forum/comments/${postId}.json`);
+            this.comments[postId] = response.ok ? (await response.json()).comments || [] : [];
+        } catch { this.comments[postId] = []; }
+    }
 
-            const post = await postResponse.json();
-            post.likes = this.likes[postId] || post.likes || 0;
-            this.currentPostId = postId;
-            this._currentPost = post;
-
-            // Load comments (defaults cleanly to empty list on 404 without needing boilerplate files)
-            try {
-                const commentsResponse = await fetch(`./comments/${postId}.json`);
-                if (commentsResponse.ok) {
-                    const data = await commentsResponse.json();
-                    this.comments[postId] = data.comments || [];
-                } else {
-                    this.comments[postId] = [];
-                }
-            } catch (_) {
-                this.comments[postId] = [];
-            }
-
+    async loadPost(postId) {
+        if (!idPattern.test(postId)) return null;
+        try {
+            const response = await fetch(`/forum/posts/${postId}.json`);
+            if (!response.ok) return null;
+            const post = await response.json();
+            this.selectPost(post);
+            await this.loadComments(postId);
             return post;
         } catch (error) {
             console.error('Error loading post:', error);
             return null;
         }
+    }
+
+    selectPost(post) {
+        post.likes = this.likes[post.id] || post.likes || 0;
+        this.currentPostId = post.id;
+        this._currentPost = post;
     }
 
     addLike(postId) {
@@ -347,8 +369,9 @@ class ForumManager {
     async loadRelatedPosts(ids) {
         const related = [];
         for (const id of ids) {
+            if (!idPattern.test(id)) continue;
             try {
-                const res = await fetch(`./posts/${id}.json`);
+                const res = await fetch(`/forum/posts/${id}.json`);
                 if (res.ok) related.push(await res.json());
             } catch (_) { /* skip missing */ }
         }
@@ -391,24 +414,26 @@ function forumElement(tag, className, text) {
 function safeForumUrl(value) {
     if (typeof value !== 'string' || !value.trim()) return '';
     try {
-        const url = new URL(value, window.location.href);
+        const url = new URL(value, new URL('/forum/', window.location.origin));
         return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : '';
     } catch { return ''; }
 }
 
 function forumPostLink(id) {
-    return './post.html?' + new URLSearchParams({ id, lang: currentForumLang }).toString();
+    return guidePath(id, currentForumLang) || '/forum/post.html?' + new URLSearchParams({ id, lang: currentForumLang }).toString();
 }
 
 function forumImage(source, title, className) {
     const image = forumElement('img', className);
-    image.src = safeForumUrl(source) || './img/default.png';
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.src = safeForumUrl(source) || '/img/TF_MINI.webp';
     image.alt = title || '';
     image.addEventListener('error', () => { image.hidden = true; }, { once: true });
     return image;
 }
 
-const currentPage = window.location.pathname.endsWith('/post.html') || window.location.pathname.includes('post.html') ? 'post' : 'forum';
+const currentPage = staticGuide || window.location.pathname.endsWith('/post.html') ? 'post' : 'forum';
 
 // ============================================
 // PAGE: FORUM LISTING (index.html)
@@ -419,7 +444,7 @@ if (currentPage === 'forum' && postsContainer) {
 
     async function initForumPage() {
         await forum.loadAllPosts();
-        displayPosts(forum.posts);
+        if (forum.posts.length || !postsContainer.querySelector('.post-card')) displayPosts(forum.posts);
         filteredPosts = [...forum.posts];
     }
 
@@ -500,8 +525,7 @@ if (currentPage === 'forum' && postsContainer) {
     // Open individual post
     window.openPost = function(postId) {
         sessionStorage.setItem('selectedPostId', postId);
-        const langParam = currentForumLang !== 'pt' ? `&lang=${currentForumLang}` : `?lang=${currentForumLang}`;
-        window.location.href = `./post.html?id=${postId}&lang=${currentForumLang}`;
+        window.location.href = forumPostLink(postId);
     };
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -517,34 +541,43 @@ if (currentPage === 'forum' && postsContainer) {
 if (currentPage === 'post' && postContent) {
 
     async function initPostPage() {
-        const urlParams = new URLSearchParams(window.location.search);
-        const postId = urlParams.get('id');
-
+        const params = new URLSearchParams(window.location.search);
+        const postId = staticGuide?.id || params.get('id');
         if (!postId) {
-            window.location.href = './';
+            location.replace('/forum/');
             return;
         }
-
-        const post = await forum.loadPost(postId);
+        if (!staticGuide) {
+            const path = guidePath(postId, currentForumLang);
+            if (path) {
+                const to = new URL(path, location.origin);
+                for (const [k,v] of params) if (k !== 'id' && k !== 'lang') to.searchParams.append(k,v);
+                to.hash = location.hash;
+                location.replace(to);
+                return;
+            }
+        }
+        const post = staticGuide || await forum.loadPost(postId);
         if (!post) {
-            const notFoundText = getForumTranslation('post.notFound') || 'Post não encontrado.';
-            postLoading.replaceChildren(forumElement('p', '', notFoundText));
+            postLoading.replaceChildren(forumElement('p', '', getForumTranslation('post.notFound') || 'Artigo não encontrado.'));
             return;
         }
-
-        // Load related posts before rendering so cards are available
-        if (post.relatedPosts && post.relatedPosts.length > 0) {
-            await forum.loadRelatedPosts(post.relatedPosts);
-        } else {
-            forum._relatedPosts = [];
+        if (staticGuide) {
+            forum.selectPost(post);
+            const translations = guideRoutes?.[postId] || {};
+            for (const button of document.querySelectorAll('#langDropdown button[data-guide-lang]')) {
+                button.hidden = !Object.hasOwn(translations, button.dataset.guideLang);
+            }
         }
-
         displayPost(post);
+        setupCommentForm(postId);
+        await Promise.all([
+            staticGuide && forum.loadComments(postId),
+            Array.isArray(post.relatedPosts) && post.relatedPosts.length ? forum.loadRelatedPosts(post.relatedPosts) : Promise.resolve()
+        ]);
         displayRelatedPosts();
         displayComments(postId);
-        setupCommentForm(postId);
     }
-
 
     function renderForumMarkdown(markdown) {
         if (!markdown) return '';
@@ -705,11 +738,11 @@ if (currentPage === 'post' && postContent) {
         document.getElementById('postReadTime').textContent = readTime || '5 min read';
         // FIX: CSS ::before already adds 📍 — only set the text
         document.getElementById('postDestination').textContent = post.destination;
-        document.getElementById('postImage').src = safeForumUrl(post.thumbnail) || './img/default.png';
-        document.getElementById('postImage').alt = title;
-
-        document.getElementById('postBody').innerHTML =
-            renderForumMarkdown(content);
+        if (!staticGuide) {
+            document.getElementById('postImage').src = safeForumUrl(post.thumbnail) || '/img/TF_MINI.webp';
+            document.getElementById('postImage').alt = title;
+            document.getElementById('postBody').innerHTML = renderForumMarkdown(content);
+        }
 
         // Tags
         const postTagsEl = document.getElementById('postTags');
@@ -722,7 +755,7 @@ if (currentPage === 'post' && postContent) {
 
         // Breadcrumb — preserve active language in URL
         const breadcrumb = document.getElementById('breadcrumbBack');
-        if (breadcrumb) breadcrumb.href = `./?lang=${currentForumLang}`;
+        if (breadcrumb) breadcrumb.href = `/forum/?lang=${currentForumLang}`;
 
         // Affiliate link
         if (post.affiliateLink && safeForumUrl(post.affiliateLink.url)) {
@@ -823,7 +856,7 @@ if (currentPage === 'post' && postContent) {
         });
 
         // Update page title
-        document.title = `${title} - Travel Frontiers Forum`;
+        if (!staticGuide) document.title = `${title} - Travel Frontiers Forum`;
     };
 
     // Render related posts from pre-loaded forum._relatedPosts

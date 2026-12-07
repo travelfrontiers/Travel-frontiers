@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- FORUM_GENERATED_HEAD -->
     <title>Post - Travel Frontiers Forum</title>
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
 
@@ -15,7 +16,7 @@
     <link rel="stylesheet" href="/public/site-theme.css?v=20261115">
 
     <!-- Styles -->
-    <link rel="stylesheet" href="./style.css?v=20261115-theme">
+    <link rel="stylesheet" href="/forum/style.css?v=20261115-theme">
 </head>
 <body class="forum-page">
     <!-- Header — Matching main site glassmorphism style -->
@@ -51,9 +52,9 @@
                             <span id="langCode">PT</span>
                         </button>
                         <div class="lang-dropdown" id="langDropdown">
-                            <button type="button" onclick="changeForumLanguage('pt')">Português</button>
-                            <button type="button" onclick="changeForumLanguage('en')">English</button>
-                            <button type="button" onclick="changeForumLanguage('fr')">Français</button>
+                            <button type="button" data-guide-lang="pt" onclick="changeForumLanguage('pt')">Português</button>
+                            <button type="button" data-guide-lang="en" onclick="changeForumLanguage('en')">English</button>
+                            <button type="button" data-guide-lang="fr" onclick="changeForumLanguage('fr')">Français</button>
                         </div>
                     </div>
                     <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Menu" aria-controls="mobileMenu" aria-expanded="false">
@@ -77,7 +78,7 @@
     <main class="post-container">
         <!-- Breadcrumb -->
         <nav class="post-breadcrumb" aria-label="breadcrumb">
-            <a id="breadcrumbBack" href="./">← <span data-translate="nav.forum">Fórum</span></a>
+            <a id="breadcrumbBack" href="/forum/">← <span data-translate="nav.forum">Fórum</span></a>
         </nav>
 
         <!-- Loading State -->
@@ -233,6 +234,6 @@
         </div>
     </footer>
 
-    <script src="./script.js?v=20261115-theme"></script>
+    <script src="/forum/script.js?v=20261207-guides"></script>
 </body>
 </html>
