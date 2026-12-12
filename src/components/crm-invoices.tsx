@@ -3,7 +3,7 @@ import {useCallback,useEffect,useRef,useState} from "react";
 import Image from "next/image";
 import {downloadNasFile,saveNasFile} from "@/lib/crm-nas-client";
 import {invoiceMaxBytes} from "@/lib/crm-invoice-template";
-import {sendInvoiceBatch,type InvoiceDelivery,type InvoiceOutcome} from "@/lib/crm-invoice-delivery";
+import {sendInvoiceBatch,unsentInvoiceFiles,type InvoiceDelivery,type InvoiceOutcome} from "@/lib/crm-invoice-delivery";
 import {officeButton,officeInput,officeSecondary,type AuthorizedFetch} from "@/lib/crm-office-types";
 
 type Client={id:string;full_name:string;email:string|null;message:{subject:string;body:string}};
@@ -49,6 +49,7 @@ export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocumen
  const canSelect=(file:Invoice)=>!data?.locked&&Boolean(clients.get(file.clientId)?.email)
    &&(!file.latest||file.latest.state==="failed")&&!protectedStatuses.has(file.id);
  const chosen=data?.files.filter(file=>selected.has(file.id)&&canSelect(file))??[];
+ const unsent=unsentInvoiceFiles(data?.files??[],canSelect);
  const validReview=Boolean(data&&review.length&&review.every(entry=>{
    const file=data.files.find(file=>file.id===entry.invoiceId);
    const owner=file&&clients.get(file.clientId);
@@ -92,8 +93,12 @@ export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocumen
  return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
   <header className="flex flex-wrap items-start justify-between gap-3">
    <div><h3 className="text-xl font-bold">Faturas da viagem</h3><p className="mt-1 text-sm text-slate-600">Seleciona as faturas a enviar. Cada email inclui apenas o PDF do respetivo cliente.</p></div>
-   <div className="flex flex-wrap gap-2"><button type="button" className={officeSecondary} disabled={!!working} onClick={onOpenDocuments}>Abrir documentos</button><button type="button" className={officeSecondary} disabled={loading||!!working} onClick={()=>{setReview([]);setError("");setLoading(true);void load();}}>Atualizar</button></div>
+   <div className="flex flex-wrap gap-2">
+    <button type="button" className={officeButton} disabled={loading||!!working||!unsent.length} onClick={()=>prepare(unsent)}
+      title="Inclui as faturas por enviar de toda a viagem com email registado">Enviar a todos{unsent.length>0&&` (${unsent.length})`}</button>
+    <button type="button" className={officeSecondary} disabled={!!working} onClick={onOpenDocuments}>Abrir documentos</button><button type="button" className={officeSecondary} disabled={loading||!!working} onClick={()=>{setReview([]);setError("");setLoading(true);void load();}}>Atualizar</button></div>
   </header>
+  {clientId&&unsent.length>0&&<p className="text-xs text-slate-600">«Enviar a todos» inclui as faturas por enviar de toda a viagem, mesmo com filtro ativo.</p>}
   {loading&&<p role="status" className="text-sm text-slate-600">A carregar faturas…</p>}
   {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
   {outcomes.length>0&&<div role="status" className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">

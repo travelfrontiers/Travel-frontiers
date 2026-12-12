@@ -80,7 +80,7 @@ const {POST:markInvoice,GET:listInvoices}=require("../src/app/api/crm/invoices/r
 const {POST:nasPost}=require("../src/app/api/crm/nas/route.ts");
 const {signNasTicket,verifyNasTicket}=require("../src/lib/crm-nas-storage.ts");
 const {invoiceMessage}=require("../src/lib/crm-invoice-template.ts");
-const {sendInvoiceBatch}=require("../src/lib/crm-invoice-delivery.ts");
+const {sendInvoiceBatch,unsentInvoiceFiles}=require("../src/lib/crm-invoice-delivery.ts");
 
 function send(changes={},content=pdf,authenticated=true){
  const form=new FormData();
@@ -216,4 +216,19 @@ test("bulk distinguishes known failure and uncertain send and continues without 
  },tripId,entries);
  assert.deepEqual(results.map(item=>item.state),["failed","uncertain","sent"]);
  assert.deepEqual(posts,[entries[1].invoiceId,entries[2].invoiceId]);
+});
+
+test("send all only prepares previously unsent, eligible invoices for the whole trip",()=>{
+ const files=[
+  {id:"visible",latest:null,eligible:true},
+  {id:"outside-filter",latest:null,eligible:true},
+  {id:"missing-email",latest:null,eligible:false},
+  {id:"protected",latest:null,eligible:false},
+  ...["sent","uncertain","sending","failed"].map(state=>({id:state,latest:{state},eligible:true})),
+ ];
+ const before=captured.length;
+ const candidates=unsentInvoiceFiles(files,file=>file.eligible);
+ assert.deepEqual(candidates.map(file=>file.id),["visible","outside-filter"]);
+ assert.equal(captured.length,before);
+ assert.deepEqual(unsentInvoiceFiles(files,()=>false),[]);
 });

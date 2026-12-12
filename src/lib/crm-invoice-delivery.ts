@@ -12,6 +12,11 @@ export type InvoiceOutcome = { invoice: InvoiceDelivery } & (
   { state: "failed" | "uncertain"; detail: string }
 );
 
+// A refused or uncertain attempt must be reviewed individually, not picked up by “Enviar a todos”.
+export function unsentInvoiceFiles<T extends {latest:{state:string}|null}>(files:readonly T[], canSelect:(file:T)=>boolean):T[]{
+  return files.filter(file=>file.latest===null&&canSelect(file));
+}
+
 const uncertainDetail = "Confirma o envio no Roundcube antes de repetir.";
 
 async function sendInvoice(fetchCrm:AuthorizedFetch,tripId:string,invoice:InvoiceDelivery):Promise<InvoiceOutcome>{
