@@ -44,6 +44,7 @@ import CrmTripAlerts from "./crm-trip-alerts";
 import { bookingAlerts, passportReviewLimit, tripContextAlerts, type TripAlert } from "@/lib/crm-trip-alerts";
 import { addDays, lisbonDay } from "@/lib/crm-calendar";
 import CrmWorkDashboard from "./crm-work-dashboard";
+import CrmBusinessOverview from "./crm-business-overview";
 import {groupPayments,type DashboardData,type DashboardPriority} from "@/lib/crm-dashboard";
 import { CrmServiceFinanceEditor, CrmServiceFinanceSummary } from "./crm-service-finance";
 import { CrmTripInsurance } from "./crm-trip-insurance";
@@ -1140,6 +1141,10 @@ export default function CrmStudioTool() {
   const overdueTasks = currentTrips.filter(trip=>trip.status!=="cancelled").reduce((count, trip) => count + trip.tasks.filter((task) => !task.completed && task.due_at && lisbonDay(task.due_at) < today).length, 0);
   const recentLeads = [...currentLeads].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 5);
   const maxStageCount = Math.max(1, ...leadStatuses.map((status) => currentLeads.filter((lead) => lead.status === status.id).length));
+  const openPendingCommissions = () => {
+    setShowArchivedTrips(false); setTripState(""); setTripType(""); setTripPerson(""); setTripQuery(""); setTripFrom(""); setTripTo("");
+    setTripBalance(""); setTripCommission(""); setCommissionPeriod(""); setCommissionView("pending"); goToView("commissions");
+  };
   const dashboardMetrics = [
     { label: "Novos pedidos", value: newLeads.length, note: `${leadsThisMonth} recebidos este mês`, icon: Inbox, tone: "sky", action: () => { setShowArchivedLeads(false); setSearch(""); setFollowupFilter(""); setLeadFilter("new"); goToView("pipeline"); } },
     { label: "Em acompanhamento", value: activeLeads.length, note: "Pedidos ainda não ganhos nem perdidos", icon: Users, tone: "teal", action: () => goToView("pipeline") },
@@ -1152,10 +1157,7 @@ export default function CrmStudioTool() {
     { label: "Seguimentos vencidos", value: overdueFollowups, note: "Pedidos com contacto por fazer", icon: Inbox, tone: "sky", action: () => {
       setShowArchivedLeads(false); setSearch(""); setLeadFilter(""); setFollowupFilter("overdue"); goToView("pipeline");
     } },
-    { label: "Viagens com comissão por receber", value: financeListStatus === "ready" ? financeSummaries.filter(item=>!item.archived_at && item.status!=="cancelled" && hasOpenCommission(item)).length : "—", note: "Com saldo de comissão por receber", icon: ListTodo, tone: "amber", action: () => {
-      setShowArchivedTrips(false); setTripState(""); setTripType(""); setTripPerson(""); setTripQuery(""); setTripFrom(""); setTripTo("");
-      setTripBalance(""); setTripCommission(""); setCommissionPeriod(""); setCommissionView("pending"); goToView("commissions");
-    } },
+    { label: "Viagens com comissão por receber", value: financeListStatus === "ready" ? financeSummaries.filter(item=>!item.archived_at && item.status!=="cancelled" && hasOpenCommission(item)).length : "—", note: "Com saldo de comissão por receber", icon: ListTodo, tone: "amber", action: openPendingCommissions },
   ];
 
   const reservationGroups = [
@@ -1293,6 +1295,10 @@ export default function CrmStudioTool() {
               <button className={archiveButton} onClick={() => void Promise.all([refresh(), refreshFinance(), loadFlow(), loadWork()])}>Atualizar</button>
             </div>
           </header>
+          <CrmBusinessOverview today={today} finance={financeSummaries} loading={workLoading || financeListStatus==="loading"}
+            data={financeListStatus==="ready" ? dashboardData?.business ?? null : null}
+            onOpen={id=>openTrip(id,"summary")} onCommissions={openPendingCommissions}
+            onRetry={()=>void Promise.all([loadWork(),refreshFinance()])}/>
           <section aria-label="Seguimento das reservas" className="mb-4 grid grid-cols-2 items-start gap-2 lg:grid-cols-4">
             <button type="button" onClick={dashboardMetrics[0].action} className="flex min-h-14 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left hover:border-orange-500"><Inbox className="size-4 shrink-0 text-orange-800"/><strong className="text-xl tabular-nums">{newLeads.length}</strong><span className="text-xs font-medium">Novos pedidos ↗</span></button>
             {homeGroups.map(({label,icon:Icon,pending})=><details key={label} className="rounded-xl border border-slate-200 bg-white">
