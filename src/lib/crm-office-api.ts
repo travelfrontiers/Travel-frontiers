@@ -19,6 +19,12 @@ export function failure(cause: unknown) { return NextResponse.json({error: cause
 export const privateJson = (body: unknown, status=200) => NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
 type Config=NonNullable<ReturnType<typeof supabaseAdminConfig>>;
 const messages: Record<string,[string,number]> = {
+ invoice_assignment_changed:["A associação da fatura mudou. Atualiza a ficha e confirma o cliente.",409],
+ invoice_already_dispatched:["Esta fatura já foi enviada ou tem um envio por confirmar. A associação não foi alterada.",409],
+ invoice_document_not_found:["A fatura não está guardada nesta viagem.",404],
+ invoice_trip_locked:["Esta viagem está arquivada ou cancelada.",409],
+ invoice_client_not_linked:["O cliente não está associado a esta viagem.",409],
+
  client_identity_stale:["A ficha foi alterada. Atualiza o CRM e volta a confirmar os dados do documento.",409],
  invalid_document_identity:["Revê o nome e as datas do documento.",400],
  commission_movement_locked:["O movimento de comissão está protegido. Regista um estorno ou um novo movimento para corrigir o saldo.",409],

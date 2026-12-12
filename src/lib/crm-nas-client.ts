@@ -108,6 +108,14 @@ export async function markNasInvoice(fetchCrm:AuthorizedFetch,tripId:string,clie
   if(!response.ok)throw Error(data.error||"Não foi possível marcar o documento como fatura.");
   return data.file;
 }
+export async function reassignNasInvoice(fetchCrm:AuthorizedFetch,tripId:string,clientId:string,stored:CrmStoredFile):Promise<CrmStoredFile>{
+  if(!stored.invoice_client_id)throw Error("A fatura não tem cliente associado.");
+  const response=await fetchCrm("/api/crm/invoices",{method:"PATCH",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({tripId,clientId,fileId:stored.id,expectedClientId:stored.invoice_client_id})});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||"Não foi possível alterar o cliente da fatura.");
+  return data.file;
+}
 export function saveNasFile(file:File){
   const url=URL.createObjectURL(file);
   const a=document.createElement("a");

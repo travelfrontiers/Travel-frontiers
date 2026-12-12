@@ -4,7 +4,7 @@ import { chooseDriveFiles, driveDocumentTypes, type DrivePickerConfig } from "@/
 import { officeSecondary } from "@/lib/crm-office-types";
 import { authorizeDrive, drive, loadGoogle } from "@/lib/crm-drive-client";
 import { uploadCrmDriveFile } from "@/lib/crm-drive-upload";
-import { uploadNasFile, finalizeNasFile, isNasFile, markNasInvoice, type CrmStoredFile, type NasPending } from "@/lib/crm-nas-client";
+import { uploadNasFile, finalizeNasFile, isNasFile, markNasInvoice, reassignNasInvoice, type CrmStoredFile, type NasPending } from "@/lib/crm-nas-client";
 import { invoiceMaxBytes } from "@/lib/crm-invoice-template";
 import CrmStoredDocument from "./crm-stored-document";
 type StoredFile = CrmStoredFile;
@@ -101,6 +101,7 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
           const saved=await finalizeNasFile(authorizedFetch,receipt);
           setNasPending(null);setFiles(current=>[saved,...current.filter(item=>item.id!==saved.id)]);
           setSelected(current=>current.filter(item=>item!==original));
+          if(invoiceMode || saved.invoice_client_id)setInvoiceOwnerId("");
           setMessage(saved.invoice_client_id ? "Fatura guardada. Já está disponível em Financeiro → Faturação." : "Ficheiro guardado no NAS e associado à ficha.");
           await onUploaded?.(saved,original);
         };
@@ -165,11 +166,13 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     if(!tripId||!marking?.clientId||marking.fileId!==file.id||busy)return;
     setBusy(true);setError("");setMessage("");
     try{
-      const updated=await markNasInvoice(authorizedFetch,tripId,marking.clientId,file);
+      const updating=Boolean(file.invoice_client_id);
+      const updated=updating ? await reassignNasInvoice(authorizedFetch,tripId,marking.clientId,file) :
+        await markNasInvoice(authorizedFetch,tripId,marking.clientId,file);
       setFiles(current=>current.map(item=>item.id===updated.id?updated:item));
       setMarking(null);
-      setMessage("Fatura marcada. Já está disponível em Financeiro → Faturação.");
-    }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível marcar a fatura.");}
+      setMessage(updating?"Cliente da fatura alterado. O PDF não foi duplicado.":"Fatura marcada. Já está disponível em Financeiro → Faturação.");
+    }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível atualizar a fatura.");}
     finally{setBusy(false);}
   }
   const categories=["Faturas","Reservas e vouchers","Apólices","Comprovativos","Roteiros","Outros documentos"];
@@ -203,16 +206,16 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="text-xs font-semibold underline">Usar como apólice</button>}
-          {canFileInvoice && !file.invoice_client_id && file.mime_type==="application/pdf" && isNasFile(file.drive_file_id) && marking?.fileId!==file.id &&
-            <button type="button" disabled={busy} onClick={()=>{setMarking({fileId:file.id,clientId:""});setError("");setMessage("");}} className="text-xs font-semibold text-orange-800 underline">Marcar como fatura</button>}
+          {canFileInvoice && file.mime_type==="application/pdf" && isNasFile(file.drive_file_id) && marking?.fileId!==file.id &&
+            <button type="button" disabled={busy} onClick={()=>{setMarking({fileId:file.id,clientId:""});setError("");setMessage("");}} className="text-xs font-semibold text-orange-800 underline">{file.invoice_client_id?"Alterar cliente":"Marcar como fatura"}</button>}
           <button type="button" disabled={busy} onClick={() => void unlink(file)} className="text-xs text-slate-600 underline">Retirar ligação</button>
         </div>
       </div>
       {marking?.fileId===file.id && <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs font-medium">Cliente da fatura<select className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" value={marking.clientId} disabled={busy}
           onChange={event=>setMarking({fileId:file.id,clientId:event.target.value})}><option value="">Escolher cliente…</option>
-          {invoiceClients?.map(client=><option key={client.id} value={client.id}>{client.full_name}</option>)}</select></label>
-        <button type="button" className={officeSecondary} disabled={busy||!marking.clientId} onClick={()=>void markInvoice(file)}>Confirmar fatura</button>
+          {invoiceClients?.filter(client=>client.id!==file.invoice_client_id).map(client=><option key={client.id} value={client.id}>{client.full_name}</option>)}</select></label>
+        <button type="button" className={officeSecondary} disabled={busy||!marking.clientId} onClick={()=>void markInvoice(file)}>{file.invoice_client_id?"Guardar alteração":"Confirmar fatura"}</button>
         <button type="button" className={officeSecondary} disabled={busy} onClick={()=>setMarking(null)}>Cancelar</button>
       </div>}
     </li>)}</ul></details>:null;})}

@@ -67,6 +67,13 @@ global.fetch=async (url,options)=>{
    if (q.get("drive_file_id"))return response(stored&&q.get("drive_file_id")==="eq."+stored.drive_file_id?[stored]:[]);
    if (q.get("invoice_sha256"))return response([]);
    return response(q.get("trip_id")==="eq."+tripId&&q.get("invoice_client_id")==="eq."+clientId&&q.get("id")==="eq."+invoiceId?[invoice]:[]);
+  case "crm_reassign_invoice_client":{
+   const data=JSON.parse(options.body);
+   if(data.p_file_id!==invoice.id||data.p_trip_id!==tripId)return Response.json({message:"invoice_document_not_found"},{status:400});
+   if(data.p_expected_client_id!==invoice.invoice_client_id)return Response.json({message:"invoice_assignment_changed"},{status:400});
+   if(data.p_client_id!==otherId)return Response.json({message:"invoice_client_not_linked"},{status:400});
+   return response({...invoice,invoice_client_id:otherId});
+  }
   case "crm_begin_email_send":notes.push(JSON.parse(options.body));return response(true);
   case "crm_finish_email_send":return response({});
   case "crm_emails":return response([]);
@@ -76,7 +83,7 @@ global.fetch=async (url,options)=>{
 };
 const {POST}=require("../src/app/api/crm/email/route.ts");
 const {NextRequest}=require("next/server");
-const {POST:markInvoice,GET:listInvoices}=require("../src/app/api/crm/invoices/route.ts");
+const {POST:markInvoice,GET:listInvoices,PATCH:reassignInvoice}=require("../src/app/api/crm/invoices/route.ts");
 const {POST:nasPost}=require("../src/app/api/crm/nas/route.ts");
 const {signNasTicket,verifyNasTicket}=require("../src/lib/crm-nas-storage.ts");
 const {invoiceMessage}=require("../src/lib/crm-invoice-template.ts");
@@ -231,4 +238,23 @@ test("send all only prepares previously unsent, eligible invoices for the whole 
  assert.deepEqual(candidates.map(file=>file.id),["visible","outside-filter"]);
  assert.equal(captured.length,before);
  assert.deepEqual(unsentInvoiceFiles(files,()=>false),[]);
+});
+
+test("reassignment validates the trip, current association and target; same PDF stays in the NAS",async()=>{
+ const patch=(override={},authorized=true)=>reassignInvoice(new Request("https://crm.example.test/api/crm/invoices",{method:"PATCH",
+   headers:authorized?{Authorization:"Bearer local-test"}:{},body:JSON.stringify({
+    tripId,fileId:invoiceId,expectedClientId:clientId,clientId:otherId,...override,
+   })}));
+ assert.equal((await patch({},false)).status,401);
+ assert.equal((await patch({clientId:""})).status,400);
+ assert.equal((await patch({tripId:id("df")})).status,404);
+ assert.equal((await patch({expectedClientId:otherId})).status,409);
+ assert.equal((await patch({clientId:id("df")})).status,409);
+ const reply=await patch();
+ assert.equal(reply.status,200);
+ const file=(await reply.json()).file;
+ assert.equal(file.id,invoiceId);
+ assert.equal(file.drive_file_id,invoice.drive_file_id);
+ assert.equal(file.invoice_sha256,invoice.invoice_sha256);
+ assert.equal(file.invoice_client_id,otherId);
 });

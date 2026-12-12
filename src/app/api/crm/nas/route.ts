@@ -24,7 +24,7 @@ async function entityFolder(db:NonNullable<ReturnType<typeof supabaseAdminConfig
 const legacyId=(value:unknown):value is string=>typeof value==="string"&&/^[A-Za-z0-9_-]{10,200}$/.test(value)&&!nasIdPattern.test(value);
 // A stable UUID derived from the legacy ID lets old service links resolve without rewriting finance or booking records.
 function migratedId(value:string){const bytes=createHash("sha256").update("tf-crm-drive-migration-v1:"+value).digest().subarray(0,16);bytes[6]=(bytes[6]&15)|0x50;bytes[8]=(bytes[8]&63)|0x80;const h=bytes.toString("hex");return h.slice(0,8)+"-"+h.slice(8,12)+"-"+h.slice(12,16)+"-"+h.slice(16,20)+"-"+h.slice(20);}
-type FileRow = { id: string; trip_id: string|null; client_id: string|null; drive_file_id: string; file_name: string; mime_type: string };
+type FileRow = { id: string; trip_id: string|null; client_id: string|null; drive_file_id: string; file_name: string; mime_type: string; invoice_client_id?: string|null };
 export async function GET(request: NextRequest) {
   if (!await isAuthorizedStudioUser(request)) return privateJson({error:"Acesso não autorizado."},401);
   const nas=nasConfig();return privateJson({configured: Boolean(nas), writeEnabled: process.env.CRM_NAS_WRITE_ENABLED === "true", ...(nas&&{healthUrl:nas.origin+"/health"})});
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     body = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw Error();
   } catch { return privateJson({error:"Pedido inválido."},400); }
-  const lookup = (id: string) => rows<FileRow>(db,"crm_drive_files",new URLSearchParams({drive_file_id:"eq."+id,select:"id,trip_id,client_id,drive_file_id,file_name,mime_type",limit:"1"}));
+  const lookup = (id: string) => rows<FileRow>(db,"crm_drive_files",new URLSearchParams({drive_file_id:"eq."+id,select:"id,trip_id,client_id,drive_file_id,file_name,mime_type,invoice_client_id",limit:"1"}));
   try {
     if (body.action === "probe") {
       if(request.headers.get("origin")!=="https://promo.travelfrontiers.pt")return privateJson({error:"Usa o endereço habitual do CRM."},403);
@@ -139,7 +139,8 @@ export async function POST(request: NextRequest) {
       const id="nas_"+grant.id;
       const [existing]=await lookup(id);
       if (existing) {
-        if(existing.trip_id!==grant.tripId || existing.client_id!==grant.clientId || existing.file_name!==grant.name || existing.mime_type!==grant.type) return privateJson({error:"Associação incompatível."},409);
+        if(existing.trip_id!==grant.tripId || existing.client_id!==grant.clientId || existing.file_name!==grant.name || existing.mime_type!==grant.type ||
+          (grant.invoiceClientId!==undefined && existing.invoice_client_id!==grant.invoiceClientId)) return privateJson({error:"Associação incompatível."},409);
         return privateJson({file:existing});
       }
       if(grant.invoiceClientId!==undefined){

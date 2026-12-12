@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { crmConfig, CrmError, failure, payload, privateJson, uuid } from "@/lib/crm-office-api";
+import { crmConfig, CrmError, failure, payload, privateJson, rpc, uuid } from "@/lib/crm-office-api";
 import { emailRest } from "@/lib/crm-email-context";
 import { invoiceClients, invoiceFileColumns, invoiceLocked, invoiceOwner, invoiceTrip, type InvoiceFile } from "@/lib/crm-invoice";
 import { nasIdPattern } from "@/lib/crm-nas-storage";
@@ -66,6 +66,21 @@ export async function POST(request: NextRequest) {
     if (!response.ok) throw new CrmError("Não foi possível marcar o documento como fatura.",502);
     const [file] = await response.json() as InvoiceFile[];
     if (!file) throw new CrmError("O documento mudou. Atualiza a ficha e tenta novamente.",409);
+    return privateJson({file});
+  } catch (error) { return failure(error); }
+}
+
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const config = await crmConfig(request);
+    const data = await payload(request);
+    if (!uuid(data.tripId) || !uuid(data.fileId) || !uuid(data.expectedClientId) || !uuid(data.clientId)) {
+      throw new CrmError("Escolhe o cliente correto da fatura.");
+    }
+    const file = await rpc<InvoiceFile>(config,"crm_reassign_invoice_client",{
+      p_trip_id:data.tripId,p_file_id:data.fileId,p_expected_client_id:data.expectedClientId,p_client_id:data.clientId,
+    });
     return privateJson({file});
   } catch (error) { return failure(error); }
 }
