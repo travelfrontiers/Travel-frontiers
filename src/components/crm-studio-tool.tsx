@@ -13,6 +13,7 @@ import CrmClientDrawer from "./crm-client-drawer";
 import { activeClientTravel, clientPage, directoryDocumentFlags, latestDocumentExpiries, matchesClientSearch } from "@/lib/crm-client-directory";
 import CrmClientBillingFields from "./crm-client-billing-fields";
 import CrmBilling from "./crm-billing";
+import CrmInvoices from "./crm-invoices";
 import CrmPostTrip from "./crm-post-trip";
 import TripClientSelect from "./crm-trip-client-select";
 import CrmProposals from "./crm-proposals";
@@ -1712,7 +1713,10 @@ export default function CrmStudioTool() {
               <CrmPostTrip key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id}/>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="billing" active={tripTab}>
-              <CrmBilling key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
+              <div className="space-y-4">
+                <CrmBilling key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
+                <CrmInvoices key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
+              </div>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="travelers" active={tripTab}>
             <div className="mb-5 space-y-2">

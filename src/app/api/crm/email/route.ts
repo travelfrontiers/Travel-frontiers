@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { type NextRequest } from "next/server";
 import nodemailer from "nodemailer";
 import { crmConfig, CrmError, failure, payload, privateJson, rpc, uuid } from "@/lib/crm-office-api";
-import { emailRest, emailScopeFilter, isEmailScope, loadEmailContext, validEmail, type EmailConfig, type EmailContext } from "@/lib/crm-email-context";
+import { emailRest, emailScopeFilter, isEmailScope, loadEmailContext, type EmailConfig, type EmailContext } from "@/lib/crm-email-context";
 import { archiveSentMessage, mailboxSettings, mailBodyLimit, smtpTransport, verifyMailbox, withInbox } from "@/lib/crm-mailbox";
 import { baseEmailTemplate, emailAttachmentLabels, emailTemplates, missingEmailFields, type EmailAttachmentRole, type EmailTemplateKey } from "@/lib/crm-email-templates";
 import { readStoredTemplates, saveStoredTemplate, validTemplate } from "@/lib/crm-email-template-store";
@@ -12,6 +12,9 @@ import { agencyCopyAddress, maxEmailRecipients, parseEmailRecipients } from "@/l
 import { readBounded } from "@/lib/studio-request";
 import { readPrecontractTemplate } from "@/lib/crm-precontract-email";
 import { precontractDeliveryBody, precontractDocumentGroups } from "@/lib/crm-precontract-documents";
+
+import { invoiceFile, invoiceLocked, invoiceOwner, invoiceTrip, verifyInvoiceBytes } from "@/lib/crm-invoice";
+import { invoiceMessage } from "@/lib/crm-invoice-template";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -22,7 +25,7 @@ const roles = Object.keys(emailAttachmentLabels) as EmailAttachmentRole[];
 const columns = "id,direction,state,template_key,occurred_at,subject,body,sender,recipient,cc,attachments,archive_state,proposal_version,internet_message_id";
 
 type EmailRow = {
-  id: string; direction: "in" | "out"; state: string; template_key: EmailTemplateKey | null;
+  id: string; direction: "in" | "out"; state: string; template_key: EmailTemplateKey | "invoice" | null;
   client_id: string | null; lead_id: string | null; proposal_id: string | null; proposal_version: number | null; trip_id: string | null;
   internet_message_id: string; recipient: string; sender: string; subject: string; occurred_at: string;
 };
@@ -124,6 +127,33 @@ async function verifiedPrecontractDocuments(config: EmailConfig) {
   return groups;
 }
 
+async function invoiceAttachment(config: EmailConfig, context: EmailContext, form: FormData, recipients: string[]) {
+  if (context.scope !== "trip" || form.get("copy_agency") === "true" || form.has("reply_id")) {
+    throw new CrmError("Envia a fatura individualmente a partir da ficha de viagem.");
+  }
+  const trip = await invoiceTrip(config,context.id);
+  if (invoiceLocked(trip)) throw new CrmError("Esta viagem está arquivada ou cancelada.",409);
+  const owner = await invoiceOwner(config,trip,form.get("invoice_client_id"));
+  if (!owner.email || recipients.length !== 1 || recipients[0] !== owner.email) {
+    throw new CrmError("O email do cliente mudou ou não está preenchido. Atualiza e confirma o destinatário.",409);
+  }
+  const record = await invoiceFile(config,trip,form.get("invoice_id"),owner.id);
+  const message = invoiceMessage(owner.full_name,trip.destination,trip.reference);
+  const reviewed = form.get("body");
+  if (form.get("subject") !== message.subject || typeof reviewed !== "string" || reviewed.replace(/\r\n/g,"\n") !== message.body) {
+    throw new CrmError("Os dados da viagem ou do cliente mudaram. Atualiza a pré-visualização.",409);
+  }
+  const files = form.getAll("file_invoice");
+  const file = files[0];
+  if (files.length !== 1 || !(file instanceof File) || roles.some(role=>form.has("file_"+role))) {
+    throw new CrmError("Anexa apenas a fatura selecionada.");
+  }
+  const content = Buffer.from(await file.arrayBuffer());
+  verifyInvoiceBytes(record,content);
+  const filename = record.file_name.replace(/[\u0000-\u001f/\\]/g,"_").trim().replace(/\.pdf$/i,"").slice(0,170)+".pdf";
+  return { id:record.id, clientId:owner.id, message, attachment:{filename,content,contentType:"application/pdf",role:"other"} satisfies Attachment };
+}
+
 async function send(config: EmailConfig, request: Request, type: string) {
   let form: FormData;
   try {
@@ -141,17 +171,19 @@ async function send(config: EmailConfig, request: Request, type: string) {
   const id = form.get("operation_id");
   if (!uuid(id)) throw new CrmError("Pedido de envio inválido.");
   const context = await contextFor(config, form.get("scope"), form.get("id"), form.get("version") ? Number(form.get("version")) : undefined);
-  const key = templateFor(context, form.get("template"));
+  const isInvoice = form.get("template") === "invoice";
+  const key = isInvoice ? "invoice" : templateFor(context, form.get("template"));
+  const invoice = isInvoice ? await invoiceAttachment(config,context,form,recipients) : null;
   if (key === "booking" && !context.firstPaymentRecorded) throw new CrmError("Regista o primeiro pagamento do cliente antes do email pós-contratual.", 409);
   if (context.archived) throw new CrmError("Restaura a ficha antes de enviar.");
-  const { subject, body } = verifyText(form.get("subject"), form.get("body"));
-  if (missingEmailFields(subject + "\n" + body).length) throw new CrmError("Preenche os campos pendentes do modelo antes de enviar.");
+  const { subject, body } = invoice?.message ?? verifyText(form.get("subject"), form.get("body"));
+  if (!invoice && missingEmailFields(subject + "\n" + body).length) throw new CrmError("Preenche os campos pendentes do modelo antes de enviar.");
   if (key === "precontract" && roles.some(role => role !== "other" && role !== "quote" && form.has("file_" + role))) {
     throw new CrmError("A FIN e as condições gerais já acompanham este modelo.");
   }
-  const attachments = await attachmentsFrom(form);
+  const attachments = invoice ? [invoice.attachment] : await attachmentsFrom(form);
   const quoteDocuments = key === "quote" ? configuredQuoteDocuments() : null;
-  const required = quoteDocuments ? ["quote" as const] : emailTemplates[key].required;
+  const required = key === "invoice" ? undefined : quoteDocuments ? ["quote" as const] : emailTemplates[key].required;
   const missing = required?.filter(role => !attachments.some(file => file.role === role));
   if (missing?.length) throw new CrmError("Faltam anexos: " + missing.map(role => emailAttachmentLabels[role]).join(", ") + ".");
   const replyId = form.get("reply_id");
@@ -169,7 +201,7 @@ async function send(config: EmailConfig, request: Request, type: string) {
   }
 
   const signatureCid = `tf-signature-${id}@travelfrontiers.pt`;
-  const messageLanguage = key === "precontract" ? "pt" : context.language;
+  const messageLanguage = key === "precontract" || key === "invoice" ? "pt" : context.language;
   const precontractGroups = key === "precontract" ? await verifiedPrecontractDocuments(config) : null;
   const outgoingBody = key === "precontract" ? precontractDeliveryBody(body, messageLanguage) :
     quoteDocuments ? quoteBodyWithLinks(body, context.language) : body;
@@ -193,9 +225,9 @@ async function send(config: EmailConfig, request: Request, type: string) {
   });
 
   const started = await rpc<boolean>(config, "crm_begin_email_send", { p_message: {
-    ...associations(context), id, template_key: reply ? null : key, internet_message_id: messageId,
+    ...associations(context), ...(invoice && { client_id: invoice.clientId }), id, template_key: reply ? null : key, internet_message_id: messageId,
     sender: user.toLowerCase(), recipient: recipients.join(", "), cc, subject, body: message.text,
-    attachments: attachments.map(({ filename, role }) => ({ filename, role })),
+    attachments: invoice ? [{ filename:invoice.attachment.filename, role:"invoice", invoice_id:invoice.id }] : attachments.map(({ filename, role }) => ({ filename, role })),
   } });
   if (!started) throw new CrmError("Este envio já foi registado. Atualiza o histórico e confirma o estado no Roundcube.", 409);
 

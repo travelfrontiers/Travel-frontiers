@@ -75,7 +75,7 @@ export function legacyDriveIdFromUrl(value:string|undefined){
     return id&&/^[A-Za-z0-9_-]{10,200}$/.test(id)?id:null;
   }catch{return null;}
 }
-export async function uploadNasFile(fetchCrm:AuthorizedFetch,file:File,entity:{tripId?:string;clientId?:string}):Promise<NasPending>{
+export async function uploadNasFile(fetchCrm:AuthorizedFetch,file:File,entity:{tripId?:string;clientId?:string;invoiceClientId?:string}):Promise<NasPending>{
   const sha256=await digest(await file.arrayBuffer());
   const grant=await request(fetchCrm,{action:"upload",...entity,name:file.name,type:file.type,size:file.size,sha256});
   const response=await transfer(grant.url,grant.ticket,{method:"PUT",headers:{"Content-Type":file.type},body:file});

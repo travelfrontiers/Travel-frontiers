@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { isAuthorizedStudioUser, supabaseAdminConfig } from "@/lib/crm-api";
-import { privateJson, rows } from "@/lib/crm-office-api";
+import { CrmError, failure, privateJson, rows } from "@/lib/crm-office-api";
 import { nasConfig, nasIdPattern, nasTypes, nasMaxBytes, signNasTicket, verifyNasTicket } from "@/lib/crm-nas-storage";
+
+import { invoiceLocked, invoiceOwner, invoiceTrip } from "@/lib/crm-invoice";
+import { invoiceMaxBytes } from "@/lib/crm-invoice-template";
 
 export const runtime = "nodejs";
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -106,15 +109,27 @@ export async function POST(request: NextRequest) {
     }
     if (process.env.CRM_NAS_WRITE_ENABLED !== "true") return privateJson({error:"Escrita no NAS ainda não ativada."},503);
     if (body.action === "upload") {
-      const {tripId,clientId,name,type,size,sha256}=body;
+      const {tripId,clientId,name,type,size,sha256,invoiceClientId}=body;
       if (Boolean(tripId) === Boolean(clientId) || !uuid(tripId || clientId) || typeof name!=="string" || !name.trim() || name.length>240 || /[\u0000-\u001f]/.test(name) || typeof type!=="string" || !nasTypes.includes(type) || typeof size!=="number" || !Number.isInteger(size) || size<=0 || size>nasMaxBytes || typeof sha256!=="string" || !/^[a-f0-9]{64}$/.test(sha256))
         return privateJson({error:"Ficheiro ou ficha inválidos."},400);
+      if (invoiceClientId !== undefined) {
+        if (!uuid(tripId) || clientId || type !== "application/pdf" || size > invoiceMaxBytes) {
+          return privateJson({error:"Escolhe uma viagem e uma fatura em PDF até 3,8 MB."},400);
+        }
+        const trip=await invoiceTrip(db,tripId);
+        if(invoiceLocked(trip))throw new CrmError("Esta viagem está arquivada ou cancelada.",409);
+        await invoiceOwner(db,trip,invoiceClientId);
+        const [duplicate]=await rows<FileRow>(db,"crm_drive_files",new URLSearchParams({
+          select:"id",trip_id:"eq."+trip.id,invoice_client_id:"not.is.null",invoice_sha256:"eq."+sha256,limit:"1",
+        }));
+        if(duplicate)throw new CrmError("Este PDF já está guardado como fatura nesta viagem.",409);
+      }
       const meta=await entityFolder(db,tripId as string||null,clientId as string||null);
       if (!meta) return privateJson({error:"Ficha não encontrada."},404);
       const id=randomUUID();
       const ticket=signNasTicket(nas.key,{op:"upload",id,type,size,...meta,name:byteLimit(name.trim(),190)});
       // Separate authorization binds the upload to the chosen CRM entity and filename.
-      const association=signNasTicket(nas.key,{op:"associate",id,type,size,sha256,name:name.trim(),tripId:tripId||null,clientId:clientId||null});
+      const association=signNasTicket(nas.key,{op:"associate",id,type,size,sha256,name:name.trim(),tripId:tripId||null,clientId:clientId||null,...(invoiceClientId!==undefined&&{invoiceClientId})});
       return privateJson({url:nas.origin+"/v1/files/"+id,ticket,association});
     }
     if (body.action === "finalize") {
@@ -127,15 +142,21 @@ export async function POST(request: NextRequest) {
         if(existing.trip_id!==grant.tripId || existing.client_id!==grant.clientId || existing.file_name!==grant.name || existing.mime_type!==grant.type) return privateJson({error:"Associação incompatível."},409);
         return privateJson({file:existing});
       }
+      if(grant.invoiceClientId!==undefined){
+        const trip=await invoiceTrip(db,grant.tripId);
+        if(invoiceLocked(trip))throw new CrmError("Esta viagem está arquivada ou cancelada.",409);
+        await invoiceOwner(db,trip,grant.invoiceClientId);
+      }
       const response=await fetch(db.url+"/rest/v1/crm_drive_files?select=*",{
         method:"POST",headers:{...db.headers,Prefer:"return=representation"},cache:"no-store",
-        body:JSON.stringify({trip_id:grant.tripId,client_id:grant.clientId,drive_file_id:id,file_name:grant.name,mime_type:grant.type})
+        body:JSON.stringify({trip_id:grant.tripId,client_id:grant.clientId,drive_file_id:id,file_name:grant.name,mime_type:grant.type,...(grant.invoiceClientId!==undefined&&{invoice_client_id:grant.invoiceClientId,invoice_sha256:grant.sha256})})
       });
+      if(response.status===409 && grant.invoiceClientId!==undefined) throw new CrmError("Este PDF já está guardado como fatura nesta viagem.",409);
       if(!response.ok) return privateJson({error:"Ficheiro guardado no NAS; associação pendente."},502);
       const [file]=await response.json() as FileRow[];
       if(!file) throw Error();
       return privateJson({file},201);
     }
     return privateJson({error:"Operação inválida."},400);
-  } catch {return privateJson({error:"Não foi possível concluir a operação NAS."},502);}
+  } catch (error) {if(error instanceof CrmError)return failure(error);return privateJson({error:"Não foi possível concluir a operação NAS."},502);}
 }
