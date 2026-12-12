@@ -1,4 +1,4 @@
-import { lisbonDay } from "./crm-calendar";
+import { addDays, lisbonDay } from "./crm-calendar";
 import { commissionProducts, outstanding, type FinanceSummary } from "./crm-finance";
 
 export const saleStates = ["confirmed", "travelling", "completed"];
@@ -12,6 +12,17 @@ export function businessMonths(today: string) {
   const prior = new Date(current + "-01T12:00:00Z");
   prior.setUTCMonth(prior.getUTCMonth() - 1);
   return [current, prior.toISOString().slice(0, 7)] as const;
+}
+
+export type BusinessPeriod = "month" | "previous" | "year" | "all";
+type BusinessRange = { from: string | null; through: string };
+
+export function businessRange(period: BusinessPeriod, today: string): BusinessRange {
+  const [current, previous] = businessMonths(today);
+  if (period === "all") return { from: null, through: today };
+  if (period === "year") return { from: today.slice(0, 4) + "-01-01", through: today };
+  if (period === "previous") return { from: previous + "-01", through: addDays(current + "-01", -1) };
+  return { from: current + "-01", through: today };
 }
 
 export function confirmationDates(events: SaleEvent[]) {
@@ -41,7 +52,7 @@ function balances(rows: FinanceSummary[]) {
   return { result, unknown };
 }
 
-export function summarizeBusiness(rows: FinanceSummary[], data: BusinessData, month: string, through: string) {
+export function summarizeBusiness(rows: FinanceSummary[], data: BusinessData, {from, through}: BusinessRange) {
   const sales: Money = new Map(), expected: Money = new Map(), received: Money = new Map();
   const byId = new Map(rows.map(row => [row.trip_id, row]));
   let missingAmounts = 0, missingCommissions = 0, undated = 0;
@@ -49,7 +60,7 @@ export function summarizeBusiness(rows: FinanceSummary[], data: BusinessData, mo
     if (!saleStates.includes(row.status)) return false;
     const date = data.confirmedOn[row.trip_id];
     if (!date) { undated++; return false; }
-    return date.startsWith(month + "-") && date <= through;
+    return (!from || date >= from) && date <= through;
   }).sort((a,b) => data.confirmedOn[b.trip_id].localeCompare(data.confirmedOn[a.trip_id]) || a.trip_id.localeCompare(b.trip_id));
   for (const row of sold) {
     const total = row.payable_total ?? row.total_amount;
@@ -62,7 +73,7 @@ export function summarizeBusiness(rows: FinanceSummary[], data: BusinessData, mo
   }
   let unknownMovement = false;
   for (const receipt of data.receipts ?? []) {
-    if (!receipt.paid_on.startsWith(month + "-") || receipt.paid_on > through) continue;
+    if ((from && receipt.paid_on < from) || receipt.paid_on > through) continue;
     const trip = byId.get(receipt.trip_id);
     if (!trip) { unknownMovement = true; continue; }
     add(received,trip.currency,receipt.amount * (receipt.kind === "commission_refund" ? -1 : 1));

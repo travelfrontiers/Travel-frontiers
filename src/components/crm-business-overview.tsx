@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowUpRight, ChevronRight, TrendingUp } from "lucide-react";
-import { businessMonths, summarizeBusiness, type BusinessData } from "@/lib/crm-business";
+import { businessMonths, businessRange, summarizeBusiness, type BusinessData, type BusinessPeriod } from "@/lib/crm-business";
 import { formatFinanceDate, formatMoney, type FinanceSummary } from "@/lib/crm-finance";
 
 type Props = {
@@ -17,6 +17,12 @@ type Props = {
 
 const monthName = new Intl.DateTimeFormat("pt-PT", { month: "long", year: "numeric", timeZone: "UTC" });
 const monthLabel = (month: string) => monthName.format(new Date(month + "-01T12:00:00Z"));
+const periods: { key: BusinessPeriod; label: string }[] = [
+  { key: "month", label: "Este mês" },
+  { key: "previous", label: "Mês anterior" },
+  { key: "year", label: "Este ano" },
+  { key: "all", label: "Desde o início" },
+];
 const zero = () => formatMoney(0, "EUR");
 
 function Amount({ values, missing = 0 }: { values: Map<string, number> | null; missing?: number }) {
@@ -27,12 +33,16 @@ function Amount({ values, missing = 0 }: { values: Map<string, number> | null; m
 }
 
 export default function CrmBusinessOverview({ today, finance, data, loading, onOpen, onCommissions, onRetry }: Props) {
-  const [previous, setPrevious] = useState(false);
+  const [period, setPeriod] = useState<BusinessPeriod>("month");
   const [expanded, setExpanded] = useState(false);
   const [currentMonth, previousMonth] = businessMonths(today);
-  const month = previous ? previousMonth : currentMonth;
-  const summary = data ? summarizeBusiness(finance, data, month, previous ? month + "-31" : today) : null;
-  const priorToDate = data && !previous ? summarizeBusiness(finance, data, previousMonth, previousMonth + today.slice(7)) : null;
+  const range = businessRange(period, today);
+  const label = period === "all" ? "Todo o histórico registado"
+    : period === "year" ? today.slice(0, 4)
+    : monthLabel(period === "previous" ? previousMonth : currentMonth);
+  const summary = data ? summarizeBusiness(finance, data, range) : null;
+  const priorToDate = data && period === "month"
+    ? summarizeBusiness(finance, data, {from: previousMonth + "-01", through: previousMonth + today.slice(7)}) : null;
   const sold = summary?.sold ?? [];
   const count = sold.length;
   const countText = count === 1 ? "1 reserva confirmada" : count + " reservas confirmadas";
@@ -41,13 +51,13 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
     <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 id="crm-business-heading" className="flex items-center gap-2 text-base font-bold"><TrendingUp aria-hidden="true" className="size-5 text-orange-800"/> Negócio</h3>
-        <p className="mt-1 text-xs capitalize text-slate-500">{monthLabel(month)}</p>
+        <p className="mt-1 text-xs capitalize text-slate-500">{label}</p>
       </div>
-      <div aria-label="Período" role="group" className="flex gap-1 rounded-xl bg-slate-100 p-1">
-        {[false, true].map(option => <button key={String(option)} type="button" aria-pressed={previous === option}
-          onClick={() => {setPrevious(option);setExpanded(false);}}
-          className={"min-h-8 rounded-lg px-2.5 text-xs font-semibold " + (previous === option ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:bg-white")}>
-          {option ? "Mês anterior" : "Este mês"}
+      <div aria-label="Período" role="group" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 sm:w-auto sm:grid-cols-4">
+        {periods.map(option => <button key={option.key} type="button" aria-pressed={period === option.key}
+          onClick={() => {setPeriod(option.key);setExpanded(false);}}
+          className={"min-h-9 rounded-lg px-2.5 text-xs font-semibold " + (period === option.key ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:bg-white")}>
+          {option.label}
         </button>)}
       </div>
     </header>
@@ -67,12 +77,12 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
           <div className="min-w-0 rounded-xl bg-slate-50 p-2.5 sm:p-3">
             <p className="text-xs font-semibold">Comissão recebida</p>
             <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.received}/></p>
-            <p className="mt-1 text-xs text-slate-600">{summary.received ? "Recebimentos do mês, líquidos de devoluções" : "Movimentos indisponíveis"}</p>
+            <p className="mt-1 text-xs text-slate-600">{summary.received ? "Recebimentos do período, líquidos de devoluções" : "Movimentos indisponíveis"}</p>
           </div>
           <button type="button" onClick={onCommissions} className="min-w-0 rounded-xl bg-slate-50 p-2.5 text-left hover:bg-slate-100 sm:p-3">
             <span className="flex items-start justify-between gap-1 text-xs font-semibold">Comissão por receber <ArrowUpRight aria-hidden="true" className="size-3 shrink-0"/></span>
             <span className="mt-1 block break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.pending.result} missing={summary.pending.unknown}/></span>
-            <span className="mt-1 block text-xs text-slate-600">Saldo das reservas não arquivadas, todos os meses{summary.pending.unknown ? " · Parcial" : ""}</span>
+            <span className="mt-1 block text-xs text-slate-600">Saldo atual das reservas não arquivadas{summary.pending.unknown ? " · Parcial" : ""}</span>
           </button>
         </div>
         <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 text-xs">
