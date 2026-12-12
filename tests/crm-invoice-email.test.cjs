@@ -36,6 +36,8 @@ require.extensions[".ts"]=(module,filename)=>module._compile(
 
 const response=value=>Response.json(value);
 let stored=null;
+const existingPDF = {id:id("dd"),trip_id:tripId,drive_file_id:"nas_"+id("de"),file_name:"Documento já guardado.pdf",mime_type:"application/pdf",invoice_client_id:null,invoice_sha256:null};
+let classifications=0;
 global.fetch=async (url,options)=>{
  const u=new URL(url),q=u.searchParams,name=u.pathname.split("/").at(-1);
  switch(name){
@@ -43,6 +45,17 @@ global.fetch=async (url,options)=>{
   case "crm_clients": return response([client,other].filter(c=>q.get("id")==="eq."+c.id));
   case "crm_trip_clients":return response([{client:other}]);
   case "crm_drive_files":
+   if (q.get("id")==="eq."+existingPDF.id) {
+    if (q.get("trip_id")!=="eq."+tripId||q.get("drive_file_id")!=="eq."+existingPDF.drive_file_id) return response([]);
+    if (options?.method==="PATCH") {
+     assert.equal(q.get("invoice_client_id"),"is.null");
+     classifications++;
+     Object.assign(existingPDF,JSON.parse(options.body));
+    }
+    return response([existingPDF]);
+   }
+   if (q.get("invoice_client_id")==="not.is.null"&&!q.get("invoice_sha256")&&q.get("trip_id")==="eq."+tripId)
+    return response(existingPDF.invoice_client_id?[existingPDF]:[]);
    if (options?.method==="POST") {stored={id:invoiceId,...JSON.parse(options.body)};return response([stored]);}
    if (q.get("drive_file_id"))return response(stored&&q.get("drive_file_id")==="eq."+stored.drive_file_id?[stored]:[]);
    if (q.get("invoice_sha256"))return response([]);
@@ -55,6 +68,8 @@ global.fetch=async (url,options)=>{
  }
 };
 const {POST}=require("../src/app/api/crm/email/route.ts");
+const {NextRequest}=require("next/server");
+const {POST:markInvoice,GET:listInvoices}=require("../src/app/api/crm/invoices/route.ts");
 const {POST:nasPost}=require("../src/app/api/crm/nas/route.ts");
 const {signNasTicket,verifyNasTicket}=require("../src/lib/crm-nas-storage.ts");
 const {invoiceMessage}=require("../src/lib/crm-invoice-template.ts");
@@ -116,4 +131,26 @@ test("confirmed invoice produces one email with the PDF and the existing inline 
  assert.deepEqual(signature.content,fs.readFileSync("public/email-signature-inline.jpg"));
  assert.equal(notes[0].p_message.client_id,clientId);
  assert.equal(notes[0].p_message.attachments[0].invoice_id,invoiceId);
+});
+
+test("an existing trip PDF is marked in place and appears in billing, without another upload",async()=>{
+ const mark=(override={})=>markInvoice(new Request("https://crm.example.test/api/crm/invoices",{method:"POST",
+   headers:{Authorization:"Bearer local-test"},body:JSON.stringify({tripId,clientId,fileId:existingPDF.id,storageId:existingPDF.drive_file_id,sha256:invoice.invoice_sha256,...override})}));
+ assert.equal((await mark({clientId:id("df")})).status,409);
+ assert.equal((await mark({storageId:"nas_"+storageId})).status,404);
+ assert.equal(classifications,0);
+ const result=await mark();
+ assert.equal(result.status,200);
+ const file=(await result.json()).file;
+ assert.equal(file.id,existingPDF.id);
+ assert.equal(file.drive_file_id,existingPDF.drive_file_id);
+ assert.equal(file.invoice_client_id,clientId);
+ assert.equal((await mark()).status,200);
+ assert.equal((await mark({clientId:otherId})).status,409);
+ assert.equal(classifications,1);
+ const listing=await listInvoices(new NextRequest("https://crm.example.test/api/crm/invoices?trip_id="+tripId,{headers:{Authorization:"Bearer local-test"}}));
+ assert.equal(listing.status,200);
+ const [entry]=(await listing.json()).files;
+ assert.equal(entry.id,existingPDF.id);
+ assert.equal(entry.clientId,clientId);
 });

@@ -1,7 +1,7 @@
 "use client";
-import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
+import {useCallback,useEffect,useRef,useState} from "react";
 import Image from "next/image";
-import {downloadNasFile,finalizeNasFile,saveNasFile,uploadNasFile,type NasPending} from "@/lib/crm-nas-client";
+import {downloadNasFile,saveNasFile} from "@/lib/crm-nas-client";
 import {invoiceMaxBytes} from "@/lib/crm-invoice-template";
 import {officeButton,officeInput,officeSecondary,type AuthorizedFetch} from "@/lib/crm-office-types";
 
@@ -11,7 +11,7 @@ type InvoiceData={locked:boolean;clients:Client[];files:Invoice[]};
 const sendLabel:Record<string,string>={sent:"Enviada",sending:"A confirmar no Roundcube",uncertain:"A confirmar no Roundcube",failed:"Envio recusado"};
 const reason=(error:unknown,fallback:string)=>error instanceof Error?error.message:fallback;
 
-export default function CrmInvoices({authorizedFetch,tripId,active}:{authorizedFetch:AuthorizedFetch;tripId:string;active:boolean}) {
+export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocuments}:{authorizedFetch:AuthorizedFetch;tripId:string;active:boolean;onOpenDocuments:()=>void}) {
  const [data,setData]=useState<InvoiceData|null>(null);
  const [clientId,setClientId]=useState("");
  const [invoiceId,setInvoiceId]=useState("");
@@ -20,9 +20,7 @@ export default function CrmInvoices({authorizedFetch,tripId,active}:{authorizedF
  const [working,setWorking]=useState("");
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
- const [pending,setPending]=useState<NasPending|null>(null);
  const [unconfirmed,setUnconfirmed]=useState<string|null>(null);
- const input=useRef<HTMLInputElement>(null);
  const lock=useRef(false);
  const url="/api/crm/invoices?trip_id="+encodeURIComponent(tripId);
  const load=useCallback(async(signal?:AbortSignal)=>{
@@ -46,28 +44,6 @@ export default function CrmInvoices({authorizedFetch,tripId,active}:{authorizedF
  const canSend=Boolean(client?.email&&selected&&selected.clientId===client.id&&!blocked&&!data?.locked);
  const begin=(action:string)=>{if(lock.current)return false;lock.current=true;setWorking(action);setError("");setNotice("");return true;};
  const end=()=>{lock.current=false;setWorking("");};
- async function store(event:FormEvent<HTMLFormElement>){
-  event.preventDefault();
-  if(!client||data?.locked||!begin("upload"))return;
-  try{
-   const file=input.current?.files?.[0];
-   let receipt=pending;
-   if(!receipt){
-    if(!file||!file.name.toLowerCase().endsWith(".pdf")||!file.size||file.size>invoiceMaxBytes||
-      await file.slice(0,5).text()!=="%PDF-")throw Error("Escolhe um PDF válido até 3,8 MB.");
-    receipt=await uploadNasFile(authorizedFetch,new File([file],file.name,{type:"application/pdf"}),{tripId,invoiceClientId:client.id});
-    setPending(receipt);
-   }
-   const saved=await finalizeNasFile(authorizedFetch,receipt);
-   setPending(null);if(input.current)input.current.value="";
-   setInvoiceId(saved.id);setReview(false);setNotice("Fatura guardada na ficha da viagem.");
-   await load();
-  }catch(e){
-   if(e instanceof Error&&e.message.includes("já está guardada"))setPending(null);
-   setError(reason(e,"Não foi possível guardar a fatura."));
-  }
-  finally{end();}
- }
  async function open(file:Invoice){
   if(!begin("open"))return;
   try{saveNasFile(await downloadNasFile(authorizedFetch,file.drive_file_id,invoiceMaxBytes));}
@@ -103,8 +79,8 @@ export default function CrmInvoices({authorizedFetch,tripId,active}:{authorizedF
  if(!active)return null;
  return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
   <header className="flex flex-wrap items-start justify-between gap-3">
-   <div><h3 className="text-xl font-bold">Faturas da viagem</h3><p className="mt-1 text-sm text-slate-600">Guarda o PDF na ficha e envia-o a um cliente de cada vez.</p></div>
-   <button type="button" className={officeSecondary} disabled={loading||!!working} onClick={()=>{setReview(false);setError("");setLoading(true);void load();}}>Atualizar</button>
+   <div><h3 className="text-xl font-bold">Faturas da viagem</h3><p className="mt-1 text-sm text-slate-600">Escolhe uma fatura guardada em Documentos e envia-a ao cliente.</p></div>
+   <div className="flex flex-wrap gap-2"><button type="button" className={officeSecondary} disabled={!!working} onClick={onOpenDocuments}>Abrir documentos</button><button type="button" className={officeSecondary} disabled={loading||!!working} onClick={()=>{setReview(false);setError("");setLoading(true);void load();}}>Atualizar</button></div>
   </header>
   {loading&&<p role="status" className="text-sm text-slate-600">A carregar faturas…</p>}
   {notice&&<p role="status" className="text-sm text-emerald-800">{notice}</p>}
@@ -112,20 +88,13 @@ export default function CrmInvoices({authorizedFetch,tripId,active}:{authorizedF
   {data&&<>
    {data.locked&&<p className="text-sm text-slate-600">Viagem arquivada ou cancelada. Só podes consultar as faturas.</p>}
    <label className="block space-y-1 text-sm font-semibold">Cliente da fatura
-    <select value={clientId} className={officeInput} disabled={!!working||!!pending} onChange={event=>{setClientId(event.target.value);setInvoiceId("");setReview(false);setError("");setNotice("");if(input.current)input.current.value="";}}>
+    <select value={clientId} className={officeInput} disabled={!!working} onChange={event=>{setClientId(event.target.value);setInvoiceId("");setReview(false);setError("");setNotice("");}}>
      <option value="">Escolher cliente…</option>
      {data.clients.map(c=><option key={c.id} value={c.id}>{c.full_name}{c.email?` · ${c.email}`:" · sem email"}</option>)}
     </select>
    </label>
    {!data.clients.length&&<p className="text-sm text-slate-600">Associa primeiro o cliente à viagem.</p>}
-   {client&&!client.email&&<p className="text-sm text-amber-900">Podes guardar a fatura. Para enviar, preenche o email na ficha do cliente.</p>}
-   {!data.locked&&client&&<form className="flex flex-wrap items-end gap-3" onSubmit={store}>
-    <label className="min-w-0 flex-1 text-sm font-semibold">Carregar fatura (PDF até 3,8 MB)
-     <input className={officeInput+" mt-1"} type="file" accept=".pdf,application/pdf" ref={input} disabled={!!working||!!pending}/>
-    </label>
-    <button className={officeSecondary} disabled={!!working||loading}>{working==="upload"?"A guardar…":pending?"Concluir gravação":"Guardar fatura"}</button>
-    {pending&&<button type="button" className={officeSecondary} disabled={!!working} onClick={()=>{setPending(null);setError("");if(input.current)input.current.value="";}}>Descartar tentativa</button>}
-   </form>}
+   {client&&!client.email&&<p className="text-sm text-amber-900">Para enviar, preenche o email na ficha do cliente.</p>}
    {visible.length?<ul className="space-y-2">{visible.map(file=><li key={file.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm">
     <div className="min-w-0"><span className="break-all font-semibold">{file.file_name}</span>
      <p className="text-xs text-slate-600">{data.clients.find(c=>c.id===file.clientId)?.full_name??"Cliente já não associado"} · {file.latest?sendLabel[file.latest.state]??"Por confirmar":unconfirmed===file.id?"A confirmar no Roundcube":"Por enviar"}
@@ -137,7 +106,7 @@ export default function CrmInvoices({authorizedFetch,tripId,active}:{authorizedF
      {!data.locked&&client&&(!file.latest||file.latest.state==="failed")&&unconfirmed!==file.id&&
       <button type="button" className={officeButton} disabled={!client.email||!!working||loading} onClick={()=>{setInvoiceId(file.id);setReview(true);setError("");setNotice("");}}>Preparar email</button>}
     </div>
-   </li>)}</ul>:<p className="text-sm text-slate-600">{client?"Ainda não há faturas para este cliente.":"Ainda não há faturas guardadas nesta viagem."}</p>}
+   </li>)}</ul>:<p className="text-sm text-slate-600">{client?"Ainda não há faturas para este cliente.":"Ainda não há faturas nesta viagem. Guarda ou marca o PDF em Documentos."}</p>}
    {review&&selected&&client&&<div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4" aria-label="Pré-visualização do email de fatura">
     <div className="text-sm"><p><strong>Para:</strong> {client.email}</p><p><strong>Assunto:</strong> {client.message.subject}</p><p><strong>Anexo:</strong> {selected.file_name}</p></div>
     <div className="rounded-lg bg-white p-3 text-sm"><p className="whitespace-pre-wrap">{client.message.body}</p>

@@ -1715,7 +1715,7 @@ export default function CrmStudioTool() {
             <CrmTripPanel id={trip.id} tab="billing" active={tripTab}>
               <div className="space-y-4">
                 <CrmBilling key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
-                <CrmInvoices key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
+                <CrmInvoices key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"} onOpenDocuments={()=>setTripTab("documents")}/>
               </div>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="travelers" active={tripTab}>
@@ -1751,7 +1751,9 @@ export default function CrmStudioTool() {
                     requestAnimationFrame(() => document.getElementById("reservation-flow-" + trip.id)?.scrollIntoView({block:"start"}));
                   }}>Roteiro por entregar · Abrir acompanhamento</button>}
               </div>}
-            <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference || trip.destination || "Viagem"} includeProposalFiles initialFile={pdfToArchive?.tripId === trip.id ? pdfToArchive.file : null} onUploaded={() => setPdfToArchive(null)} />
+            <CrmDriveDocuments key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference || trip.destination || "Viagem"} includeProposalFiles
+              invoiceClients={!trip.archived_at && trip.status !== "cancelled" ? clients.filter(client => client.id === trip.client_id || (trip.client_ids || []).includes(client.id)) : undefined}
+              onOpenInvoiceEmail={()=>setTripTab("billing")} initialFile={pdfToArchive?.tripId === trip.id ? pdfToArchive.file : null} onUploaded={() => setPdfToArchive(null)} />
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="history" active={tripTab}>
               {tripTab === "history" && <CrmActivity authorizedFetch={authorizedFetch}

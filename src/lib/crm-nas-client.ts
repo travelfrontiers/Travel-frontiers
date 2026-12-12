@@ -1,6 +1,7 @@
 import type { AuthorizedFetch } from "./crm-office-types";
+import { invoiceMaxBytes } from "./crm-invoice-template";
 export const isNasFile = (id: string) => /^nas_[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
-export type CrmStoredFile = {id:string;drive_file_id:string;file_name:string;mime_type:string};
+export type CrmStoredFile = {id:string;drive_file_id:string;file_name:string;mime_type:string;invoice_client_id?:string|null};
 export type NasPending = {association:string;receipt:string};
 async function request(fetchCrm:AuthorizedFetch,body:unknown) {
   const response=await fetchCrm("/api/crm/nas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
@@ -97,6 +98,15 @@ export async function downloadNasFile(fetchCrm:AuthorizedFetch,id:string,max=20*
   const blob=await response.blob();
   if(!blob.size||blob.size>max)throw Error("O documento está vazio ou excede o tamanho permitido.");
   return new File([blob],grant.name,{type:grant.type});
+}
+export async function markNasInvoice(fetchCrm:AuthorizedFetch,tripId:string,clientId:string,stored:CrmStoredFile):Promise<CrmStoredFile>{
+  const file=await downloadNasFile(fetchCrm,stored.drive_file_id,invoiceMaxBytes);
+  if(await file.slice(0,5).text()!=="%PDF-")throw Error("O documento guardado não é um PDF válido.");
+  const response=await fetchCrm("/api/crm/invoices",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({tripId,clientId,fileId:stored.id,storageId:stored.drive_file_id,sha256:await digest(await file.arrayBuffer())})});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||"Não foi possível marcar o documento como fatura.");
+  return data.file;
 }
 export function saveNasFile(file:File){
   const url=URL.createObjectURL(file);

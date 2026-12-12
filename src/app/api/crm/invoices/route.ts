@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
-import { crmConfig, failure, privateJson } from "@/lib/crm-office-api";
+import { crmConfig, CrmError, failure, payload, privateJson, uuid } from "@/lib/crm-office-api";
 import { emailRest } from "@/lib/crm-email-context";
-import { invoiceClients, invoiceFileColumns, invoiceLocked, invoiceTrip, type InvoiceFile } from "@/lib/crm-invoice";
+import { invoiceClients, invoiceFileColumns, invoiceLocked, invoiceOwner, invoiceTrip, type InvoiceFile } from "@/lib/crm-invoice";
+import { nasIdPattern } from "@/lib/crm-nas-storage";
 import { invoiceMessage } from "@/lib/crm-invoice-template";
 
 export const runtime = "nodejs";
@@ -31,5 +32,40 @@ export async function GET(request: NextRequest) {
       files:files.map(file=>({id:file.id,drive_file_id:file.drive_file_id,file_name:file.file_name,
         clientId:file.invoice_client_id,latest:latest.get(file.id)??null})),
     });
+  } catch (error) { return failure(error); }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const config = await crmConfig(request);
+    const data = await payload(request);
+    const trip = await invoiceTrip(config,data.tripId);
+    if (invoiceLocked(trip)) throw new CrmError("Esta viagem está arquivada ou cancelada.",409);
+    if (!uuid(data.fileId) || typeof data.storageId!=="string" || !nasIdPattern.test(data.storageId)
+      || typeof data.sha256!=="string" || !/^[0-9a-f]{64}$/.test(data.sha256)) {
+      throw new CrmError("Escolhe um PDF já guardado no NAS.");
+    }
+    const client = await invoiceOwner(config,trip,data.clientId);
+    const query = {id:"eq."+data.fileId,trip_id:"eq."+trip.id,drive_file_id:"eq."+data.storageId,mime_type:"eq.application/pdf"};
+    const [existing] = await emailRest<InvoiceFile[]>(config,"crm_drive_files",{...query,select:invoiceFileColumns,limit:"1"});
+    if (!existing) throw new CrmError("O PDF não está associado a esta viagem.",404);
+    if (existing.invoice_client_id) {
+      if (existing.invoice_client_id!==client.id || existing.invoice_sha256!==data.sha256) {
+        throw new CrmError("Este PDF já está associado a uma fatura. Atualiza os documentos.",409);
+      }
+      return privateJson({file:existing});
+    }
+    // Update only the existing association. Do not copy, rename or rewrite the NAS file.
+    const response = await fetch(config.url+"/rest/v1/crm_drive_files?"+new URLSearchParams({
+      ...query,invoice_client_id:"is.null",select:invoiceFileColumns,
+    }),{
+      method:"PATCH",headers:{...config.headers,Prefer:"return=representation"},cache:"no-store",
+      body:JSON.stringify({invoice_client_id:client.id,invoice_sha256:data.sha256}),
+    });
+    if (response.status===409) throw new CrmError("Este PDF já está guardado como fatura nesta viagem.",409);
+    if (!response.ok) throw new CrmError("Não foi possível marcar o documento como fatura.",502);
+    const [file] = await response.json() as InvoiceFile[];
+    if (!file) throw new CrmError("O documento mudou. Atualiza a ficha e tenta novamente.",409);
+    return privateJson({file});
   } catch (error) { return failure(error); }
 }

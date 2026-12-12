@@ -4,9 +4,11 @@ import { chooseDriveFiles, driveDocumentTypes, type DrivePickerConfig } from "@/
 import { officeSecondary } from "@/lib/crm-office-types";
 import { authorizeDrive, drive, loadGoogle } from "@/lib/crm-drive-client";
 import { uploadCrmDriveFile } from "@/lib/crm-drive-upload";
-import { uploadNasFile, finalizeNasFile, type NasPending } from "@/lib/crm-nas-client";
+import { uploadNasFile, finalizeNasFile, isNasFile, markNasInvoice, type CrmStoredFile, type NasPending } from "@/lib/crm-nas-client";
+import { invoiceMaxBytes } from "@/lib/crm-invoice-template";
 import CrmStoredDocument from "./crm-stored-document";
-type StoredFile = { id: string; drive_file_id: string; file_name: string; mime_type: string };
+type StoredFile = CrmStoredFile;
+type InvoiceContact = { id: string; full_name: string };
 type ProposalFile = { proposal_id: string; version: number; proposal_title: string; file_name: string; drive_file_id: string };
 type DriveSelection = { id: string; name: string; mimeType: string; source: "upload" | "picker" };
 async function folder(token: string, entity: string, name: string, parent?: string) {
@@ -17,8 +19,9 @@ async function folder(token: string, entity: string, name: string, parent?: stri
     body: JSON.stringify({ name: name.slice(0, 200), mimeType: "application/vnd.google-apps.folder", appProperties: { tfCrmFolder: entity }, ...(parent ? { parents: [parent] } : {}) }) });
   return created.id as string;
 }
-export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple }: {
+export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple, invoiceClients, onOpenInvoiceEmail }: {
   authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile, original?: File) => void | Promise<void>; onChooseLinked?: (file: StoredFile) => void; multiple?: boolean;
+  invoiceClients?: InvoiceContact[]; onOpenInvoiceEmail?: () => void;
 }) {
   const [nasEnabled,setNasEnabled]=useState(false);
   const [nasPending,setNasPending]=useState<{pending:NasPending;original:File}|null>(null);
@@ -30,9 +33,17 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
   const pickerRequest = useRef<AbortController | null>(null);
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
+  const [invoiceMode,setInvoiceMode]=useState(false);
+  const [invoiceOwnerId,setInvoiceOwnerId]=useState("");
+  const [marking,setMarking]=useState<{fileId:string;clientId:string}|null>(null);
+  const canFileInvoice=Boolean(nasEnabled&&tripId&&invoiceClients?.length);
   const [selected, setSelected] = useState<File[]>([]);
   const [pending, setPending] = useState<DriveSelection | null>(null);
-  useEffect(() => { if (initialFile) setSelected([initialFile]); }, [initialFile]);
+  useEffect(() => {
+    let cancelled=false;
+    if(initialFile)void Promise.resolve().then(()=>{if(!cancelled){setInvoiceMode(false);setSelected([initialFile]);}});
+    return ()=>{cancelled=true;};
+  }, [initialFile]);
   useEffect(() => {
     let cancelled = false;
     const query = new URLSearchParams();
@@ -76,7 +87,11 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
 
   async function upload() {
     if ((!selected.length && !pending && !nasPending) || (!nasEnabled && !googleClientId)) return;
-    if (selected.some(file => !driveDocumentTypes.includes(file.type) || file.size > 20 * 1024 * 1024 || file.size === 0)) {
+    if (invoiceMode && !nasPending && (!canFileInvoice || !invoiceOwnerId || selected.length!==1
+      || !selected[0].name.toLowerCase().endsWith(".pdf") || !selected[0].size || selected[0].size>invoiceMaxBytes)) {
+      setError("Escolhe o cliente da fatura e um PDF até 3,8 MB.");return;
+    }
+    if (!invoiceMode && selected.some(file => !driveDocumentTypes.includes(file.type) || file.size > 20 * 1024 * 1024 || file.size === 0)) {
       setError("Escolhe um PDF, JPG ou PNG até 20 MB."); return;
     }
     setBusy(true); setError(""); setMessage("");
@@ -86,11 +101,16 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
           const saved=await finalizeNasFile(authorizedFetch,receipt);
           setNasPending(null);setFiles(current=>[saved,...current.filter(item=>item.id!==saved.id)]);
           setSelected(current=>current.filter(item=>item!==original));
-          setMessage("Ficheiro guardado no NAS e associado à ficha.");
+          setMessage(saved.invoice_client_id ? "Fatura guardada. Já está disponível em Financeiro → Faturação." : "Ficheiro guardado no NAS e associado à ficha.");
           await onUploaded?.(saved,original);
         };
         if(nasPending){await finish(nasPending.pending,nasPending.original);}
-        else for(const file of selected){const receipt=await uploadNasFile(authorizedFetch,file,{tripId,clientId});setNasPending({pending:receipt,original:file});await finish(receipt,file);}
+        else for(const file of selected){
+          const invoice=invoiceMode ? new File([file],file.name,{type:"application/pdf"}) : null;
+          if(invoice&&await invoice.slice(0,5).text()!=="%PDF-")throw Error("Escolhe um PDF válido.");
+          const receipt=await uploadNasFile(authorizedFetch,invoice??file,{tripId,clientId,...(invoice&&{invoiceClientId:invoiceOwnerId})});
+          setNasPending({pending:receipt,original:file});await finish(receipt,file);
+        }
       }
       else if (pending) await associate(pending, pending.source === "upload" ? selected[0] : undefined);
       else {
@@ -141,15 +161,65 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível retirar a ligação."); }
     finally { setBusy(false); }
   }
-  const categories=["Reservas e vouchers","Apólices","Comprovativos","Roteiros","Outros documentos"];
+  async function markInvoice(file:StoredFile){
+    if(!tripId||!marking?.clientId||marking.fileId!==file.id||busy)return;
+    setBusy(true);setError("");setMessage("");
+    try{
+      const updated=await markNasInvoice(authorizedFetch,tripId,marking.clientId,file);
+      setFiles(current=>current.map(item=>item.id===updated.id?updated:item));
+      setMarking(null);
+      setMessage("Fatura marcada. Já está disponível em Financeiro → Faturação.");
+    }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível marcar a fatura.");}
+    finally{setBusy(false);}
+  }
+  const categories=["Faturas","Reservas e vouchers","Apólices","Comprovativos","Roteiros","Outros documentos"];
   const category=(name:string)=>{const v=name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();return /apolic|seguro|insure/.test(v)?"Apólices":/comprov|recibo|pagamento|transferencia|receipt/.test(v)?"Comprovativos":/roteiro|itinerar/.test(v)?"Roteiros":/voucher|reserva|booking|bilhete|ticket|flight|hotel/.test(v)?"Reservas e vouchers":"Outros documentos";};
+  const uploadControls = <>
+    {!nasEnabled && picker && <button type="button" className={"mt-3 " + officeSecondary} disabled={!ready || busy || Boolean(pending)} onClick={() => void pick()}>Escolher do Google Drive</button>}
+    {picking && <button type="button" className={"ml-2 mt-3 " + officeSecondary} onClick={() => pickerRequest.current?.abort()}>Cancelar seleção</button>}
+    {pending && <p className="mt-2 text-xs text-slate-600">Por associar: {pending.name} <button type="button" disabled={busy} className="underline" onClick={() => { setPending(null); setError(""); }}>Cancelar associação</button></p>}
+    {canFileInvoice && <div className="mt-4 flex flex-wrap items-end gap-3">
+      <label className="text-xs font-medium">Tipo de documento<select className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" value={invoiceMode?"invoice":"document"} disabled={busy||!!nasPending}
+        onChange={event=>{setInvoiceMode(event.target.value==="invoice");setInvoiceOwnerId("");setError("");}}>
+        <option value="document">Documento</option><option value="invoice">Fatura</option></select></label>
+      {invoiceMode && <label className="text-xs font-medium">Cliente da fatura<select className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" value={invoiceOwnerId} disabled={busy||!!nasPending}
+        onChange={event=>setInvoiceOwnerId(event.target.value)}><option value="">Escolher cliente…</option>
+        {invoiceClients?.map(client=><option key={client.id} value={client.id}>{client.full_name}</option>)}</select></label>}
+    </div>}
+    {selected.length > 0 && <p className="mt-2 text-xs text-slate-600">Por guardar: {selected.map(file => file.name).join(", ")}</p>}
+    {!nasEnabled && !googleClientId ? <p className="mt-3 text-xs text-amber-800">A ligação ao Google Drive precisa de ser concluída na configuração do CRM.</p> :
+      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">{invoiceMode?"Fatura em PDF · até 3,8 MB":"PDF, JPG ou PNG · até 20 MB"}<input aria-label="Ficheiro para guardar" key={files.length} type="file" multiple={!invoiceMode&&(multiple??!onChooseLinked)} accept={invoiceMode?"application/pdf,.pdf":"application/pdf,image/jpeg,image/png"} disabled={busy || Boolean(pending) || Boolean(nasPending)} onChange={(event) => setSelected(Array.from(event.target.files ?? []))} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending && !nasPending) || (invoiceMode && !invoiceOwnerId && !nasPending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending || nasPending ? "Concluir associação" : invoiceMode ? "Guardar fatura" : nasEnabled ? "Guardar no NAS" : "Guardar no Drive"}</button></div>}
+  </>;
   return <section className="mt-5 border-t border-slate-200 pt-4"><h4 className="text-sm font-semibold">Documentos da ficha · {files.length}</h4>
     <p className="mt-1 text-xs text-slate-500">{nasEnabled ? "Os novos ficheiros são guardados no NAS. Os documentos anteriores continuam disponíveis." : "Escolhe um ficheiro já no Drive ou envia um novo do teu dispositivo."}</p>
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {message && <p role="status" className="mt-2 text-sm text-emerald-700">{message}</p>}
-    {categories.map(label=>{const group=files.filter(file=>category(file.file_name)===label);return group.length?<details key={label} open className="mt-3 rounded-lg border border-slate-200 p-2"><summary className="cursor-pointer text-sm font-semibold">{label} · {group.length}</summary><ul className="mt-3 space-y-2">{group.map((file) => <li key={file.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm"><CrmStoredDocument className="min-w-0 break-all font-medium text-orange-800 underline" id={file.drive_file_id} authorizedFetch={authorizedFetch}>{file.file_name}</CrmStoredDocument>{onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="shrink-0 text-xs font-semibold underline">Usar como apólice</button>}<button type="button" disabled={busy} onClick={() => void unlink(file)} className="shrink-0 text-xs text-slate-600 underline">Retirar ligação</button></li>)}</ul></details>:null;})}
+    {invoiceClients!==undefined && uploadControls}
+    {categories.map(label=>{const group=files.filter(file=>(file.invoice_client_id?"Faturas":category(file.file_name))===label);return group.length?<details key={label} open className="mt-3 rounded-lg border border-slate-200 p-2"><summary className="cursor-pointer text-sm font-semibold">{label} · {group.length}</summary><ul className="mt-3 space-y-2">{group.map((file) => <li key={file.id} className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <CrmStoredDocument className="break-all font-medium text-orange-800 underline" id={file.drive_file_id} authorizedFetch={authorizedFetch}>{file.file_name}</CrmStoredDocument>
+          {file.invoice_client_id && <p className="mt-1 text-xs text-slate-600">{invoiceClients?.find(client=>client.id===file.invoice_client_id)?.full_name}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="text-xs font-semibold underline">Usar como apólice</button>}
+          {canFileInvoice && !file.invoice_client_id && file.mime_type==="application/pdf" && isNasFile(file.drive_file_id) && marking?.fileId!==file.id &&
+            <button type="button" disabled={busy} onClick={()=>{setMarking({fileId:file.id,clientId:""});setError("");setMessage("");}} className="text-xs font-semibold text-orange-800 underline">Marcar como fatura</button>}
+          <button type="button" disabled={busy} onClick={() => void unlink(file)} className="text-xs text-slate-600 underline">Retirar ligação</button>
+        </div>
+      </div>
+      {marking?.fileId===file.id && <div className="flex flex-wrap items-end gap-2">
+        <label className="text-xs font-medium">Cliente da fatura<select className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" value={marking.clientId} disabled={busy}
+          onChange={event=>setMarking({fileId:file.id,clientId:event.target.value})}><option value="">Escolher cliente…</option>
+          {invoiceClients?.map(client=><option key={client.id} value={client.id}>{client.full_name}</option>)}</select></label>
+        <button type="button" className={officeSecondary} disabled={busy||!marking.clientId} onClick={()=>void markInvoice(file)}>Confirmar fatura</button>
+        <button type="button" className={officeSecondary} disabled={busy} onClick={()=>setMarking(null)}>Cancelar</button>
+      </div>}
+    </li>)}</ul></details>:null;})}
     {!files.length&&<p className="mt-2 text-sm text-slate-500">Sem documentos associados.</p>}
-    {files.length>0&&<p className="mt-2 text-xs text-slate-500">Agrupamento visual por nome do ficheiro; os originais e ligações não são alterados.</p>}
+    {files.length>0&&<p className="mt-2 text-xs text-slate-500">As faturas marcadas aparecem no grupo Faturas. Os restantes documentos são agrupados pelo nome.</p>}
+    {onOpenInvoiceEmail && files.some(file=>file.invoice_client_id) &&
+      <button type="button" className={"mt-3 "+officeSecondary} disabled={busy} onClick={onOpenInvoiceEmail}>Ir para envio de faturas</button>}
     {proposalFiles.length > 0 && <section className="mt-4">
       <h5 className="text-sm font-semibold">Documentos das propostas</h5>
       <ul className="mt-2 space-y-2">{proposalFiles.map(file => <li key={file.proposal_id + ":" + file.version}
@@ -158,11 +228,6 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
         <CrmStoredDocument className="inline-flex min-h-11 items-center font-medium text-orange-800 underline" id={file.drive_file_id} authorizedFetch={authorizedFetch}>{file.file_name}</CrmStoredDocument>
       </li>)}</ul>
     </section>}
-    {!nasEnabled && picker && <button type="button" className={"mt-3 " + officeSecondary} disabled={!ready || busy || Boolean(pending)} onClick={() => void pick()}>Escolher do Google Drive</button>}
-    {picking && <button type="button" className={"ml-2 mt-3 " + officeSecondary} onClick={() => pickerRequest.current?.abort()}>Cancelar seleção</button>}
-    {pending && <p className="mt-2 text-xs text-slate-600">Por associar: {pending.name} <button type="button" disabled={busy} className="underline" onClick={() => { setPending(null); setError(""); }}>Cancelar associação</button></p>}
-    {selected.length > 0 && <p className="mt-2 text-xs text-slate-600">Por guardar: {selected.map(file => file.name).join(", ")}</p>}
-    {!nasEnabled && !googleClientId ? <p className="mt-3 text-xs text-amber-800">A ligação ao Google Drive precisa de ser concluída na configuração do CRM.</p> :
-      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">PDF, JPG ou PNG · até 20 MB<input aria-label="Ficheiro para guardar" key={files.length} type="file" multiple={multiple??!onChooseLinked} accept="application/pdf,image/jpeg,image/png" disabled={busy || Boolean(pending) || Boolean(nasPending)} onChange={(event) => setSelected(Array.from(event.target.files ?? []))} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending && !nasPending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending || nasPending ? "Concluir associação" : nasEnabled ? "Guardar no NAS" : "Guardar no Drive"}</button></div>}
+    {invoiceClients===undefined && uploadControls}
   </section>;
 }
