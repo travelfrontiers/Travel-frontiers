@@ -11,6 +11,6 @@ export function invoiceMessage(name: string, destination: string | null, referen
   const firstName = oneLine(name,120).split(" ")[0];
   return {
     subject: trip ? `Fatura da viagem | ${trip}` : "Fatura da tua viagem",
-    body: `${firstName ? `Olá, ${firstName}!` : "Olá!"}\n\nSegue em anexo a fatura referente à tua viagem${trip ? ` (${trip})` : ""}.\n\nSe tiveres alguma dúvida, podes responder a este email.\n\nObrigado,`,
+    body: `${firstName ? `Olá, ${firstName}!` : "Olá!"}\n\nSegue em anexo a fatura referente à tua viagem${trip ? ` (${trip})` : ""}.\n\nSe tiveres alguma dúvida, podes responder a este email.\n\nObrigado,\nTiago`,
   };
 }

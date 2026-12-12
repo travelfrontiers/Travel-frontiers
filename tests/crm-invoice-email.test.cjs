@@ -13,6 +13,7 @@ const trip = {id:tripId,client_id:clientId,destination:"Açores",reference:"TF-1
 const client = {id:clientId,full_name:"Cliente de teste",email:"billing@example.test",language:"pt"};
 const other = {id:otherId,full_name:"Outro cliente",email:"other@example.test",language:"pt"};
 const pdf = Buffer.from("%PDF-1.4\n%%EOF");
+const secondPdf = Buffer.from("%PDF-1.4\nSecond fixture\n%%EOF");
 const invoice = {id:invoiceId,trip_id:tripId,invoice_client_id:clientId,drive_file_id:"nas_"+storageId,
   mime_type:"application/pdf",file_name:"Fatura.pdf",invoice_sha256:createHash("sha256").update(pdf).digest("hex")};
 const captured=[];
@@ -40,13 +41,19 @@ const existingPDF = {id:id("dd"),trip_id:tripId,drive_file_id:"nas_"+id("de"),fi
 let classifications=0;
 global.fetch=async (url,options)=>{
  const u=new URL(url),q=u.searchParams,name=u.pathname.split("/").at(-1);
+ if(u.hostname==="test.tail.ts.net"){
+  if(name===storageId)return new Response(pdf,{headers:{"Content-Type":"application/pdf"}});
+  if(name===existingPDF.drive_file_id.slice(4))return new Response(secondPdf,{headers:{"Content-Type":"application/pdf"}});
+  return new Response(null,{status:404});
+ }
  switch(name){
   case "crm_trips": return response(q.get("id")==="eq."+tripId?[trip]:[]);
   case "crm_clients": return response([client,other].filter(c=>q.get("id")==="eq."+c.id));
   case "crm_trip_clients":return response([{client:other}]);
   case "crm_drive_files":
    if (q.get("id")==="eq."+existingPDF.id) {
-    if (q.get("trip_id")!=="eq."+tripId||q.get("drive_file_id")!=="eq."+existingPDF.drive_file_id) return response([]);
+    if (q.get("trip_id")!=="eq."+tripId||(q.has("drive_file_id")&&q.get("drive_file_id")!=="eq."+existingPDF.drive_file_id)||
+      (q.get("invoice_client_id")?.startsWith("eq.")&&q.get("invoice_client_id")!=="eq."+existingPDF.invoice_client_id)) return response([]);
     if (options?.method==="PATCH") {
      assert.equal(q.get("invoice_client_id"),"is.null");
      classifications++;
@@ -73,6 +80,7 @@ const {POST:markInvoice,GET:listInvoices}=require("../src/app/api/crm/invoices/r
 const {POST:nasPost}=require("../src/app/api/crm/nas/route.ts");
 const {signNasTicket,verifyNasTicket}=require("../src/lib/crm-nas-storage.ts");
 const {invoiceMessage}=require("../src/lib/crm-invoice-template.ts");
+const {sendInvoiceBatch}=require("../src/lib/crm-invoice-delivery.ts");
 
 function send(changes={},content=pdf,authenticated=true){
  const form=new FormData();
@@ -121,6 +129,7 @@ test("confirmed invoice produces one email with the PDF and the existing inline 
  assert.deepEqual(mail.to.value.map(v=>v.address),[client.email]);
  assert.equal(mail.subject,"Fatura da viagem | Açores · TF-123");
  assert.match(mail.text,/Segue em anexo a fatura referente à tua viagem/);
+ assert.match(mail.text,/Obrigado,\r?\nTiago\r?\n/);
  assert.match(mail.text,/Tiago Ferreira · Travel Frontiers · GupiTravel/);
  assert.equal(mail.attachments.length,2);
  const attachedPdf=mail.attachments.find(item=>item.contentType==="application/pdf");
@@ -153,4 +162,58 @@ test("an existing trip PDF is marked in place and appears in billing, without an
  const [entry]=(await listing.json()).files;
  assert.equal(entry.id,existingPDF.id);
  assert.equal(entry.clientId,clientId);
+});
+
+test("bulk confirmation sends a separate signed email and the correct PDF to each customer",async()=>{
+ existingPDF.invoice_client_id=other.id;
+ existingPDF.invoice_sha256=createHash("sha256").update(secondPdf).digest("hex");
+ const asDelivery=(owner,file)=>({invoiceId:file.id,storageId:file.drive_file_id,filename:file.file_name,
+  clientId:owner.id,clientName:owner.full_name,recipient:owner.email,message:invoiceMessage(owner.full_name,trip.destination,trip.reference)});
+ const first=asDelivery(client,invoice), second=asDelivery(other,existingPDF);
+ const steps=[],sentBefore=captured.length,requests=[];
+ const fetchCrm=async (url,options)=>{
+  if(url==="/api/crm/nas"){
+   const input=JSON.parse(options.body),record=[invoice,existingPDF].find(file=>file.drive_file_id===input.fileId);
+   if(!record)return Response.json({error:"PDF indisponível."},{status:404});
+   return Response.json({url:"https://test.tail.ts.net/v1/files/"+record.drive_file_id.slice(4),ticket:"fixture",name:record.file_name,type:"application/pdf"});
+  }
+  assert.equal(url,"/api/crm/email");
+  requests.push(options.body.get("to"));
+  const request=new Request("https://crm.example.test"+url,{...options,headers:{Authorization:"Bearer local-test"}});
+  return POST(request);
+ };
+ const results=await sendInvoiceBatch(fetchCrm,tripId,[first,first,second],(done,total)=>steps.push([done,total]));
+ assert.deepEqual(results.map(item=>item.state),["sent","sent"]);
+ assert.deepEqual(requests,[client.email,other.email]);
+ assert.deepEqual(steps,[[0,2],[1,2],[2,2]]);
+ const mails=captured.slice(sentBefore);
+ assert.equal(mails.length,2);
+ for(const [index,content] of [pdf,secondPdf].entries()){
+  const mail=mails[index];
+  assert.deepEqual(mail.to.value.map(v=>v.address),[requests[index]]);
+  assert.equal(mail.cc,undefined);
+  assert.match(mail.text,/Obrigado,\r?\nTiago\r?\n/);
+  assert.equal(mail.attachments.filter(item=>item.contentType==="application/pdf").length,1);
+  assert.deepEqual(mail.attachments.find(item=>item.contentType==="application/pdf").content,content);
+  assert.ok(mail.attachments.some(item=>item.cid?.startsWith("tf-signature-")));
+ }
+});
+
+test("bulk distinguishes known failure and uncertain send and continues without retrying",async()=>{
+ const entries=[invoice,existingPDF,{...invoice,id:id("df")}].map((file,index)=>({invoiceId:file.id,
+  storageId:index===0?"nas_"+id("db"):file.drive_file_id,filename:file.file_name,clientId:client.id,clientName:client.full_name,
+  recipient:client.email,message:invoiceMessage(client.full_name,trip.destination,trip.reference)}));
+ const posts=[];
+ const results=await sendInvoiceBatch(async (url,options)=>{
+  if(url==="/api/crm/nas"){
+   const input=JSON.parse(options.body);
+   if(input.fileId===entries[0].storageId)return Response.json({error:"PDF indisponível."},{status:404});
+   return Response.json({url:"https://test.tail.ts.net/v1/files/"+input.fileId.slice(4),ticket:"fixture",name:"Fatura.pdf",type:"application/pdf"});
+  }
+  posts.push(options.body.get("invoice_id"));
+  if(posts.length===1)throw new TypeError("Connection closed");
+  return Response.json({sent:true,archived:true});
+ },tripId,entries);
+ assert.deepEqual(results.map(item=>item.state),["failed","uncertain","sent"]);
+ assert.deepEqual(posts,[entries[1].invoiceId,entries[2].invoiceId]);
 });
