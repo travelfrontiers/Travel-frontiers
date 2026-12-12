@@ -36,7 +36,7 @@ export default function CrmInvoices({authorizedFetch,tripId,active}:{authorizedF
  useEffect(()=>{
   if(!active)return;
   const controller=new AbortController();
-  void load(controller.signal);
+  void Promise.resolve().then(() => { if (!controller.signal.aborted) return load(controller.signal); });
   return ()=>controller.abort();
  },[active,load]);
  const client=data?.clients.find(entry=>entry.id===clientId);
