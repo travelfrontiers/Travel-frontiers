@@ -27,12 +27,20 @@ export function crmItineraryFacts(trip: Trip, services: ItineraryService[]): Iti
     const tripDestination = clean(trip.destination, 300);
     let resumo = tripDestination ? `Destinos registados no CRM: ${tripDestination}` : "Destinos por confirmar.";
     let included = 0, omitted = false;
-    for (const service of services) {
+    const transit = new Set<string>();
+    const ordered = [...services].sort((a,b)=>
+        (date(a.starts_on)||"9999").localeCompare(date(b.starts_on)||"9999") ||
+        (a.booking?.departure_time||"").localeCompare(b.booking?.departure_time||""));
+    for (const service of ordered) {
         const label = Object.hasOwn(serviceLabels, service.service_type) ? serviceLabels[service.service_type] : "";
         if (!label || service.booking?.status === "cancelled") continue;
         const booking = service.booking ?? {};
         const name = clean(service.title, 200);
         const start = date(service.starts_on), end = date(service.ends_on);
+        if(service.service_type==="flight" || (service.service_type==="other" && /^(?:comboio|train|trem|rail|ferry|autocarro|bus)\b/i.test(name))){
+            if(start)transit.add(start);
+            if(end)transit.add(end);
+        }
         const status = booking.status && Object.hasOwn(bookingStates, booking.status) ? bookingStates[booking.status] : bookingStates.pending;
         const provider = clean(service.provider);
         const common = fields(name, provider && provider !== name ? provider : "", `Estado: ${status}`);
@@ -62,5 +70,5 @@ export function crmItineraryFacts(trip: Trip, services: ItineraryService[]): Iti
     }
     if (!included) resumo += "\nNão há serviços de viagem registados; confirma os detalhes antes de gerar.";
     if (omitted) resumo += "\nHá mais serviços no CRM. Revê e acrescenta os relevantes antes de gerar.";
-    return { partida: date(trip.departure_date), regresso: date(trip.return_date), resumo, dias_transito: [], alojamentos };
+    return { partida: date(trip.departure_date), regresso: date(trip.return_date), resumo, dias_transito: [...transit].sort().slice(0,24), alojamentos };
 }

@@ -362,6 +362,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
           <p className="text-sm text-slate-500">{currency==="EUR"?"Usa a calculadora para guardar a estimativa nesta viagem.":"A calculadora está disponível para viagens em euros."}</p></div>
         {currency==="EUR"&&<button className={primary} disabled={busy} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever cálculo":"Abrir calculadora"}</button>}
       </div>
+      {summary.status!=="completed"&&<p>Previsão para conferência com a GupiTravel após a conclusão da viagem.</p>}
       <CrmCommissionReview authorizedFetch={authorizedFetch} detail={detail} today={today} busy={busy} onSave={mutate} onServices={onOpenServices}/>
       {detail.commission && <p className="text-sm font-semibold">Preço net da viagem · {formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</p>}
       {suggestEstimate && editor?.type!=="commission" && <div className="rounded-xl border border-slate-200 p-4">
@@ -385,7 +386,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     {receiptGroups.filter(({commission})=>!section || commission===(section==="commission")).map(({commission,items})=><section key={String(commission)} className={panel}>
       <div className="flex flex-wrap justify-between gap-3">
         <h3 className="text-lg font-bold">{commission?"Movimentos de comissão":"Pagamentos e reembolsos do cliente"}</h3>
-        <button className={secondary} disabled={busy||(!commission&&summary.total_amount===null)} onClick={()=>setEditor({type:"receipt",commission})}>{commission?"Registar comissão":"Adicionar movimento"}</button>
+        <button className={secondary} disabled={busy||(commission&&summary.status!=="completed")||(!commission&&summary.total_amount===null)} onClick={()=>setEditor({type:"receipt",commission})}>{commission?"Registar comissão":"Adicionar movimento"}</button>
       </div>
       {editor?.type==="receipt" && !editor.item && editor.commission===commission && inlineEditor}
       {items.length===0?<p className="mt-3 text-sm text-slate-500">Sem movimentos registados.</p>:<ul className="mt-3 divide-y divide-slate-200">

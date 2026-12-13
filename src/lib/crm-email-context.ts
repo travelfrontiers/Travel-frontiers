@@ -119,7 +119,7 @@ export async function loadEmailContext(config: EmailConfig, scope: EmailScope, i
   const context: EmailContext = {
     scope, id, client_id: source.client_id, lead_id: scope === "lead" ? id : source.lead_id ?? null,
     proposal_id: proposal?.id ?? null, proposal_version: document?.version ?? null, trip_id: tripId,
-    firstPaymentRecorded: Number(finance?.customer_received) > 0,
+    firstPaymentRecorded: Number(finance?.customer_net) > 0,
     archived: Boolean(source.archived_at || proposal?.status === "archived"), recipient, contacts, language,
     driveId: driveFile?.drive_file_id ?? null, driveFileName: driveFile?.file_name ?? null, currentVersion: proposal?.current_version ?? null,
     proposalStatus: proposal?.status ?? null,

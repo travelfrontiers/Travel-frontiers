@@ -41,15 +41,15 @@ export async function operationsSnapshot(db:Config,mode:"daily"|"today"|"week"|"
 function commissionActions(finance:FinanceSummary[],today:string,weekly:boolean){
  return finance.flatMap(f=>{
   if(f.archived_at||f.status==="cancelled")return [];
-  const returned=f.status==="completed"||Boolean(f.return_date&&f.return_date<today);
+
   const discrepancy=f.commission_has_discrepancy===true;
   // Do not call an estimated commission a debt or invent agency payment deadlines.
-  if(weekly&&!returned&&!discrepancy)return [];
+  if(weekly&&f.status!=="completed")return [];
   const products=commissionProducts(f).filter(p=>(outstanding(p)??0)>0);
   if(!products.length&&!discrepancy)return [];
   const details=products.map(p=>{
    const label=p.id==="reservation"?(f.commission_confirmed!=null?"Reserva (confirmada)":"Reserva (estimada)"):"Seguro adicional (registo CRM)";
-   return label+": "+formatMoney(outstanding(p),p.currency)+" por receber";
+   return label+": "+formatMoney(outstanding(p),p.currency)+(f.status==="completed"?" por receber":" previstos após conclusão");
   });
   if(discrepancy)details.push("Divergência de comissão registada. Rever valores na ficha.");
   return [{key:"commission:"+f.trip_id,kind:"commission",date:today,title:tripTitle({id:f.trip_id,destination:f.destination,reference:f.reference}),detail:details.join(" · ").slice(0,600),priority:discrepancy?1:3,stage:"review",target:{type:"trip",id:f.trip_id,tab:"commission"},url:"https://promo.travelfrontiers.pt/admin/crm?tf_action=trip&tf_id="+encodeURIComponent(f.trip_id)+"&tf_tab=commission",days:0,notify:weekly}];

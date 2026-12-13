@@ -100,7 +100,7 @@ export function preparationActions({today,now,trips,services,tasks,finance,email
  const sent=new Set(emails.filter(e=>e.template_key==="booking"&&e.state==="sent").map(e=>e.trip_id));
  const uncertain=new Set(emails.filter(e=>e.template_key==="booking"&&["uncertain","sending"].includes(e.state)).map(e=>e.trip_id));
  for(const trip of active.values()){
-  if(!dateValid(trip.departure_date)||delta(trip.departure_date)<0||delta(trip.departure_date)>7||!(Number(paid.get(trip.id)?.customer_received)>0))continue;
+  if(!dateValid(trip.departure_date)||delta(trip.departure_date)<0||delta(trip.departure_date)>7||!(Number(paid.get(trip.id)?.customer_net)>0))continue;
   if(!sent.has(trip.id))add(trip,trip.id+":booking",trip.departure_date,uncertain.has(trip.id)?"Envio pós-contratual por confirmar. Rever comunicações; não reenviar sem verificar.":"Email pós-contratual sem envio registado. Rever comunicações.","communications");
   if(!done.has(deliveryIds[trip.id])&&!existingTask.has(trip.id))add(trip,trip.id+":itinerary",trip.departure_date,"Roteiro sem entrega registada no CRM. Rever preparação e entrega.","communications");
  }

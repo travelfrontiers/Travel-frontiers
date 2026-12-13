@@ -1,7 +1,7 @@
 import type {OpenTarget} from "./crm-office-types";
 export type DashboardPayment={id:string;trip_id:string;due_on:string;amount_remaining:number;currency:string;destination:string|null;reference:string|null};
 export type DashboardProposal={id:string;title:string;trip_id:string|null;lead_id:string|null;valid_until:string;destination:string|null;client_name:string|null};
-export type DashboardData={business?:import("./crm-business").BusinessData|null;today:string;payments:DashboardPayment[]|null;proposals:DashboardProposal[]|null};
+export type DashboardData={contacts?:{trip_id:string;submitted_at:string}[]|null;business?:import("./crm-business").BusinessData|null;today:string;payments:DashboardPayment[]|null;proposals:DashboardProposal[]|null};
 export type DashboardPriority={id:string;date:string|null;title:string;detail:string;kind:"payment"|"booking"|"checkin"|"task"|"followup"|"proposal"|"document"|"travel";target:OpenTarget};
 export type PaymentGroup={trip_id:string;date:string;currency:string;cents:number;destination:string|null;reference:string|null};
 export function groupPayments(payments:DashboardPayment[]):PaymentGroup[]{

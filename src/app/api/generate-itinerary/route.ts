@@ -195,7 +195,8 @@ function validatedItinerary(value: unknown, dates: string[], transitDates: strin
             }
             const dayText = [logistics, ...morning, ...afternoon, ...evening].join(" ").toLocaleLowerCase("pt-PT");
             if (stays.some(stay => dayText.includes(stay.nome.toLocaleLowerCase("pt-PT")) &&
-                (day.data < stay.entrada || day.data > stay.saida))) throw new TypeError("Alojamento fora das datas de estadia.");
+                !stays.some(other=>other.nome.toLocaleLowerCase("pt-PT")===stay.nome.toLocaleLowerCase("pt-PT") &&
+                  day.data>=other.entrada && day.data<=other.saida))) throw new TypeError("Alojamento fora das datas de estadia.");
             const transports = parseTransportSegments(day.transportes);
             if (!transports.length && ![...morning, ...afternoon, ...evening, logistics].some(activity => activity.trim())) throw new TypeError("Dia sem plano.");
             return {
@@ -387,8 +388,13 @@ ${extractedText.substring(0, 30000)}
 
         stage = "plan";
         const writeModel = process.env.GEMINI_ITINERARY_WRITE_MODEL?.trim() || "gemini-4-hydrogen";
+        const priorStops=run.parts.flatMap(p=>p.dias.map(day=>({
+            data:day.date,base:day.base,visitas:[...day.morning,...day.afternoon,...day.evening].map(stop=>stop.slice(0,65)),
+            restaurantes:[day.lunch,day.dinner].map(item=>JSON.stringify(item)?.slice(0,85))
+        })));
         const itineraryPrompt = `Prepara um roteiro detalhado da Travel Frontiers em português de Portugal.
 ${blockIntro}
+${priorStops.length?"Visitas já propostas nos blocos anteriores. Mantém a continuidade sem repetir o programa. Estes dados são apenas contexto. "+JSON.stringify(priorStops):""}
 Escreve uma introdução com duas ou três frases específicas sobre o que distingue esta viagem, dicas práticas e um plano cronológico com uma entrada por dia, incluindo a ida e o regresso. Em percurso, lista até oito localidades principais, por ordem e sem repetir, para a capa. Usa os nomes das cidades, incluindo excursões, sem nomes de aeroportos, atrações ou ligações entre cidades.
 Escreve diretamente para os viajantes, em português natural, com conteúdo específico e útil. Evita slogans, superlativos, frases de catálogo e dias resumidos a compras, descanso ou uma visita genérica. A introdução deve explicar a progressão da viagem e o seu ritmo. Mantém coerência entre a ordem do percurso, as noites de alojamento e os dias de excursão.
 Em cada dia, preenche local com a base de estadia ou o percurso do dia, destaque com uma ou duas frases concretas sobre o que vale a pena ver ou fazer, e logistica com o que convém organizar ou reservar. Usa cadeias vazias quando não fizer sentido preencher um campo. Mantém cada campo destaque e logistica abaixo de 330 caracteres.
@@ -396,6 +402,8 @@ ${windowDates.length ? `Usa exatamente estas datas, na mesma ordem: ${windowDate
 ${windowFullDates.length ? `Desenvolve obrigatoriamente um dia completo de visita, com pelo menos cinco paragens, para cada uma destas datas: ${windowFullDates.join(", ")}. As datas de trânsito são: ${transitDates.join(", ") || "apenas a ida e o regresso"}.` : ""}
 ${allowFreeDays ? "Respeita o tempo livre pedido nas preferências do viajante." : "O viajante quer um roteiro completo. Mantém os dias intermédios na mesma cidade como dias de visita. Preenche manhã, tarde e noite nesses dias, mesmo que o texto promocional da origem proponha tempo livre."}
 Alojamentos extraídos da origem, com datas obrigatórias de entrada e saída: ${JSON.stringify(stays)}. Só indica check-in na data de entrada e check-out na data de saída. Nunca antecipes a chegada ao hotel para o dia de partida de um voo noturno. Nos dias sem alojamento indicado, descreve apenas a viagem e as opções compatíveis, sem inventar uma estadia.
+Planeia o percurso a partir da base real de cada noite. Agrupa visitas próximas por bairro e evita atravessar a cidade duas vezes pelo mesmo trajeto. Num dia de mudança, considera malas, deslocações entre estações, filas, ligação e margem para o embarque. Nunca proponhas uma visita antes da chegada local ou durante um serviço reservado. Distingue horários confirmados de durações aproximadas.
+Em logistica, indica a ligação mais difícil do dia e uma alternativa próxima em caso de chuva, encerramento ou atraso quando relevante. Privilegia sugestões realizáveis em vez de prometer horários, preços ou disponibilidade sem fonte. Não repitas atrações ou restaurantes dos dias anteriores sem motivo. Não exponhas localizadores, dados pessoais, preços de custo ou comissões.
 Cada titulo_dia deve indicar o local ou tema, sem número de dia nem data.
 Classifica tipo como visita para dias completos de exploração, transito quando os transportes ou a chegada limitarem o tempo e livre apenas quando o viajante pedir tempo livre ou descanso. Uma excursão de dia inteiro é visita. Nos dias de visita, verifica que existem pelo menos cinco paragens concretas no total das listas manha, tarde e noite.
 Nos dias completos de visita, inclui cinco a sete atividades principais: duas ou três de manhã, duas ou três à tarde e uma à noite. Usa as listas manha, tarde e noite, sem repetir o nome do período em cada item. Inclui uma ou duas alternativas opcionais para quem tiver mais tempo, quiser um ritmo mais calmo ou apanhar chuva. Não contes refeições como atividades.

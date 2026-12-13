@@ -61,7 +61,7 @@ export async function readSplitHistory(config: Config, trip: string, offset: num
     if(!response.ok)throw new CrmError("Não foi possível ler uma revisão.",502);
     const settings=await response.json() as SplitSettings;
     if(settings.revision!==Number(entry.name.slice(0,12)))throw new CrmError("Revisão inconsistente.",502);
-    return {revision:settings.revision,currency:settings.currency,quotas:settings.quotas,created_at:entry.created_at??null};
+    return {revision:settings.revision,currency:settings.currency,quotas:settings.quotas,prices:settings.prices,created_at:entry.created_at??null};
   }));
   return {revisions,nextOffset:entries.length>pageSize?offset+pageSize:null};
 }

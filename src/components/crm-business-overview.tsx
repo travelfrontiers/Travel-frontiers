@@ -82,7 +82,7 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
           <button type="button" onClick={onCommissions} className="min-w-0 rounded-xl bg-slate-50 p-2.5 text-left hover:bg-slate-100 sm:p-3">
             <span className="flex items-start justify-between gap-1 text-xs font-semibold">Comissão por receber <ArrowUpRight aria-hidden="true" className="size-3 shrink-0"/></span>
             <span className="mt-1 block break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.pending.result} missing={summary.pending.unknown}/></span>
-            <span className="mt-1 block text-xs text-slate-600">Saldo atual das reservas não arquivadas{summary.pending.unknown ? " · Parcial" : ""}</span>
+            <span className="mt-1 block text-xs text-slate-600">Viagens concluídas e não arquivadas{summary.pending.unknown ? " · Parcial" : ""}</span>
           </button>
         </div>
         <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 text-xs">

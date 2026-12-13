@@ -31,7 +31,7 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
     setBusy(true); setError(""); setMessage(""); setPreview(null); setRemoved([]);
     try {
       let fields: TripPdfFields | undefined;
-      if (file.type === "application/pdf" && file.size <= 4 * 1024 * 1024) {
+      if (!data.has("force_ocr") && file.type === "application/pdf" && file.size <= 4 * 1024 * 1024) {
         data.set("text_only", "true");
         const response = await authorizedFetch("/api/crm/trips", { method: "POST", body: data, signal });
         const result = await response.json();
@@ -109,6 +109,7 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
       <label className="min-w-0 flex-1 text-sm">Orçamento, confirmação ou bilhete (PDF, JPG, PNG ou WebP até 15 MB)
         <input required name="file" type="file" disabled={busy} accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" className={officeInput} />
       </label>
+      <label className="text-sm"><input type="checkbox" name="force_ocr" disabled={busy}/> OCR em todas as páginas, incluindo digitalizações</label>
       <button disabled={busy} className={officeButton + " min-h-11"}>Ler documento</button>
       {reading && <button type="button" className="min-h-11 text-sm underline" onClick={() => reading.abort()}>Cancelar leitura</button>}
     </form>

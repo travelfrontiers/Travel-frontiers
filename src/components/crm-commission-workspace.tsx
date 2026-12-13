@@ -4,13 +4,13 @@ import { officeInput, officeSecondary } from "@/lib/crm-office-types";
 import type { TripListItem } from "./crm-trip-list";
 
 const tabs = [
-  ["all", "Todas"], ["pending", "Por receber"], ["received", "Recebidas"],
+  ["all", "Todas"], ["forecast", "Previstas"], ["pending", "Por receber"], ["received", "Recebidas"],
 ] as const;
 export type CommissionView = typeof tabs[number][0];
 export type CommissionSort = "confirmation" | "departure" | "destination";
 
 export function hasOpenCommission(finance: FinanceSummary) {
-  return commissionProducts(finance).some(product => Number(outstanding(product)) > 0);
+  return finance.status==="completed" && commissionProducts(finance).some(product => Number(outstanding(product)) > 0);
 }
 
 export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort, query, onQuery, filters, status, onRetry, onOpen }: {
@@ -28,9 +28,11 @@ export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort
     const products = commissionProducts(item.finance);
     return [{ item, products, amounts: [...commissionTotals(products)] }];
   });
-  const totals = commissionTotals(trips.flatMap(trip => trip.products));
-  const visible = trips.filter(({ amounts }) => tab === "all" || amounts.some(([, total]) =>
-    tab === "pending" ? Number(total.remaining) > 0 : total.received > 0));
+
+  const visible = trips.filter(({ item, amounts }) => tab === "all" || (tab==="forecast" && item.finance?.status!=="completed") || (tab!=="forecast" && amounts.some(([, total]) =>
+    tab === "pending" ? item.finance?.status==="completed" && (Number(total.remaining)>0 || item.finance.commission_has_discrepancy) : total.received > 0)));
+  const totals=commissionTotals(visible.flatMap(t=>t.products));
+  const pending=commissionTotals(visible.filter(t=>t.item.finance?.status==="completed").flatMap(t=>t.products));
   const columns = ["Comissão total", "Recebida", "Por receber"] as const;
   const layout = "md:grid md:grid-cols-[minmax(0,1fr)_repeat(3,7.5rem)_5.5rem] md:items-center md:gap-3";
   return <section aria-labelledby="crm-commissions-heading" className="min-w-0 space-y-5">
@@ -42,7 +44,7 @@ export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort
       <dl key={currency} aria-label={`Resumo de comissões em ${currency}`} className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {([
           ["Comissão total", total.amount],
-          ["Recebida", total.received], ["Por receber", total.remaining],
+          ["Recebida", total.received], ["Por receber · concluídas", pending.has(currency)?pending.get(currency)!.remaining:0],
         ] as const).map(([label, amount]) => <div key={label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-5">
           <dt className="text-sm font-medium text-slate-600">{label}</dt>
           <dd className="mt-2 break-words text-lg font-bold tabular-nums sm:text-2xl">{amount === null ? "—" : formatMoney(amount / 100, currency)}</dd>
@@ -84,11 +86,13 @@ export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort
       </div>
       <ul className="divide-y divide-slate-200">
         {visible.map(({item,amounts}) => <li key={item.id} className={layout + " border-t border-slate-200 p-4"}>
-          <div className="min-w-0 break-words"><strong>{item.destination}</strong><p className="text-sm">{[item.reference, item.client].filter(Boolean).join(" · ")}</p></div>
+          <div className="min-w-0 break-words"><strong>{item.destination}</strong>
+            <p className="text-xs">{item.finance?.status!=="completed"?"Prevista · aguarda conclusão":item.finance.commission_has_discrepancy?"Rever diferença com GupiTravel":hasOpenCommission(item.finance)?"Por receber":"Concluída"}</p>
+            {item.finance?.commission_confirmed!=null&&<p className="text-xs">Reserva · prevista {formatMoney(item.finance.commission_expected,item.finance.currency)} · confirmada {formatMoney(item.finance.commission_confirmed,item.finance.currency)}</p>}<p className="text-sm">{[item.reference, item.client].filter(Boolean).join(" · ")}</p></div>
           <div className="my-3 grid grid-cols-3 gap-2 md:contents">
             {(["amount", "received", "remaining"] as const).map((key, index) => <div key={key} className="text-right">
               <span className="block text-xs md:sr-only">{columns[index]}</span>
-              {amounts.map(([currency,total]) => <div key={currency} className="whitespace-nowrap text-sm font-semibold tabular-nums">{total[key] == null ? "—" : formatMoney(total[key] / 100,currency)}</div>)}
+              {amounts.map(([currency,total]) => <div key={currency} className="whitespace-nowrap text-sm font-semibold tabular-nums">{key==="remaining"&&item.finance?.status!=="completed"?"—":total[key] == null ? "—" : formatMoney(total[key] / 100,currency)}</div>)}
             </div>)}
           </div>
           <button type="button" className={officeSecondary + " justify-self-end"} onClick={() => onOpen(item.id)}

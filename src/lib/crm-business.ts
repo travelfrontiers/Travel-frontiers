@@ -42,7 +42,7 @@ function balances(rows: FinanceSummary[]) {
   const result: Money = new Map();
   let unknown = 0;
   for (const row of rows) {
-    if (row.archived_at || !saleStates.includes(row.status)) continue;
+    if (row.archived_at || row.status!=="completed") continue;
     for (const product of commissionProducts(row)) {
       const remaining = outstanding(product);
       if (remaining === null) unknown++;

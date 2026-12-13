@@ -48,7 +48,8 @@ export default function CrmProposals({authorizedFetch,clients,leads,trips,initia
    children_count: String(form.get("operational_children") || ""), services: readPdfServices(form) } : null }});
  if (draftPdf) setProposalPdf({ id: d.proposal.id, version: d.proposal.current_version, file: draftPdf });
  await open(d.proposal.id);await loadList();await onChanged();setMessage("Nova versão guardada. As versões anteriores mantêm-se disponíveis.");}catch(c){setError(c instanceof Error?c.message:"Não foi possível guardar.");}finally{setBusy(false);}}
- async function changeStatus(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!proposal)return;const d=new FormData(e.currentTarget);setBusy(true);setError("");try{await post({action:"status",id:proposal.id,version:proposal.current_version,status:d.get("status"),note:d.get("note")||""});await open(proposal.id);await loadList();await onChanged();setMessage("Estado atualizado.");}catch(c){setError(c instanceof Error?c.message:"Não foi possível atualizar.");}finally{setBusy(false);}}
+ async function changeStatus(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!proposal)return;const d=new FormData(e.currentTarget);setBusy(true);setError("");try{await post({action:"status",id:proposal.id,version:proposal.current_version,status:d.get("status"),note:d.get("note")||""});await open(proposal.id);await loadList();await onChanged();setMessage("Estado atualizado.");
+ if(d.get("status")==="accepted"&&!proposal.operational_imported_at&&window.confirm(proposal.trip_id?"Aceitação registada. Associar os serviços à viagem existente?":"Aceitação registada. Criar a viagem a partir desta versão?")) await createTrip();}catch(c){setError(c instanceof Error?c.message:"Não foi possível atualizar.");}finally{setBusy(false);}}
  async function createTrip(){if(!proposal)return;setBusy(true);setError("");try{const d=await post({action:"create_trip",id:proposal.id,version:proposal.current_version});await onChanged();onOpen({type:"trip",id:d.trip_id});}catch(c){setError(c instanceof Error?c.message:"Não foi possível criar a viagem.");}finally{setBusy(false);}}
  function update(key:keyof Draft,value:string){setDraft(d=>d?{...d,[key]:value}:null);}
  async function importPdf(file: File) {
@@ -59,8 +60,16 @@ export default function CrmProposals({authorizedFetch,clients,leads,trips,initia
      form.set("file", file);
      const response = await authorizedFetch("/api/crm/trips", { method: "POST", body: form });
      const result = await response.json();
-     if (!response.ok) throw new Error(result.error);
-     const fields = result.fields as TripPdfFields;
+     if (!response.ok&&response.status!==422) throw new Error(result.error);
+     let fields = result.fields as TripPdfFields;
+     if(!fields?.services.length){
+       try {
+         const [{scanBookingDocument},{extractTripFieldsFromPdfText}]=await Promise.all([import("@/lib/crm-document-scan"),import("@/lib/crm-trip-pdf")]);
+         const pages:import("@/lib/crm-trip-pdf").TicketTextItem[][]=[];
+         const scan=extractTripFieldsFromPdfText(await scanBookingDocument(file,new AbortController().signal,()=>{},pages),pages);
+         fields=fields?{...fields,services:scan.services}:scan;
+       }catch(error){if(!fields)throw error;}
+     }
      setDraftPdf(file);
      setDraft(current => current ? {
        ...current, document_id: "", imported: { reference: fields.reference, services: fields.services, adults: fields.adults, children_count: fields.children_count },

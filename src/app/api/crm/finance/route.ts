@@ -5,7 +5,7 @@ import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, d
 import {lisbonDay} from "@/lib/crm-calendar";
 import {paymentScheduleLabel, receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary,type Receipt} from "@/lib/crm-finance";
 
-import {customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
+import {matchesPlan,customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
 import {readSplit, writeSplit, readSplitHistory, readSplitRevision, splitForCurrency} from "@/lib/crm-payment-split-store";
 
 import { buildBilling, maxBillingCents, type BillingClient } from "@/lib/crm-billing";
@@ -124,6 +124,11 @@ export async function POST(request:NextRequest) {
     if(!nullableId(body.id)) throw new CrmError("Registo inválido.");
     const id=body.id||null;
     let data:Record<string,unknown>;
+    if(body.action==="commission_confirm" || body.action==="commission_settle" ||
+       (body.action==="receipt_save" && body.kind==="commission_payment")){
+      const detail=await loadDetail(config,body.trip_id);
+      if(detail.summary.status!=="completed") throw new CrmError("Conclui a viagem antes de reconciliar a comissão com a GupiTravel.");
+    }
     switch(body.action) {
       case "billing_save": {
         const detail=await loadDetail(config,body.trip_id);
@@ -150,6 +155,9 @@ export async function POST(request:NextRequest) {
         const shares = body.shares;
         if (body.action === "split_quotas") {
           if (shares !== null && !validQuotas(shares,ids,payableCents(detail))) throw new CrmError("A soma das quotas tem de corresponder ao total a cobrar.");
+          if(body.prices!==undefined && !matchesPlan(body.prices,shares,ids)) throw new CrmError("Revê os preços e extras individuais.");
+          if(settings.prices && !body.prices) throw new CrmError("Usa o editor de preços para preservar os extras.");
+          settings.prices=body.prices;
           settings.quotas = shares;
         } else {
           const receipt = detail.receipts.find(r=>r.id === id && customerReceipt(r));

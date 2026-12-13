@@ -12,9 +12,9 @@ const request=(body={},query="")=>({text:async()=>JSON.stringify(body),json:asyn
 const reset=(...items)=>{calls=[];replies=items;};
 (async()=>{
  const workflow=load("src/app/api/crm/reservation-flow/route.ts");
- const paidTrip={status:"confirmed",archived_at:null,customer_received:50};
+ const paidTrip={status:"confirmed",archived_at:null,customer_received:50,customer_net:50};
  for(const action of ["prepare","delivered","itinerary-facts"]){
-   reset({data:[{...paidTrip,customer_received:0}]});
+   reset({data:[{...paidTrip,customer_received:50,customer_net:0}]});
    assert.equal((await workflow.POST(request({trip_id:id,action}))).status,409);
    assert.equal(calls.length,1);
  }
@@ -52,7 +52,7 @@ const reset=(...items)=>{calls=[];replies=items;};
  assert.match(emptyImport.body.facts.resumo,/Não há serviços/);
  const deliveryIds=[];
  for(const amount of [50,100]){
-   reset({data:[{...paidTrip,customer_received:amount}]},{status:201});
+   reset({data:[{...paidTrip,customer_received:amount,customer_net:amount}]},{status:201});
    assert.equal((await workflow.POST(request({trip_id:id,action:"delivered"}))).status,200);
    const task=JSON.parse(calls[1].init.body);
    assert.equal(task.completed,true);deliveryIds.push(task.id);
