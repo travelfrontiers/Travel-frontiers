@@ -19,9 +19,9 @@ async function folder(token: string, entity: string, name: string, parent?: stri
     body: JSON.stringify({ name: name.slice(0, 200), mimeType: "application/vnd.google-apps.folder", appProperties: { tfCrmFolder: entity }, ...(parent ? { parents: [parent] } : {}) }) });
   return created.id as string;
 }
-export default function CrmDriveDocuments({ revision=0,startInvoice=false, authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple, invoiceClients, onOpenInvoiceEmail }: {
+export default function CrmDriveDocuments({ onReadService,revision=0,startInvoice=false, authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple, invoiceClients, onOpenInvoiceEmail }: {
   authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile, original?: File) => void | Promise<void>; onChooseLinked?: (file: StoredFile) => void; multiple?: boolean;
-  revision?:number;startInvoice?:boolean; invoiceClients?: InvoiceContact[]; onOpenInvoiceEmail?: () => void;
+  onReadService?:(file:StoredFile)=>void;revision?:number;startInvoice?:boolean; invoiceClients?: InvoiceContact[]; onOpenInvoiceEmail?: () => void;
 }) {
   const [nasEnabled,setNasEnabled]=useState(false);
   const [nasPending,setNasPending]=useState<{pending:NasPending;original:File}|null>(null);
@@ -228,6 +228,7 @@ export default function CrmDriveDocuments({ revision=0,startInvoice=false, autho
           {file.invoice_client_id && <p className="mt-1 text-xs text-slate-600">{invoiceClients?.find(client=>client.id===file.invoice_client_id)?.full_name}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {onReadService&&!file.invoice_client_id&&isNasFile(file.drive_file_id)&&<button type="button" className="text-xs font-semibold underline" disabled={busy} onClick={()=>onReadService(file)}>Ler serviços</button>}
           {onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="text-xs font-semibold underline">Usar como apólice</button>}
           {canFileInvoice && file.mime_type==="application/pdf" && isNasFile(file.drive_file_id) && marking?.fileId!==file.id &&
             <button type="button" disabled={busy} onClick={()=>{setMarking({fileId:file.id,clientId:""});setError("");setMessage("");}} className="text-xs font-semibold text-orange-800 underline">{file.invoice_client_id?"Alterar cliente":"Marcar como fatura"}</button>}

@@ -72,6 +72,24 @@ const reset=(...items)=>{calls=[];replies=items;};
  const proposalFilters=new URL(calls[0].url).searchParams;
  assert.equal(proposalFilters.get("trip_id"),`eq.${id}`);assert.equal(proposalFilters.get("status"),"eq.accepted");
  reset();assert.equal((await proposal.GET(request({},"?trip_id=invalid"))).status,400);assert.equal(calls.length,0);
+ const {customerEvents}=load("src/lib/crm-customer-events.ts");
+ reset({data:[{trip_id:id,submitted_at:"2027-04-04T10:00:00Z"}]},
+   {data:[{id:"a",trip_id:id,occurred_at:"2027-04-04T09:00:00Z"},{id:"b",trip_id:id,occurred_at:"2027-04-03T11:00:00Z"}]});
+ const updates=await customerEvents({url:"https://synthetic.invalid",headers:{}},"2027-04-05");
+ assert.deepEqual(updates.events.map(e=>e.tab),["posttrip","communications"]);
+ assert.equal(updates.partial,false);
+ const {includeNewPreparations,makeMessage}=await import("../src/lib/crm-operations-engine.mjs");
+ const action={kind:"contact",key:"reply-a",date:"2027-04-04",notify:false,detail:"Rever",title:"Viagem",url:"https://synthetic.invalid"};
+ const digest=makeMessage(includeNewPreparations([action]),"2027-04-05",false);
+ assert.equal(digest.count,1);
+ assert.equal(makeMessage(includeNewPreparations([action],digest.preparations),"2027-04-06",false).count,0);
+ reset({data:[{id:"mail",direction:"in",subject:"Reply",occurred_at:"2027-04-03T12:00:00Z"}]},
+   {data:[{id:"new",created_at:"2027-04-03T16:00:00Z"},{id:"old",created_at:"2027-04-02T12:00:00Z"}],headers:{"content-range":"0-1/2"}});
+ const timeline=await activity.GET(request({},"?timeline=1&trip_id="+id));
+ assert.equal(timeline.status,200);
+ assert.deepEqual(timeline.body.events.map(e=>e.id),["new","mail-mail","old"]);
+ assert.equal(timeline.body.total,3);
+ assert.ok(calls.every(call=>new URL(call.url).searchParams.get("trip_id")==="eq."+id));
  const alerts=load("src/app/api/crm/trip-alerts/route.ts");
  authorized=false;reset();assert.equal((await alerts.GET(request({},`?trip_id=${id}`))).status,401);assert.equal(calls.length,0);authorized=true;
  reset({data:[{id:"p",label:"Sinal",due_on:"2026-11-01",currency:"EUR",amount_remaining:50}]},{data:[{id:"q",title:"Orçamento",valid_until:"2026-11-03"}]});

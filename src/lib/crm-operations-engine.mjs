@@ -59,12 +59,12 @@ export function makeMessage(actions,today,legacyClaimed,label="Operações"){
  const heading="Travel Frontiers · "+label+"\n"+today.split("-").reverse().join("/")+" · "+eligible.length+" ação(ões)\n";
  const sections=[],payments=[],preparations=[];let length=heading.length+250;
  for(const a of eligible){
-   const when=a.kind==="commission"?"Revisão de comissão":a.kind==="preparation"?(a.days===0?"Serviço/partida hoje":"Serviço/partida daqui a "+a.days+" dia(s)"):a.days===0?"Hoje":a.kind==="payment"&&a.days===1?"Amanhã":a.days<0?"Em atraso há "+Math.abs(a.days)+" dia(s)":"Daqui a "+a.days+" dia(s)";
+   const when=a.kind==="contact"?a.date.split("-").reverse().join("/"):a.kind==="commission"?"Revisão de comissão":a.kind==="preparation"?(a.days===0?"Serviço/partida hoje":"Serviço/partida daqui a "+a.days+" dia(s)"):a.days===0?"Hoje":a.kind==="payment"&&a.days===1?"Amanhã":a.days<0?"Em atraso há "+Math.abs(a.days)+" dia(s)":"Daqui a "+a.days+" dia(s)";
    const line="\n"+(a.priority===1?"🔴":a.priority===2?"🟠":"📅")+" <b>"+escape(a.title)+"</b> · "+when+"\n"+escape(a.detail)+"\n<a href=\""+escape(a.url)+"\">Abrir ficha</a>\n";
    if(length+line.length>3800)break;
    sections.push(line);length+=line.length;
    const fingerprint=paymentFingerprint(a);if(fingerprint)payments.push(fingerprint);
-   if(a.kind==="preparation")preparations.push(a.key+":"+a.date);
+   if(a.kind==="preparation"||a.kind==="contact")preparations.push(a.key+":"+a.date);
  }
  const omitted=eligible.length-sections.length;
  return {text:heading+sections.join("")+(omitted?"\n+"+omitted+" ações · <a href=\"https://promo.travelfrontiers.pt/admin/crm\">Consultar CRM</a>":""),count:eligible.length,shown:sections.length,payments,preparations};
@@ -108,7 +108,7 @@ export function preparationActions({today,now,trips,services,tasks,finance,email
 }
 export function includeNewPreparations(actions,seen=[]){
  const previous=new Set(seen);
- return actions.map(a=>a.kind==="preparation"&&!previous.has(a.key+":"+a.date)?{...a,notify:true}:a);
+ return actions.map(a=>(a.kind==="preparation"||a.kind==="contact")&&!previous.has(a.key+":"+a.date)?{...a,notify:true}:a);
 }
 export function commandMessage(actions,today,command){
  const selected=actions.filter(a=>command==="payments"?a.kind==="payment":command==="commissions"?a.kind==="commission":command==="today"?a.kind!=="commission"&&a.days<=0:a.kind!=="commission"&&a.days<=7);

@@ -1,3 +1,5 @@
+import {customerEvents} from "./crm-customer-events";
+import {showCustomerEvent} from "./crm-dashboard";
 import {supabaseAdminConfig} from "@/lib/crm-api";
 import {rows} from "@/lib/crm-office-api";
 import {addDays,lisbonDay} from "@/lib/crm-calendar";
@@ -15,11 +17,27 @@ export async function operationsSnapshot(db:Config,mode:"daily"|"today"|"week"|"
  rows(db,"crm_leads",new URLSearchParams({select:"id,status,archived_at,follow_up_date,destination",order:"id"})),
  rows(db,"crm_proposals_overview",new URLSearchParams({select:"id,status,trip_id,lead_id,current_version,valid_until,destination",status:"eq.sent",valid_until:"lte."+addDays(today,extended?7:2),order:"id"})),
  rows<{id:string;status:string;archived_at:string|null;destination:string|null;reference:string|null;departure_date:string|null;return_date:string|null}>(db,"crm_trips",new URLSearchParams({select:"id,status,archived_at,destination,reference,departure_date,return_date",order:"id"})),
- rows(db,"crm_trip_tasks",new URLSearchParams({select:"id,trip_id,title,completed,due_at,source_service_id",order:"id"})),
+ rows<{trip_id:string;title:string}>(db,"crm_trip_tasks",new URLSearchParams({select:"id,trip_id,title,completed,due_at,source_service_id",order:"id"})),
  rows(db,"crm_trip_services",new URLSearchParams({select:"id,trip_id,service_type,title,starts_on,departure_at,booking",service_type:"in.(flight,accommodation)",order:"id"}))
  ]);
  const actions=buildActions({today,now,payments,leads,proposals,trips,tasks,services,extended,allPayments});
  const warnings:string[]=[];
+ if(mode!=="payments"&&mode!=="commissions"){
+   try{
+     const updates=await customerEvents(db,today);
+     if(updates.partial)warnings.push("Contactos e respostas parcialmente indisponíveis.");
+     const byTrip=new Map(trips.map(t=>[t.id,t]));
+     for(const e of updates.events){
+       const trip=byTrip.get(e.trip_id);
+       if(!trip||!showCustomerEvent(e.tab,trip,tasks.filter(t=>t.trip_id===trip.id)))continue;
+       const days=Math.round((Date.parse(e.date)-Date.parse(today))/86400000);
+       if(days>0||days< -6)continue;
+       actions.push({key:e.id,kind:"contact",date:e.date,title:tripTitle(trip),detail:e.title,
+         priority:2,stage:"review",days,notify:false,target:{type:"trip",id:trip.id,tab:e.tab},
+         url:"https://promo.travelfrontiers.pt/admin/crm?tf_action=trip&tf_id="+encodeURIComponent(trip.id)+"&tf_tab="+e.tab});
+     }
+   }catch{warnings.push("Não foi possível consultar os contactos.");}
+ }
  // Optional preparation/commission queries never prevent the verified payment digest.
  if(mode!=="payments"){
   try{

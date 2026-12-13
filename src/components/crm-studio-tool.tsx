@@ -6,7 +6,7 @@ import { ArrowUpRight, Check, Copy, Moon, Sun, CalendarDays, FileWarning, Inbox,
 import styles from "./crm-studio-tool.module.css";
 import CrmDriveDocuments from "./crm-drive-documents";
 import CrmNasMigration from "./crm-nas-migration";
-import {organizeExistingNasFiles} from "@/lib/crm-nas-client";
+
 import CrmDocumentScanner from "./crm-document-scanner";
 import CrmNewClientForm from "./crm-new-client-form";
 import CrmClientDrawer from "./crm-client-drawer";
@@ -45,7 +45,7 @@ import { bookingAlerts, passportReviewLimit, tripContextAlerts, type TripAlert }
 import { addDays, lisbonDay } from "@/lib/crm-calendar";
 import CrmWorkDashboard from "./crm-work-dashboard";
 import CrmBusinessOverview from "./crm-business-overview";
-import {groupPayments,type DashboardData,type DashboardPriority} from "@/lib/crm-dashboard";
+import {contactTask,showCustomerEvent,groupPayments,type DashboardData,type DashboardPriority} from "@/lib/crm-dashboard";
 import { CrmServiceFinanceEditor, CrmServiceFinanceSummary } from "./crm-service-finance";
 import { CrmTripInsurance } from "./crm-trip-insurance";
 import { isAdditionalInsurance } from "@/lib/crm-insurance";
@@ -53,6 +53,7 @@ import type { ServiceFinance } from "@/lib/crm-service-finance";
 import { CrmOperationalServices } from "./crm-operational-services";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
 import { flightLocatorSummary } from "@/lib/crm-booking-details";
+import {CancellationReview} from "./crm-cancellation-review";
 import CrmExistingTripPdf from "./crm-existing-trip-pdf";
 import { readBookingForm, type BookingDetails } from "@/lib/crm-booking-details";
 import type { TripPdfFields } from "@/lib/crm-trip-pdf";
@@ -227,6 +228,7 @@ export default function CrmStudioTool() {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [selected, setSelected] = useState<Lead | null>(null);
   const [home,setHome]=useState<"Hoje"|"Negócio">("Hoje");
+  const [sourceBooking,setSourceBooking]=useState<{trip:string;id:string;name:string}|null>(null);
   const [invoiceRevision,setInvoiceRevision]=useState(0);
   const [view, setView] = useState<View>("dashboard");
   const [tripClock, setTripClock] = useState(0);
@@ -367,7 +369,7 @@ export default function CrmStudioTool() {
   }, [authorizedFetch, token, user?.email]);
 
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(()=>{if(!token||user?.email?.toLowerCase()!==adminEmail)return;const controller=new AbortController();void organizeExistingNasFiles(authorizedFetch,controller.signal).catch(cause=>{if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:"Não foi possível organizar os documentos NAS.");});return()=>controller.abort();},[authorizedFetch,token,user?.email]);
+
   useEffect(() => {
     if (!loading && user?.email?.toLowerCase() === adminEmail && !token) {
       setError("Não foi possível ler a credencial da sessão Google do Studio. Atualiza a página do Admin e tenta novamente.");
@@ -584,7 +586,7 @@ export default function CrmStudioTool() {
     if(!type||!valid(id)||!["trip","lead","proposal"].includes(type))return;
     if(type==="trip"){
       if(!trips.some(t=>t.id===id)){setError("Esta viagem já não está disponível.");return;}
-      const targetTab:TripTab=tab==="payments"?"payments":tab==="flights"?"flights":tab==="hotels"?"hotels":tab==="tasks"?"tasks":tab==="communications"?"communications":tab==="commission"?"commission":"summary";
+      const targetTab:TripTab=tab==="posttrip"?"posttrip":tab==="payments"?"payments":tab==="flights"?"flights":tab==="hotels"?"hotels":tab==="tasks"?"tasks":tab==="communications"?"communications":tab==="commission"?"commission":"summary";
       openTrip(id,targetTab,valid(task)&&targetTab==="tasks"?task:undefined);
     }else if(type==="lead"){
       if(!leads.some(l=>l.id===id)){setError("Este pedido já não está disponível.");return;}
@@ -1220,10 +1222,10 @@ export default function CrmStudioTool() {
   const byTrip=new Map(trips.map(trip=>[trip.id,trip]));
   const tripDetail=(id:string)=>{const trip=byTrip.get(id);return trip?[trip.reference||"Sem localizador",trip.destination||"Viagem",tripClientName(trip,clients,leads)].join(" · "):"Viagem";};
   const priorities:DashboardPriority[] = view==="dashboard"?[
-    ...(dashboardData?.contacts||[]).flatMap(c=>{
+    ...(dashboardData?.contacts?.events||[]).flatMap(c=>{
       const trip=byTrip.get(c.trip_id);
-      if(!trip||trip.archived_at||trip.status==="cancelled"||trip.tasks.some(t=>t.title===contactTask))return [];
-      return [{id:"feedback-"+trip.id,date:lisbonDay(c.submitted_at),title:contactTask,detail:tripDetail(trip.id),kind:"followup" as const,target:{type:"trip" as const,id:trip.id,tripTab:"posttrip" as const}}];
+      if(!trip||!showCustomerEvent(c.tab,trip,trip.tasks))return [];
+      return [{id:c.id,date:c.tab==="communications"?today:c.date,title:c.title+" · "+dateLabel(c.date),detail:tripDetail(trip.id),kind:"followup" as const,target:{type:"trip" as const,id:trip.id,tripTab:c.tab}}];
     }),
     ...activeLeadFollowups(leads).filter(lead=>lead.follow_up_date!<=laterEnd).map(lead=>({id:"lead-"+lead.id,date:lead.follow_up_date!,title:"Seguimento · "+lead.full_name,detail:lead.destination||"Pedido de viagem",kind:"followup" as const,target:{type:"lead" as const,id:lead.id}})),
     ...currentTrips.filter(trip=>trip.status!=="cancelled").flatMap(trip=>trip.tasks.filter(task=>!task.completed&&task.due_at&&!task.source_service_id&&lisbonDay(task.due_at)<=laterEnd).map(task=>({id:"task-"+task.id,date:lisbonDay(task.due_at!),title:task.title,detail:tripDetail(trip.id),kind:"task" as const,target:{type:"trip" as const,id:trip.id,taskId:task.id}}))),
@@ -1296,7 +1298,7 @@ export default function CrmStudioTool() {
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4"><img src="/travel-frontiers-logo-black.webp" alt="Travel Frontiers" width={150} height={80} className={styles.logo} /><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-800">Travel Frontiers</p><h1 className="mt-1 text-2xl font-bold sm:text-3xl">CRM de viagens</h1><p className="mt-1 text-sm text-slate-500">Sessão Google: {user?.email || "a validar"}</p></div></div>
           <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"} aria-pressed={theme === "dark"} className="inline-flex items-center gap-2 rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">{theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === "dark" ? "Modo claro" : "Modo escuro"}</button><a href="/admin" className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Studio · Promoções</a></div>
-          <div className="w-full"><CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />{token&&<CrmNasMigration authorizedFetch={authorizedFetch}/>}</div>
+          <div className="w-full"><CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />{token&&<NasTools authorizedFetch={authorizedFetch}/>}</div>
         </div>
       </header>
 
@@ -1357,7 +1359,7 @@ export default function CrmStudioTool() {
               <div className="border-t border-slate-200 px-3 py-2 text-sm">{pending?.length?pending.map(trip=><button type="button" key={trip.id} className="block w-full py-2 text-left underline" onClick={()=>label==="Orçamentos enviados sem pré-contratual"?openTripProposals(trip.id):openTrip(trip.id,"communications")}><strong>{trip.reference||"Sem localizador"}</strong> · {trip.destination||"Viagem"}<span className="block text-xs text-slate-500">{tripClientName(trip,clients,leads)}</span></button>):<p>{pending?"Sem viagens pendentes.":"Dados indisponíveis."}</p>}</div>
             </details>)}
           </section>
-          {dashboardData?.contacts===null&&<p role="status">Não foi possível verificar os pedidos de contacto pós-viagem.</p>}
+          {(dashboardData?.contacts===null||dashboardData?.contacts?.partial)&&<p role="status">Não foi possível verificar todos os contactos e respostas.</p>}
           <CrmWorkDashboard today={today} payments={dashboardPayments} paymentLoading={workLoading} proposalUnavailable={!workLoading&&dashboardData?.proposals==null} priorities={priorities}
             onOpen={target=>{if(target.type==="lead")goToView("pipeline");openTarget(target);}} onPayments={()=>openFinance("")}
             onCalendar={()=>{setCalendarKind("");setCalendarDay("");goToView("calendar");}} onRetry={()=>void loadWork()}/>
@@ -1716,6 +1718,9 @@ export default function CrmStudioTool() {
               if(tab==="payments"||tab==="commission")setVisitedFinance(true);
               setTripTab(tab);
             }}/>
+            {!trip.archived_at&&trip.status!=="cancelled"&&trip.status!=="completed"&&<CancellationReview key={trip.id} id={trip.id} currency={trip.currency}
+              travelers={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))} services={trip.services}
+              authorizedFetch={authorizedFetch} open={tab=>{if(tab==="payments"||tab==="commission")setVisitedFinance(true);setTripTab(tab);}}/>}
             <details className="mb-4"><summary className="cursor-pointer text-sm font-semibold">Ver detalhe da reserva</summary>
             <TripPrices gross={trip.gross_price ?? trip.total_amount} net={trip.net_price ?? null} currency={trip.currency}
               onCommission={() => { setTripTab("commission"); setVisitedFinance(true); }} />
@@ -1823,7 +1828,15 @@ export default function CrmStudioTool() {
                     requestAnimationFrame(() => document.getElementById("reservation-flow-" + trip.id)?.scrollIntoView({block:"start"}));
                   }}>Roteiro por entregar · Abrir acompanhamento</button>}
               </div>}
-            <CrmDriveDocuments key={trip.id} revision={invoiceRevision} authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference || trip.destination || "Viagem"} includeProposalFiles
+            {sourceBooking?.trip===trip.id&&!trip.archived_at&&trip.status!=="cancelled"&&<section id="linked-booking-review" className="my-3">
+              <button className={archiveButton} type="button" onClick={()=>setSourceBooking(null)}>Fechar leitura</button>
+              <CrmExistingTripPdf key={sourceBooking.id} linked={sourceBooking} tripId={trip.id} tripDates={trip} authorizedFetch={authorizedFetch} onServicesImported={reloadTrips}/>
+            </section>}
+            <CrmDriveDocuments key={trip.id} revision={invoiceRevision}
+              onReadService={trip.archived_at||trip.status==="cancelled"?undefined:file=>{
+                setSourceBooking({trip:trip.id,id:file.drive_file_id,name:file.file_name});
+                requestAnimationFrame(()=>document.getElementById("linked-booking-review")?.scrollIntoView({block:"start"}));
+              }} authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference || trip.destination || "Viagem"} includeProposalFiles
               invoiceClients={!trip.archived_at && trip.status !== "cancelled" ? clients.filter(client => client.id === trip.client_id || (trip.client_ids || []).includes(client.id)) : undefined}
               onOpenInvoiceEmail={()=>setTripTab("billing")} initialFile={pdfToArchive?.tripId === trip.id ? pdfToArchive.file : null} onUploaded={file => {setPdfToArchive(null);if(file.invoice_client_id)setInvoiceRevision(n=>n+1)}} />
             </CrmTripPanel>
@@ -2000,7 +2013,7 @@ function tripClientName(trip: Trip, clients: Client[], leads: Lead[]) {
 }
 
 
-const contactTask="Pós-viagem · cliente pediu contacto";
+
 
 function TripProgress({trip,finance,messages,open}:{
   trip:Trip;finance?:FinanceSummary;messages:FlowEmail[]|null;open:(tab:TripTab)=>void
@@ -2036,4 +2049,25 @@ function TripProgress({trip,finance,messages,open}:{
       <button type="button" className="mt-2 min-h-11 underline" onClick={()=>open("services")}>Importar documento de reserva</button>
     </details>
   </section>;
+}
+
+function NasTools({authorizedFetch}:{authorizedFetch:import("@/lib/crm-office-types").AuthorizedFetch}){
+  const [open,setOpen]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  return <details onToggle={event=>setOpen(event.currentTarget.open)} className="mt-2 text-sm">
+    <summary className="cursor-pointer">Manutenção de ficheiros</summary>
+    {open&&<><CrmNasMigration authorizedFetch={authorizedFetch}/>
+    <button type="button" className={archiveButton} disabled={busy} onClick={async()=>{
+      if(!window.confirm("Organizar os documentos existentes nas pastas do NAS?"))return;
+      setBusy(true);setMessage("A verificar o NAS…");
+      try{
+        const {organizeExistingNasFiles}=await import("@/lib/crm-nas-client");
+        const done=await organizeExistingNasFiles(authorizedFetch,new AbortController().signal,true);
+        setMessage(done?"Organização concluída.":"Não foi possível confirmar a configuração do NAS.");
+      }catch(e){setMessage(e instanceof Error?e.message:"Erro na organização.");}
+      finally{setBusy(false);}
+    }}>Organizar pastas do NAS</button>
+    <p role="status">{message}</p></>}
+  </details>;
 }
