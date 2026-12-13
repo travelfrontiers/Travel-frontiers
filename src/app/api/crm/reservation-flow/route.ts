@@ -29,11 +29,11 @@ export async function GET(request: NextRequest) {
     }
     if (tripId !== null) {
       if (!uuid(tripId)) throw new CrmError("Viagem inválida.");
-      const [trip] = await rows<{destination:string|null;reference:string|null;customer_received:number;status:string;archived_at:string|null}>(
-        config,"crm_commission_overview",new URLSearchParams({select:"destination,reference,customer_received,status,archived_at",trip_id:"eq."+tripId}));
+      const [trip] = await rows<{destination:string|null;reference:string|null;customer_net:number;status:string;archived_at:string|null}>(
+        config,"crm_commission_overview",new URLSearchParams({select:"destination,reference,customer_net,status,archived_at",trip_id:"eq."+tripId}));
       if (!trip) throw new CrmError("Viagem não encontrada.",404);
       const title = [trip.destination || "Roteiro da viagem", trip.reference].filter(Boolean).join(" · ").slice(0,150);
-      return privateJson({trip:{title,canPrepare:!trip.archived_at && trip.status!=="cancelled" && trip.customer_received>0}});
+      return privateJson({trip:{title,canPrepare:!trip.archived_at && trip.status!=="cancelled" && trip.customer_net>0}});
     }
     const messages = await rows<{trip_id:string;template_key:string;state:string;occurred_at:string;recipient:string;proposal_version:number|null}>(config,"crm_emails",
       new URLSearchParams({select:"trip_id,template_key,state,occurred_at,recipient,proposal_version",trip_id:"not.is.null",direction:"eq.out",
@@ -63,9 +63,9 @@ export async function POST(request: NextRequest) {
       return privateJson({ cancellationTerms });
     }
     if (!uuid(id) || !["prepare","delivered","itinerary-facts"].includes(String(action))) throw new CrmError("Ação inválida.");
-    const [trip] = await rows<{destination:string;departure_date:string;return_date:string;customer_received:number;status:string;archived_at:string|null}>(
-      config,"crm_commission_overview",new URLSearchParams({select:"destination,departure_date,return_date,customer_received,status,archived_at",trip_id:"eq."+id}));
-    if (!trip || trip.archived_at || trip.status==="cancelled" || !(trip.customer_received>0)) throw new CrmError("É necessário um primeiro pagamento do cliente numa viagem ativa.",409);
+    const [trip] = await rows<{destination:string;departure_date:string;return_date:string;customer_net:number;status:string;archived_at:string|null}>(
+      config,"crm_commission_overview",new URLSearchParams({select:"destination,departure_date,return_date,customer_net,status,archived_at",trip_id:"eq."+id}));
+    if (!trip || trip.archived_at || trip.status==="cancelled" || !(trip.customer_net>0)) throw new CrmError("É necessário um primeiro pagamento do cliente numa viagem ativa.",409);
     if (action==="delivered") {
       const response=await fetch(config.url+"/rest/v1/crm_trip_tasks?on_conflict=id",{method:"POST",headers:{...config.headers,Prefer:"resolution=merge-duplicates,return=minimal"},
         body:JSON.stringify({id:deliveryTaskId(id),trip_id:id,title:"Roteiro entregue ao cliente",completed:true,sort_order:100}),cache:"no-store"});

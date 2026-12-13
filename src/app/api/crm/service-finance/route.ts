@@ -1,3 +1,4 @@
+import {isAdditionalInsurance} from "@/lib/crm-insurance";
 import type { NextRequest } from "next/server";
 import { crmConfig, CrmError, failure, payload, privateJson, rows, rpc, uuid } from "@/lib/crm-office-api";
 import { serviceStatusLabels, commissionMethodLabels, type ServiceFinanceEvent } from "@/lib/crm-service-finance";
@@ -29,6 +30,14 @@ export async function POST(request: NextRequest) {
         body.version < 0 || body.version > 2147483647) throw new CrmError("Serviço ou versão inválida.");
     const serviceStatus = String(body.service_status);
     if (!Object.hasOwn(serviceStatusLabels, serviceStatus)) throw new CrmError("Seleciona o estado do serviço.");
+    if(serviceStatus==="completed"){
+      const [service]=await rows<{service_type:string;details:string|null;finance_source:string|null;service_status:string}>(config,"crm_trip_services",
+        new URLSearchParams({id:"eq."+body.id,trip_id:"eq."+body.trip_id,select:"service_type,details,finance_source,service_status"}));
+      if(service&&service.service_status!=="completed"&&isAdditionalInsurance(service)){
+        const [trip]=await rows<{status:string}>(config,"crm_trips",new URLSearchParams({id:"eq."+body.trip_id,select:"status"}));
+        if(trip?.status!=="completed")throw new CrmError("Conclui a viagem antes de registar o recebimento do seguro.");
+      }
+    }
     const sale = amount(body.sale_price);
     const cost = amount(body.net_cost);
     const commission = amount(body.service_commission);

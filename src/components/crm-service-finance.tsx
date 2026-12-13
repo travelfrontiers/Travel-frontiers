@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react";
+import {serviceSuggestion} from "@/lib/crm-service-suggestion";
 import { formatMoney } from "@/lib/crm-finance";
 import { officeButton as primary, officeInput as input, officeSecondary as secondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { commissionMethodLabels, serviceStatusLabels, summarizeServices, type ServiceFinance, type ServiceFinanceEvent } from "@/lib/crm-service-finance";
 
-type Service = Partial<ServiceFinance> & { id: string; title: string };
+type Service = Partial<ServiceFinance> & { id: string; title: string; details?:string|null };
 const amountFields = [["sale_price", "Preço de venda"], ["net_cost", "Custo líquido"], ["service_commission", "Comissão estimada"], ["service_adjustment", "Ajuste à venda (±)"]] as const;
 const financeFields = [...amountFields.map(([field]) => field), "service_status", "finance_currency", "finance_basis",
   "finance_quantity", "commission_method", "finance_source"];
@@ -54,6 +55,7 @@ export function CrmServiceFinanceSummary({ tripId, services, currency, contracte
 export function CrmServiceFinanceEditor({ tripId, service, authorizedFetch, onChanged }: {
   tripId: string; service: Service; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void>;
 }) {
+  const hint=serviceSuggestion(service.details);
   const [basis, setBasis] = useState(service.finance_basis ?? "");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -79,6 +81,21 @@ export function CrmServiceFinanceEditor({ tripId, service, authorizedFetch, onCh
   return <details className="rounded-xl border border-slate-200 px-4 py-3">
     <summary className="cursor-pointer text-sm font-semibold">Valores e estado · {service.title}</summary>
     <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={save}>
+      {hint.currency && service.net_cost==null && service.sale_price==null &&
+        <button type="button" className={secondary+" sm:col-span-2"} onClick={event=>{
+          const form=event.currentTarget.form;
+          if(!form)return;
+          const values={net_cost:hint.net_cost,sale_price:hint.sale_price,finance_currency:hint.currency,finance_source:"Documento do serviço · OCR"};
+          const currency=form.elements.namedItem("finance_currency");
+          if(currency instanceof HTMLInputElement && currency.value && currency.value.toUpperCase()!==hint.currency){
+            setError("Confirma a moeda antes de usar os valores.");return;
+          }
+          for(const [key,value] of Object.entries(values)){
+            const field=form.elements.namedItem(key);
+            if(value&&field instanceof HTMLInputElement&&!field.value)field.value=value;
+          }
+          setNotice("Confirma a base e os valores antes de guardar.");
+        }}>Usar valores do documento · {[hint.sale_price&&"Venda "+hint.sale_price,hint.net_cost&&"NET "+hint.net_cost,hint.currency].filter(Boolean).join(" · ")}</button>}
       <label className="text-sm">Estado<select name="service_status" className={input} defaultValue={service.service_status ?? "unspecified"}>
         {Object.entries(serviceStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <label className="text-sm">Moeda<input name="finance_currency" className={input} defaultValue={service.finance_currency ?? ""} placeholder="EUR" maxLength={3} pattern="[A-Za-z]{3}" /></label>

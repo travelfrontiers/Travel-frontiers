@@ -8,7 +8,7 @@ import { uploadNasFile, finalizeNasFile, isNasFile, markNasInvoice, reassignNasI
 import { invoiceMaxBytes } from "@/lib/crm-invoice-template";
 import CrmStoredDocument from "./crm-stored-document";
 type StoredFile = CrmStoredFile;
-type InvoiceContact = { id: string; full_name: string };
+type InvoiceContact = { nif?:string|null; id: string; full_name: string };
 type ProposalFile = { proposal_id: string; version: number; proposal_title: string; file_name: string; drive_file_id: string };
 type DriveSelection = { id: string; name: string; mimeType: string; source: "upload" | "picker" };
 async function folder(token: string, entity: string, name: string, parent?: string) {
@@ -19,9 +19,9 @@ async function folder(token: string, entity: string, name: string, parent?: stri
     body: JSON.stringify({ name: name.slice(0, 200), mimeType: "application/vnd.google-apps.folder", appProperties: { tfCrmFolder: entity }, ...(parent ? { parents: [parent] } : {}) }) });
   return created.id as string;
 }
-export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple, invoiceClients, onOpenInvoiceEmail }: {
+export default function CrmDriveDocuments({ onReadService,revision=0,startInvoice=false, authorizedFetch, tripId, clientId, title, initialFile, onUploaded, includeProposalFiles, onChooseLinked, multiple, invoiceClients, onOpenInvoiceEmail }: {
   authorizedFetch: (url: string, init?: RequestInit) => Promise<Response>; tripId?: string; clientId?: string; title: string; includeProposalFiles?: boolean; initialFile?: File | null; onUploaded?: (file: StoredFile, original?: File) => void | Promise<void>; onChooseLinked?: (file: StoredFile) => void; multiple?: boolean;
-  invoiceClients?: InvoiceContact[]; onOpenInvoiceEmail?: () => void;
+  onReadService?:(file:StoredFile)=>void;revision?:number;startInvoice?:boolean; invoiceClients?: InvoiceContact[]; onOpenInvoiceEmail?: () => void;
 }) {
   const [nasEnabled,setNasEnabled]=useState(false);
   const [nasPending,setNasPending]=useState<{pending:NasPending;original:File}|null>(null);
@@ -33,11 +33,30 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
   const pickerRequest = useRef<AbortController | null>(null);
   const [ready, setReady] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [message, setMessage] = useState("");
-  const [invoiceMode,setInvoiceMode]=useState(false);
+  const [invoiceMode,setInvoiceMode]=useState(startInvoice);
   const [invoiceOwnerId,setInvoiceOwnerId]=useState("");
   const [marking,setMarking]=useState<{fileId:string;clientId:string}|null>(null);
   const canFileInvoice=Boolean(nasEnabled&&tripId&&invoiceClients?.length);
   const [selected, setSelected] = useState<File[]>([]);
+  const [hint,setHint]=useState<{file:File;clientId:string|null;total:string|null}|null>(null);
+  const invoiceKeys=JSON.stringify(invoiceClients?.map(({id,nif})=>({id,nif}))??[]);
+  const candidate=canFileInvoice&&invoiceMode&&selected.length===1&&selected[0].size<=invoiceMaxBytes?selected[0]:null;
+  useEffect(()=>{
+    if(!candidate)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    async function read(file:File){
+      const [{readBookingPdfText,scanBookingDocument},{invoiceSuggestion}]=await Promise.all([
+        import("@/lib/crm-document-scan"),import("@/lib/crm-invoice-suggestion")
+      ]);
+      const native=await readBookingPdfText(file,signal).catch(()=>"");
+      signal.throwIfAborted();
+      const text=native.trim().length>40?native:await scanBookingDocument(file,signal,()=>{});
+      if(!signal.aborted)setHint({file,...invoiceSuggestion(text,JSON.parse(invoiceKeys))});
+    }
+    void read(candidate).catch(()=>{if(!signal.aborted)setHint({file:candidate,clientId:null,total:null});});
+    return ()=>controller.abort();
+  },[candidate,invoiceKeys]);
   const [pending, setPending] = useState<DriveSelection | null>(null);
   useEffect(() => {
     let cancelled=false;
@@ -62,7 +81,7 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
       else if (result.clientId) { await loadGoogle(); if (!cancelled) setReady(true); }
     }).catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Não foi possível ligar ao Drive."); });
     return () => { cancelled = true; pickerRequest.current?.abort(); };
-  }, [authorizedFetch, tripId, clientId, includeProposalFiles]);
+  }, [authorizedFetch, tripId, clientId, includeProposalFiles,revision]);
   async function associate(file: DriveSelection, original?: File) {
     setPending(file);
     const existing = files.find(item => item.drive_file_id === file.id);
@@ -189,9 +208,13 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
         onChange={event=>setInvoiceOwnerId(event.target.value)}><option value="">Escolher cliente…</option>
         {invoiceClients?.map(client=><option key={client.id} value={client.id}>{client.full_name}</option>)}</select></label>}
     </div>}
+    {candidate&&<div role="status" className="mt-2 text-sm">{hint?.file!==candidate?"A ler fatura…":<>
+      {hint.total?"Total detetado · "+hint.total+" · ":""}
+      {hint.clientId?<button type="button" className="underline" disabled={busy||!!nasPending} onClick={()=>setInvoiceOwnerId(hint.clientId!)}>Usar cliente sugerido pelo NIF · {invoiceClients?.find(c=>c.id===hint.clientId)?.full_name}</button>:"Confirma manualmente o cliente e o total da fatura."}
+    </>}</div>}
     {selected.length > 0 && <p className="mt-2 text-xs text-slate-600">Por guardar: {selected.map(file => file.name).join(", ")}</p>}
     {!nasEnabled && !googleClientId ? <p className="mt-3 text-xs text-amber-800">A ligação ao Google Drive precisa de ser concluída na configuração do CRM.</p> :
-      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">{invoiceMode?"Fatura em PDF · até 3,8 MB":"PDF, JPG ou PNG · até 20 MB"}<input aria-label="Ficheiro para guardar" key={files.length} type="file" multiple={!invoiceMode&&(multiple??!onChooseLinked)} accept={invoiceMode?"application/pdf,.pdf":"application/pdf,image/jpeg,image/png"} disabled={busy || Boolean(pending) || Boolean(nasPending)} onChange={(event) => setSelected(Array.from(event.target.files ?? []))} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending && !nasPending) || (invoiceMode && !invoiceOwnerId && !nasPending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending || nasPending ? "Concluir associação" : invoiceMode ? "Guardar fatura" : nasEnabled ? "Guardar no NAS" : "Guardar no Drive"}</button></div>}
+      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">{invoiceMode?"Fatura em PDF · até 3,8 MB":"PDF, JPG ou PNG · até 20 MB"}<input aria-label="Ficheiro para guardar" key={files.length} type="file" multiple={!invoiceMode&&(multiple??!onChooseLinked)} accept={invoiceMode?"application/pdf,.pdf":"application/pdf,image/jpeg,image/png"} disabled={busy || Boolean(pending) || Boolean(nasPending)} onChange={event=>{setSelected(Array.from(event.target.files??[]));if(invoiceMode)setInvoiceOwnerId("");}} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending && !nasPending) || (invoiceMode && !invoiceOwnerId && !nasPending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending || nasPending ? "Concluir associação" : invoiceMode ? "Guardar fatura" : nasEnabled ? "Guardar no NAS" : "Guardar no Drive"}</button></div>}
   </>;
   return <section className="mt-5 border-t border-slate-200 pt-4"><h4 className="text-sm font-semibold">Documentos da ficha · {files.length}</h4>
     <p className="mt-1 text-xs text-slate-500">{nasEnabled ? "Os novos ficheiros são guardados no NAS. Os documentos anteriores continuam disponíveis." : "Escolhe um ficheiro já no Drive ou envia um novo do teu dispositivo."}</p>
@@ -205,6 +228,7 @@ export default function CrmDriveDocuments({ authorizedFetch, tripId, clientId, t
           {file.invoice_client_id && <p className="mt-1 text-xs text-slate-600">{invoiceClients?.find(client=>client.id===file.invoice_client_id)?.full_name}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {onReadService&&!file.invoice_client_id&&isNasFile(file.drive_file_id)&&<button type="button" className="text-xs font-semibold underline" disabled={busy} onClick={()=>onReadService(file)}>Ler serviços</button>}
           {onChooseLinked && <button type="button" disabled={busy} onClick={() => onChooseLinked(file)} className="text-xs font-semibold underline">Usar como apólice</button>}
           {canFileInvoice && file.mime_type==="application/pdf" && isNasFile(file.drive_file_id) && marking?.fileId!==file.id &&
             <button type="button" disabled={busy} onClick={()=>{setMarking({fileId:file.id,clientId:""});setError("");setMessage("");}} className="text-xs font-semibold text-orange-800 underline">{file.invoice_client_id?"Alterar cliente":"Marcar como fatura"}</button>}

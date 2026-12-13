@@ -3,10 +3,10 @@ import { useEffect, useState, type ReactNode } from "react";
 
 const groups = [
   { label: "Resumo", sections: [["summary", "Resumo"]] },
-  { label: "Reserva", sections: [["travelers", "Viajantes"], ["flights", "Voos"], ["hotels", "Hotéis"], ["services", "Outros serviços"]] },
-  { label: "Financeiro", sections: [["payments", "Pagamentos"], ["billing", "Faturação"], ["commission", "Comissão"], ["insurance", "Seguros"]] },
+  { label: "Reserva", sections: [["travelers", "Viajantes"], ["flights", "Voos"], ["hotels", "Hotéis"], ["services", "Serviços e OCR"], ["insurance", "Seguros"]] },
+  { label: "Financeiro", sections: [["payments", "Pagamentos"], ["billing", "Faturação"], ["commission", "Comissão"]] },
   { label: "Documentos", sections: [["documents", "Documentos"]] },
-  { label: "Acompanhamento", sections: [["tasks", "Tarefas"], ["communications", "Comunicações e alertas"], ["posttrip", "Pós-viagem"], ["history", "Histórico"]] },
+  { label: "Acompanhamento", sections: [["tasks", "Tarefas"], ["communications", "Emails e roteiro"], ["posttrip", "Pós-viagem"], ["history", "Histórico"]] },
 ] as const;
 export type TripTab = typeof groups[number]["sections"][number][0];
 export type TripFinanceTab = Extract<TripTab, "payments" | "commission">;
@@ -14,7 +14,7 @@ const sections = groups.flatMap(group => [...group.sections] as readonly (readon
 export function CrmTripTabs({ id, active, onChange }: { id: string; active: TripTab; onChange: (tab: TripTab) => void }) {
   const current = groups.find(group => group.sections.some(([tab]) => tab === active))!;
   return <nav aria-label="Navegação da viagem" className="mb-4 space-y-2 border-b border-slate-200 pb-3">
-    <div className="flex flex-wrap gap-2">{groups.map(group =>
+    <div className="flex gap-2 overflow-x-auto">{groups.map(group =>
       <button type="button" key={group.label} aria-current={group === current ? "page" : undefined}
         onClick={() => onChange(group === current ? active : group.sections[0][0])}
         className={`min-h-11 rounded-lg border px-3 text-sm font-semibold ${group === current ? "bg-orange-800 text-white" : "border-slate-300 text-slate-700"}`}>

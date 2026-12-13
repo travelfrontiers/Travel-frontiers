@@ -10,7 +10,7 @@ const button=officeSecondary+" min-h-11";
 const profile="https://www.trustpilot.com/review/travelfrontiers.pt";
 const date=(v:string)=>new Intl.DateTimeFormat("pt-PT",{dateStyle:"medium",timeZone:"Europe/Lisbon"}).format(new Date(v.length===10?v+"T12:00:00Z":v));
 const time=(v:string)=>new Intl.DateTimeFormat("pt-PT",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Lisbon"}).format(new Date(v));
-export default function CrmPostTrip({tripId,authorizedFetch}:{tripId:string;authorizedFetch:AuthorizedFetch}){
+export default function CrmPostTrip({tripId,authorizedFetch,followup}:{followup?:React.ReactNode;tripId:string;authorizedFetch:AuthorizedFetch}){
  const [data,setData]=useState<Data|null>(null),[reason,setReason]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState(""),[saving,setSaving]=useState(false),[reload,setReload]=useState(0);
  useEffect(()=>{
   let current=true;const c=new AbortController();
@@ -53,6 +53,7 @@ export default function CrmPostTrip({tripId,authorizedFetch}:{tripId:string;auth
     <button type="button" className={button} disabled={saving} onClick={()=>void change(true)}>Pausar pós-viagem</button></>}
     <p className="text-xs">A pausa trava o convite e o lembrete ainda não enviados. Não retira um email já enviado.</p>
    </div>}
+   {s?.submitted_at&&s.contact_requested&&!disabled&&followup}
    {s?.submitted_at&&<div className="space-y-2 text-sm"><h4 className="font-semibold">Feedback privado · {time(s.submitted_at)}</h4><p>Acompanhamento: <strong>{s.service_score}/5</strong> · Viagem: <strong>{s.trip_score}/5</strong></p>
     {s.liked&&<div><strong>O que correu melhor</strong><p className="whitespace-pre-wrap">{s.liked}</p></div>}
     {s.improvement&&<div><strong>O que mudaria</strong><p className="whitespace-pre-wrap">{s.improvement}</p></div>}

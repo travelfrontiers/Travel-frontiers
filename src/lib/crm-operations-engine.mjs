@@ -59,12 +59,12 @@ export function makeMessage(actions,today,legacyClaimed,label="Operações"){
  const heading="Travel Frontiers · "+label+"\n"+today.split("-").reverse().join("/")+" · "+eligible.length+" ação(ões)\n";
  const sections=[],payments=[],preparations=[];let length=heading.length+250;
  for(const a of eligible){
-   const when=a.kind==="commission"?"Revisão de comissão":a.kind==="preparation"?(a.days===0?"Serviço/partida hoje":"Serviço/partida daqui a "+a.days+" dia(s)"):a.days===0?"Hoje":a.kind==="payment"&&a.days===1?"Amanhã":a.days<0?"Em atraso há "+Math.abs(a.days)+" dia(s)":"Daqui a "+a.days+" dia(s)";
+   const when=a.kind==="contact"?a.date.split("-").reverse().join("/"):a.kind==="commission"?"Revisão de comissão":a.kind==="preparation"?(a.days===0?"Serviço/partida hoje":"Serviço/partida daqui a "+a.days+" dia(s)"):a.days===0?"Hoje":a.kind==="payment"&&a.days===1?"Amanhã":a.days<0?"Em atraso há "+Math.abs(a.days)+" dia(s)":"Daqui a "+a.days+" dia(s)";
    const line="\n"+(a.priority===1?"🔴":a.priority===2?"🟠":"📅")+" <b>"+escape(a.title)+"</b> · "+when+"\n"+escape(a.detail)+"\n<a href=\""+escape(a.url)+"\">Abrir ficha</a>\n";
    if(length+line.length>3800)break;
    sections.push(line);length+=line.length;
    const fingerprint=paymentFingerprint(a);if(fingerprint)payments.push(fingerprint);
-   if(a.kind==="preparation")preparations.push(a.key+":"+a.date);
+   if(a.kind==="preparation"||a.kind==="contact")preparations.push(a.key+":"+a.date);
  }
  const omitted=eligible.length-sections.length;
  return {text:heading+sections.join("")+(omitted?"\n+"+omitted+" ações · <a href=\"https://promo.travelfrontiers.pt/admin/crm\">Consultar CRM</a>":""),count:eligible.length,shown:sections.length,payments,preparations};
@@ -100,7 +100,7 @@ export function preparationActions({today,now,trips,services,tasks,finance,email
  const sent=new Set(emails.filter(e=>e.template_key==="booking"&&e.state==="sent").map(e=>e.trip_id));
  const uncertain=new Set(emails.filter(e=>e.template_key==="booking"&&["uncertain","sending"].includes(e.state)).map(e=>e.trip_id));
  for(const trip of active.values()){
-  if(!dateValid(trip.departure_date)||delta(trip.departure_date)<0||delta(trip.departure_date)>7||!(Number(paid.get(trip.id)?.customer_received)>0))continue;
+  if(!dateValid(trip.departure_date)||delta(trip.departure_date)<0||delta(trip.departure_date)>7||!(Number(paid.get(trip.id)?.customer_net)>0))continue;
   if(!sent.has(trip.id))add(trip,trip.id+":booking",trip.departure_date,uncertain.has(trip.id)?"Envio pós-contratual por confirmar. Rever comunicações; não reenviar sem verificar.":"Email pós-contratual sem envio registado. Rever comunicações.","communications");
   if(!done.has(deliveryIds[trip.id])&&!existingTask.has(trip.id))add(trip,trip.id+":itinerary",trip.departure_date,"Roteiro sem entrega registada no CRM. Rever preparação e entrega.","communications");
  }
@@ -108,7 +108,7 @@ export function preparationActions({today,now,trips,services,tasks,finance,email
 }
 export function includeNewPreparations(actions,seen=[]){
  const previous=new Set(seen);
- return actions.map(a=>a.kind==="preparation"&&!previous.has(a.key+":"+a.date)?{...a,notify:true}:a);
+ return actions.map(a=>(a.kind==="preparation"||a.kind==="contact")&&!previous.has(a.key+":"+a.date)?{...a,notify:true}:a);
 }
 export function commandMessage(actions,today,command){
  const selected=actions.filter(a=>command==="payments"?a.kind==="payment":command==="commissions"?a.kind==="commission":command==="today"?a.kind!=="commission"&&a.days<=0:a.kind!=="commission"&&a.days<=7);

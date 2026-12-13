@@ -1,7 +1,11 @@
 import type {OpenTarget} from "./crm-office-types";
 export type DashboardPayment={id:string;trip_id:string;due_on:string;amount_remaining:number;currency:string;destination:string|null;reference:string|null};
 export type DashboardProposal={id:string;title:string;trip_id:string|null;lead_id:string|null;valid_until:string;destination:string|null;client_name:string|null};
-export type DashboardData={business?:import("./crm-business").BusinessData|null;today:string;payments:DashboardPayment[]|null;proposals:DashboardProposal[]|null};
+export type DashboardData={contacts?:{events:import("./crm-customer-events").CustomerEvent[];partial:boolean}|null;business?:import("./crm-business").BusinessData|null;today:string;payments:DashboardPayment[]|null;proposals:DashboardProposal[]|null};
+export const contactTask="Pós-viagem · cliente pediu contacto";
+export function showCustomerEvent(tab:string,trip:{status:string;archived_at:string|null},tasks:{title:string}[]){
+  return !trip.archived_at&&trip.status!=="cancelled"&&(tab==="posttrip"?!tasks.some(t=>t.title===contactTask):trip.status!=="completed");
+}
 export type DashboardPriority={id:string;date:string|null;title:string;detail:string;kind:"payment"|"booking"|"checkin"|"task"|"followup"|"proposal"|"document"|"travel";target:OpenTarget};
 export type PaymentGroup={trip_id:string;date:string;currency:string;cents:number;destination:string|null;reference:string|null};
 export function groupPayments(payments:DashboardPayment[]):PaymentGroup[]{

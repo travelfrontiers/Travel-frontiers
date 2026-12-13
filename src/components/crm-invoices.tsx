@@ -13,7 +13,7 @@ const sendLabel:Record<string,string>={sent:"Enviada",sending:"A confirmar no Ro
 const reason=(error:unknown,fallback:string)=>error instanceof Error?error.message:fallback;
 const sendDate=new Intl.DateTimeFormat("pt-PT",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Lisbon"});
 
-export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocuments}:{authorizedFetch:AuthorizedFetch;tripId:string;active:boolean;onOpenDocuments:()=>void}) {
+export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocuments,revision=0}:{revision?:number;authorizedFetch:AuthorizedFetch;tripId:string;active:boolean;onOpenDocuments:()=>void}) {
  const [data,setData]=useState<InvoiceData|null>(null);
  const [clientId,setClientId]=useState("");
  const [selected,setSelected]=useState<Set<string>>(new Set());
@@ -40,7 +40,7 @@ export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocumen
   const controller=new AbortController();
   void Promise.resolve().then(()=>{if(!controller.signal.aborted)return load(controller.signal);});
   return ()=>controller.abort();
- },[active,load]);
+ },[active,load,revision]);
  useEffect(()=>{if(active&&review.length)reviewPanel.current?.focus();},[active,review]);
 
  const clients=new Map(data?.clients.map(entry=>[entry.id,entry]));

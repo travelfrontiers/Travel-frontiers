@@ -40,14 +40,16 @@ export function ReservationFlow({id,paid,balance,delivered,messages,authorizedFe
     {quote && <p className="text-sm">Orçamento · {emailStatus(quote)}</p>}
     <CrmCancellationTerms key={id} id={id} authorizedFetch={authorizedFetch} />
     <p className="text-sm font-semibold">Pré-contratual · {messages ? emailStatus(pre) : "Estado indisponível"}</p>
-    <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="precontract" onSent={onUpdated} />
+    <details open={pre?undefined:true}><summary className="cursor-pointer text-sm">{pre?"Consultar ou preparar novo pré-contratual":"Preparar pré-contratual"}</summary>
+      <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="precontract" onSent={onUpdated} /></details>
     {paid ? <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">Primeiro pagamento registado</p>
         <button type="button" className={officeSecondary} onClick={onBilling}>Ir para faturação</button>
       </div>
       <p className="text-sm">Pós-contratual · {messages ? emailStatus(post) : "Estado indisponível"}</p>
-      <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="booking" onSent={onUpdated} />
+      <details open={post?undefined:true}><summary className="cursor-pointer text-sm">{post?"Consultar ou preparar novo pós-contratual":"Preparar pós-contratual"}</summary>
+        <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="booking" onSent={onUpdated} /></details>
       <p className="text-sm">Roteiro · {delivered?"Entregue ao cliente":"Por entregar"}</p>
       <div className="flex flex-wrap gap-2">
         <a className={officeSecondary + " inline-flex items-center"} href={itineraryWorkspaceUrl({type:"trip",id})}>Abrir roteiro</a>

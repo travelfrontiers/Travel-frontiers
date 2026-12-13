@@ -49,7 +49,7 @@ async function getPolicyFile(authorizedFetch: AuthorizedFetch, id: string) {
   return downloadDriveFile(token, id, driveDocumentTypes, 15 * 1024 * 1024, signal);
 }
 
-function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscard, authorizedFetch, onChanged }: { tripId: string; title: string; service?: Insurance; draft?: InsuranceDraft; onDraftSaved?: () => void; onDiscard?: () => void; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+function InsuranceEditor({ completed, tripId, title, service, draft, onDraftSaved, onDiscard, authorizedFetch, onChanged }: { completed:boolean; tripId: string; title: string; service?: Insurance; draft?: InsuranceDraft; onDraftSaved?: () => void; onDiscard?: () => void; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
   const [plan, setPlan] = useState(service?.title ?? draft?.plan ?? "");
   const [reference, setReference] = useState(service?.reference ?? draft?.reference ?? "");
   const [net, setNet] = useState(service?.net_cost == null ? "" : String(service.net_cost));
@@ -150,8 +150,14 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
     {draft && <p className="text-sm sm:col-span-2"><CrmStoredDocument className="underline" id={draft.id} authorizedFetch={authorizedFetch}>{draft.name}</CrmStoredDocument> · Confirma o NET Insure e o preço de venda.</p>}
     <label className="text-sm">Seguro<select className={officeInput} value={plan} onChange={e => setPlan(e.target.value)} required>
       <option value="">Selecionar seguro</option>{plan && !plans.includes(plan) && <option value={plan}>{plan} (seleciona o plano)</option>}
-      {plans.map(p => <option key={p}>{p}</option>)}
+      {[...plans].sort((a,b)=>Number(!/^(Silver|Gold)/.test(a))-Number(!/^(Silver|Gold)/.test(b))).map(p => <option key={p}>{p}</option>)}
     </select></label>
+    {plans.includes(plan)&&<div className="rounded-lg bg-slate-50 p-3 text-sm sm:col-span-2">
+      <span>{plan.endsWith(" Plus")?"Com cancelamento antecipado segundo as condições da apólice.":"Sem cobertura de cancelamento antecipado."}</span>
+      <button type="button" className="ml-2 underline" onClick={async()=>{
+        try{await navigator.clipboard.writeText(plan+(plan.endsWith(" Plus")?" · Inclui cancelamento antecipado nos termos da apólice.":" · Sem cobertura de cancelamento antecipado."));setNotice("Texto copiado.");}
+        catch{setError("Não foi possível copiar o texto.");}
+      }}>Copiar descrição</button></div>}
     <label className="text-sm">Apólice / certificado<input className={officeInput} value={reference} onChange={e => setReference(e.target.value)} maxLength={100}/></label>
     <label className="text-sm">Preço NET Insure (€)<input className={officeInput} type="number" min="0" max="999999999" step="0.01" required value={net} onChange={e => setNet(e.target.value)}/></label>
     <div className="rounded-lg bg-slate-50 p-3 text-sm">{preserveSettlement ? "Valor GupiTravel registado" : "Valor GupiTravel"}<strong className="block text-lg">{net === "" ? "—" : formatMoney(gupi / 100, "EUR")}</strong>Comissão da agência: {net === "" ? "—" : formatMoney(agency / 100, "EUR")}</div>
@@ -161,8 +167,8 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
     <label className="text-sm sm:col-span-2">
       Estado da tua comissão
       <select className={officeInput} value={settled ? "received" : "pending"} onChange={e => setSettled(e.target.value === "received")}>
-        <option value="pending">Por receber</option>
-        <option value="received">Recebida na íntegra</option>
+        <option value="pending">{completed?"Por receber":"Prevista"}</option>
+        <option disabled={!completed&&!settled} value="received">Recebida na íntegra</option>
       </select>
     </label>
     <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}{draft && !saved && <button type="button" className={officeSecondary} disabled={busy} onClick={onDiscard}>Dispensar revisão</button>}</div>
@@ -180,7 +186,7 @@ function InsuranceEditor({ tripId, title, service, draft, onDraftSaved, onDiscar
   </div>;
 }
 
-export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onChanged }: { tripId: string; title: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
+export function CrmTripInsurance({ completed, tripId, title, services, authorizedFetch, onChanged }: { completed:boolean; tripId: string; title: string; services: Insurance[]; authorizedFetch: AuthorizedFetch; onChanged: () => Promise<void> }) {
   const [showImport, setShowImport] = useState(false);
   const [drafts, setDrafts] = useState<InsuranceDraft[]>([]);
   const [reading, setReading] = useState("");
@@ -212,11 +218,11 @@ export function CrmTripInsurance({ tripId, title, services, authorizedFetch, onC
     <button type="button" className={officeButton} disabled={Boolean(reading)} onClick={() => setShowImport(value => !value)}>{showImport ? "Fechar importação" : "Carregar apólices"}</button>
     {showImport && <CrmDriveDocuments tripId={tripId} title={title} authorizedFetch={authorizedFetch} multiple onUploaded={preparePolicy} onChooseLinked={file => { void preparePolicy(file); }}/>}
     {reading && <p role="status" className="text-sm">{reading}</p>}
-    {drafts.map(draft => <InsuranceEditor key={draft.id} tripId={tripId} title={title} draft={draft} authorizedFetch={authorizedFetch} onChanged={onChanged} onDraftSaved={() => dismiss(draft.id)} onDiscard={() => dismiss(draft.id)}/>)}
+    {drafts.map(draft => <InsuranceEditor completed={completed} key={draft.id} tripId={tripId} title={title} draft={draft} authorizedFetch={authorizedFetch} onChanged={onChanged} onDraftSaved={() => dismiss(draft.id)} onDiscard={() => dismiss(draft.id)}/>)}
     {services.map(service => <details key={service.id} className="rounded-xl border border-slate-200 p-3">
       <summary className="cursor-pointer"><span className="font-semibold">{service.title}</span><span className="block text-xs text-slate-500">{service.reference||"Sem referência"} · {service.service_status==="cancelled"?"Cancelado":service.service_status==="completed"?"Comissão recebida":"Comissão por receber"}</span><span className="mt-1 block text-sm">Venda: <strong>{formatMoney(service.sale_price??null,service.finance_currency||"EUR")}</strong> · Comissão: <strong>{service.service_commission==null?"Por definir":formatMoney(insuranceCommission(service),service.finance_currency||"EUR")}</strong> · Editar</span></summary>
-      <div className="mt-3"><InsuranceEditor tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/></div>
+      <div className="mt-3"><InsuranceEditor completed={completed} tripId={tripId} title={title} service={service} authorizedFetch={authorizedFetch} onChanged={onChanged}/></div>
     </details>)}
-    <details className="rounded-xl border border-slate-200 p-3" open={!services.length&&!drafts.length}><summary className="cursor-pointer font-semibold">+ Adicionar seguro manualmente</summary><div className="mt-3"><InsuranceEditor key={tripId+"-new"} tripId={tripId} title={title} authorizedFetch={authorizedFetch} onChanged={onChanged}/></div></details>
+    <details className="rounded-xl border border-slate-200 p-3" open={!services.length&&!drafts.length}><summary className="cursor-pointer font-semibold">+ Adicionar seguro manualmente</summary><div className="mt-3"><InsuranceEditor completed={completed} key={tripId+"-new"} tripId={tripId} title={title} authorizedFetch={authorizedFetch} onChanged={onChanged}/></div></details>
   </section>;
 }

@@ -31,18 +31,19 @@ export async function testNasConnection(fetchCrm:AuthorizedFetch){
   if(await digest(await response.arrayBuffer())!==grant.sha256)throw Error("Falha na verificação de integridade.");
   return "NAS: ligação, escrita, leitura e integridade verificadas.";
 }
-// Organize previously saved NAS files once per CRM page session; no Google authorization required.
-export async function organizeExistingNasFiles(fetchCrm:AuthorizedFetch,signal:AbortSignal){
+// Explicit maintenance only. Never run on login.
+export async function organizeExistingNasFiles(fetchCrm:AuthorizedFetch,signal:AbortSignal,manual=false){
   const config=await fetchCrm("/api/crm/nas",{signal});if(!config.ok)return;
   const data=await config.json();if(!data.configured||!data.healthUrl)return;
   const marker='tf-crm-nas-layout-2:'+data.healthUrl;
-  try{const last=Number(localStorage.getItem(marker)||0);if(Date.now()-last<86400000)return;}catch{/* Storage may be disabled. */}
+  try{const last=Number(localStorage.getItem(marker)||0);if(!manual&&Date.now()-last<86400000)return;}catch{/* Storage may be disabled. */}
   let health:Response;try{health=await fetch(data.healthUrl,{credentials:"omit",cache:"no-store",signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])});}catch{return;}
   if(!health.ok||(await health.json()).layout!==2)return;
   let next:string|null=null,failed=0;
   do{if(signal.aborted)return;const batch=await request(fetchCrm,{action:"organize_batch",after:next});failed+=Number(batch.skipped||0);for(const grant of batch.grants){if(signal.aborted)return;try{const response=await transfer(grant.url,grant.ticket,{method:"POST",signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});if(!response.ok)failed++;}catch{failed++;}}next=batch.next;}while(next);
   if(failed&&!signal.aborted)throw Error(failed+" documento(s) NAS não puderam ser organizados. Os originais não foram alterados.");
   if(!signal.aborted)try{localStorage.setItem(marker,String(Date.now()));}catch{/* Safe to repeat. */}
+  return !signal.aborted;
 }
 export type LegacyCrmFile={id:string;trip_id:string|null;client_id:string|null;drive_file_id:string;file_name:string;mime_type:string};
 export async function resolveLegacyNasId(fetchCrm:AuthorizedFetch,id:string):Promise<string|null>{

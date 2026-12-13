@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { TicketTextItem, TripPdfFields } from "@/lib/crm-trip-pdf";
 import { officeButton, officeInput, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { formatMoney, type FinanceSummary } from "@/lib/crm-finance";
+import {downloadNasFile,storedDocumentUrl} from "@/lib/crm-nas-client";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
 
-export default function CrmExistingTripPdf({ tripId, tripDates, finance, authorizedFetch, onServicesImported, onTotalSaved }: {
-  tripId: string; tripDates: { departure_date: string | null; return_date: string | null }; finance?: FinanceSummary; authorizedFetch: AuthorizedFetch;
+export default function CrmExistingTripPdf({ linked,tripId, tripDates, finance, authorizedFetch, onServicesImported, onTotalSaved }: {
+  linked?:{id:string;name:string};tripId: string; tripDates: { departure_date: string | null; return_date: string | null }; finance?: FinanceSummary; authorizedFetch: AuthorizedFetch;
   onServicesImported: () => Promise<void>; onTotalSaved?: () => Promise<void>;
 }) {
   const [preview, setPreview] = useState<TripPdfFields | null>(null);
@@ -21,8 +22,7 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
   async function read(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const file = data.get("file");
-    if (!(file instanceof File) || !file.size) return;
+
     if (activeRead.current) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -30,8 +30,11 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
     setReading(controller); setProgress("A ler o documento…");
     setBusy(true); setError(""); setMessage(""); setPreview(null); setRemoved([]);
     try {
+      const file=linked?await downloadNasFile(authorizedFetch,linked.id,15*1024*1024,signal):data.get("file");
+      if(!(file instanceof File)||!file.size)throw Error("Seleciona um ficheiro.");
+      data.set("file",file);
       let fields: TripPdfFields | undefined;
-      if (file.type === "application/pdf" && file.size <= 4 * 1024 * 1024) {
+      if (!data.has("force_ocr") && file.type === "application/pdf" && file.size <= 4 * 1024 * 1024) {
         data.set("text_only", "true");
         const response = await authorizedFetch("/api/crm/trips", { method: "POST", body: data, signal });
         const result = await response.json();
@@ -55,6 +58,9 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
         }
       }
       signal.throwIfAborted();
+      if(fields&&linked){
+        fields.services=fields.services.map(s=>({...s,booking:{...s.booking,drive_url:storedDocumentUrl(linked.id)}}));
+      }
       setPreview(fields ?? null);
     } catch (cause) {
       if (!signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível ler o documento.");
@@ -103,12 +109,13 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
     finally { setBusy(false); }
   }
 
-  return <details className="rounded-xl border border-slate-200 p-3 sm:p-4">
+  return <details open={!!linked} className="rounded-xl border border-slate-200 p-3 sm:p-4">
     <summary className="cursor-pointer py-2 font-semibold">Importar de imagem ou PDF (OCR)</summary>
     <form onSubmit={read} className="my-3 flex flex-wrap items-end gap-3">
-      <label className="min-w-0 flex-1 text-sm">Orçamento, confirmação ou bilhete (PDF, JPG, PNG ou WebP até 15 MB)
+      {linked?<p className="break-all text-sm">Documento da viagem · {linked.name}</p>:<label className="min-w-0 flex-1 text-sm">Orçamento, confirmação ou bilhete (PDF, JPG, PNG ou WebP até 15 MB)
         <input required name="file" type="file" disabled={busy} accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" className={officeInput} />
-      </label>
+      </label>}
+      <label className="text-sm"><input type="checkbox" name="force_ocr" disabled={busy}/> OCR em todas as páginas, incluindo digitalizações</label>
       <button disabled={busy} className={officeButton + " min-h-11"}>Ler documento</button>
       {reading && <button type="button" className="min-h-11 text-sm underline" onClick={() => reading.abort()}>Cancelar leitura</button>}
     </form>
@@ -126,7 +133,7 @@ export default function CrmExistingTripPdf({ tripId, tripDates, finance, authori
         onClick={() => void saveTotal()}>Guardar este valor na viagem</button>}
     </section>}
     {preview && <form onSubmit={save} className="space-y-3">
-      <p className="text-sm text-slate-600">Revê os serviços antes de os associar. Podes guardar o original na secção Documentos.</p>
+      <p className="text-sm text-slate-600">Revê os serviços antes de os associar. {linked?"O original já está guardado. Revê a ligação sugerida nos detalhes de cada serviço.":"Podes guardar o original na secção Documentos."}</p>
       {preview.services.map((service, index) => !removed.includes(index) &&
         <CrmPdfServiceFields key={index} service={service} index={index} onRemove={() => setRemoved(previous => [...previous, index])} />)}
       {removed.length < preview.services.length ?

@@ -303,31 +303,32 @@ function mergeHotelMentions(services: TripPdfService[]): TripPdfService[] {
   return result.sort((a, b) => a.position - b.position).map(item => item.service);
 }
 
-const otherServiceHeading = /^(transfer(?:es|s)?|transf[eê]r(?:es)?|atividades?|actividades?|activit(?:y|ies)|excurs[aã]o|excurs[oõ]es|bilhetes?|tickets?|seguro(?: de viagem)?|travel insurance|outro servi[cç]o)\s*:\s*(.{3,240})$/i;
+const otherServiceHeading = /^(transfers?|transferes|transf[eê]r(?:es)?|shuttle|traslado|atividades?|actividades?|activit(?:y|ies)|tour|visita guiada|excurs[aã]o|excurs[oõ]es|bilhetes?|tickets?|seguro(?: de viagem)?|(?:travel )?insurance|ap[oó]lice|outro servi[cç]o|e[- ]?sim|comboio|trem|train|rail|ferry|autocarro|bus|cruzeiro|cruise|bagagem|baggage|luggage|rent[- ]a[- ]car|car rental|aluguer de (?:carro|viatura)|visto|visa|estacionamento|parking|lounge|servi[cç]o|service)\s*(?:[:：|]|\s[-–—]\s)\s*(.{1,240})$/i;
 
 function extractOtherServices(lines: string[]) {
   const services: TripPdfService[] = [];
   for (const [index, line] of lines.entries()) {
-    const heading = otherServiceHeading.exec(line);
+    const next=lines[index+1]||"";
+    const continued=!otherServiceHeading.test(line)&&!line.includes(":")&&!next.includes(":")&&next.length>=3&&next.length<=240&&otherServiceHeading.test(line+": "+next);
+    const heading = otherServiceHeading.exec(line) || (continued?otherServiceHeading.exec(line+": "+next):null);
     if (!heading) continue;
     const [, label, title] = heading;
-    const type = /^transf/i.test(label) ? "transfer" : /seguro|insurance/i.test(label) ? "insurance" :
-      /^outro/i.test(label) ? "other" : "activity";
-    const metadata = lines.slice(index + 1, index + 6);
-    const value = (pattern: RegExp) => {
-      for (const item of metadata) {
-        const match = pattern.exec(item);
-        if (match) return match[1].trim();
-        if (!/^(?:fornecedor|provider|localizador|refer[eê]ncia|data|date|in[ií]cio|fim|hora)\s*:/i.test(item)) break;
-      }
-      return "";
-    };
+    const type = /^(?:transf|shuttle|traslado)/i.test(label) ? "transfer" : /seguro|insurance|ap[oó]lice/i.test(label) ? "insurance" :
+      /^(?:a[ct]|excurs|bilhete|ticket|tour|visita)/i.test(label) ? "activity" : "other";
+    const metadata:string[]=[];
+    for(const item of lines.slice(index+(continued?2:1),index+16)){
+      if(otherServiceHeading.test(item) || !/^(?:fornecedor|provider|supplier|operador|operator|localizador|refer[eê]ncia|reserva|voucher|ref\.?|confirmation(?: number)?|booking (?:id|reference)|policy number|data|date|in[ií]cio|start(?: date)?|end(?: date)?|fim|hora|time|pick[- ]?up|drop[- ]?off|recolha|entrega|validade|valid until|origem|destino|ponto de encontro|meeting point|plano|plan|quantidade|quantity|preço|price|valor|custo|cost|net|preço de venda|pvp|sale price|custo líquido|net cost)\s*[:：#|]/i.test(item)) break;
+      metadata.push(item);
+    }
+    const value=(pattern:RegExp)=>metadata.find(item=>pattern.test(item))?.replace(/^[^:：#|]*[:：#|]\s*/,"").trim()||"";
+    const start=extractSingleDate(value(/^(?:data|date|in[ií]cio|start|pick|recolha)/i) || title);
+    const end=extractSingleDate(value(/^(?:fim|end|valid|entrega|drop)/i));
     services.push({
-      service_type: type, title, details: line,
-      provider: value(/^(?:fornecedor|provider)\s*:\s*(.+)$/i).slice(0, 160),
-      reference: value(/^(?:localizador|refer[eê]ncia)\s*:\s*(.+)$/i).slice(0, 100),
-      starts_on: extractSingleDate(value(/^(?:data|date|in[ií]cio)\s*:\s*(.+)$/i) || title),
-      ends_on: extractSingleDate(value(/^fim\s*:\s*(.+)$/i)),
+      service_type:type,title:(type==="other"||title.length<3?label+" · "+title:title).slice(0,240),
+      details:[continued?label+": "+title:line,...metadata].join("\n").slice(0,1000),
+      provider:value(/^(?:fornecedor|provider|supplier|operador|operator)/i).slice(0,160),
+      reference:value(/^(?:localizador|ref|reserva|voucher|confirmation|booking|policy)/i).slice(0,100),
+      starts_on:start,ends_on:start&&end<start?"":end
     });
   }
   return services;

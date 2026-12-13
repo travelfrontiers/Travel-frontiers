@@ -6,7 +6,7 @@ import { ArrowUpRight, Check, Copy, Moon, Sun, CalendarDays, FileWarning, Inbox,
 import styles from "./crm-studio-tool.module.css";
 import CrmDriveDocuments from "./crm-drive-documents";
 import CrmNasMigration from "./crm-nas-migration";
-import {organizeExistingNasFiles} from "@/lib/crm-nas-client";
+
 import CrmDocumentScanner from "./crm-document-scanner";
 import CrmNewClientForm from "./crm-new-client-form";
 import CrmClientDrawer from "./crm-client-drawer";
@@ -45,7 +45,7 @@ import { bookingAlerts, passportReviewLimit, tripContextAlerts, type TripAlert }
 import { addDays, lisbonDay } from "@/lib/crm-calendar";
 import CrmWorkDashboard from "./crm-work-dashboard";
 import CrmBusinessOverview from "./crm-business-overview";
-import {groupPayments,type DashboardData,type DashboardPriority} from "@/lib/crm-dashboard";
+import {contactTask,showCustomerEvent,groupPayments,type DashboardData,type DashboardPriority} from "@/lib/crm-dashboard";
 import { CrmServiceFinanceEditor, CrmServiceFinanceSummary } from "./crm-service-finance";
 import { CrmTripInsurance } from "./crm-trip-insurance";
 import { isAdditionalInsurance } from "@/lib/crm-insurance";
@@ -53,6 +53,7 @@ import type { ServiceFinance } from "@/lib/crm-service-finance";
 import { CrmOperationalServices } from "./crm-operational-services";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
 import { flightLocatorSummary } from "@/lib/crm-booking-details";
+import {CancellationReview} from "./crm-cancellation-review";
 import CrmExistingTripPdf from "./crm-existing-trip-pdf";
 import { readBookingForm, type BookingDetails } from "@/lib/crm-booking-details";
 import type { TripPdfFields } from "@/lib/crm-trip-pdf";
@@ -226,6 +227,9 @@ export default function CrmStudioTool() {
   const [documents, setDocuments] = useState<ClientDocument[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [selected, setSelected] = useState<Lead | null>(null);
+  const [home,setHome]=useState<"Hoje"|"Negócio">("Hoje");
+  const [sourceBooking,setSourceBooking]=useState<{trip:string;id:string;name:string}|null>(null);
+  const [invoiceRevision,setInvoiceRevision]=useState(0);
   const [view, setView] = useState<View>("dashboard");
   const [tripClock, setTripClock] = useState(0);
   useEffect(() => {
@@ -365,7 +369,7 @@ export default function CrmStudioTool() {
   }, [authorizedFetch, token, user?.email]);
 
   useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(()=>{if(!token||user?.email?.toLowerCase()!==adminEmail)return;const controller=new AbortController();void organizeExistingNasFiles(authorizedFetch,controller.signal).catch(cause=>{if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:"Não foi possível organizar os documentos NAS.");});return()=>controller.abort();},[authorizedFetch,token,user?.email]);
+
   useEffect(() => {
     if (!loading && user?.email?.toLowerCase() === adminEmail && !token) {
       setError("Não foi possível ler a credencial da sessão Google do Studio. Atualiza a página do Admin e tenta novamente.");
@@ -582,7 +586,7 @@ export default function CrmStudioTool() {
     if(!type||!valid(id)||!["trip","lead","proposal"].includes(type))return;
     if(type==="trip"){
       if(!trips.some(t=>t.id===id)){setError("Esta viagem já não está disponível.");return;}
-      const targetTab:TripTab=tab==="payments"?"payments":tab==="flights"?"flights":tab==="hotels"?"hotels":tab==="tasks"?"tasks":tab==="communications"?"communications":tab==="commission"?"commission":"summary";
+      const targetTab:TripTab=tab==="posttrip"?"posttrip":tab==="payments"?"payments":tab==="flights"?"flights":tab==="hotels"?"hotels":tab==="tasks"?"tasks":tab==="communications"?"communications":tab==="commission"?"commission":"summary";
       openTrip(id,targetTab,valid(task)&&targetTab==="tasks"?task:undefined);
     }else if(type==="lead"){
       if(!leads.some(l=>l.id===id)){setError("Este pedido já não está disponível.");return;}
@@ -862,11 +866,24 @@ export default function CrmStudioTool() {
     if (!(file instanceof File) || !file.size) { setError("Seleciona um PDF de orçamento ou reserva."); return; }
     setPdfLoading(true); setPdfSource(null); setRemovedPdfServices([]);
     try {
-      const upload = new FormData(); upload.set("file", file);
-      const response = await authorizedFetch("/api/crm/trips", { method: "POST", body: upload });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Não foi possível ler o PDF.");
-      setPdfPreview(result.fields as TripPdfFields); setPdfSource(file);
+      let fields:TripPdfFields|undefined;
+      if(file.type==="application/pdf" && file.size<=4*1024*1024 && !new FormData(event.currentTarget).has("force_ocr")){
+        const upload = new FormData(); upload.set("file", file);
+        const response = await authorizedFetch("/api/crm/trips", { method: "POST", body: upload });
+        const result = await response.json();
+        if (!response.ok && response.status!==422) throw new Error(result.error || "Não foi possível ler o PDF.");
+        fields=result.fields;
+      }
+      if(!fields?.services.length){
+        try {
+          const [{scanBookingDocument},{extractTripFieldsFromPdfText}]=await Promise.all([import("@/lib/crm-document-scan"),import("@/lib/crm-trip-pdf")]);
+          const pages:import("@/lib/crm-trip-pdf").TicketTextItem[][]=[];
+          const text=await scanBookingDocument(file,new AbortController().signal,()=>{},pages);
+          const scan=extractTripFieldsFromPdfText(text,pages);
+          fields=fields?{...fields,services:scan.services}:scan;
+        }catch(e){if(!fields)throw e;}
+      }
+      setPdfPreview(fields);setPdfSource(file);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler o PDF."); }
     finally { setPdfLoading(false); }
   }
@@ -901,6 +918,7 @@ export default function CrmStudioTool() {
   }
 
   async function saveTrip(event: FormEvent<HTMLFormElement>, trip: Trip) {
+    if(!reviewTransition(trip,String(new FormData(event.currentTarget).get("status")))){event.preventDefault();return;}
     event.preventDefault(); setSaving(true); setError("");
     const data = new FormData(event.currentTarget);
     if (data.getAll("client_ids").length === 0) { setError("Seleciona pelo menos um cliente para a viagem."); setSaving(false); return; }
@@ -970,9 +988,19 @@ export default function CrmStudioTool() {
     setTrips(result.trips as Trip[]);
   }
 
+  function reviewTransition(trip:Trip,status:string){
+    if(status===trip.status||!["cancelled","completed"].includes(status))return true;
+    const finance=financeByTrip.get(trip.id);
+    const amounts=finance?("Recebido líquido "+formatMoney(finance.customer_net,finance.currency)+" · Saldo "+formatMoney(finance.balance,finance.currency)):"Dados financeiros por confirmar";
+    const tasks=trip.tasks.filter(t=>!t.completed).length;
+    return window.confirm([trip.destination||"Viagem",amounts,trip.services.length+" serviços · "+tasks+" tarefas pendentes",
+      status==="cancelled"?"Revê penalizações, fornecedores, reembolsos, faturas, comissões e comunicações. Esta ação não cancela serviços externos nem emite reembolsos. Cancelar a viagem inteira?":
+      "Revê pagamentos, faturação e seguimento. A comissão fica disponível para reconciliação. Concluir a viagem?"
+    ].join("\n"));
+  }
   async function moveTrip(tripId: string, status: string) {
     const trip = trips.find(item => item.id === tripId);
-    if (!trip || trip.archived_at || saving || trip.status === status) return;
+    if (!trip || trip.archived_at || saving || trip.status === status || !reviewTransition(trip,status)) return;
     setSaving(true); setError("");
     try {
       const response = await authorizedFetch(`/api/crm/trips/${tripId}`, {
@@ -1008,6 +1036,14 @@ export default function CrmStudioTool() {
   }
 
   async function changeArchive(record: Lead | Trip, kind: "leads" | "trips") {
+    if(kind==="trips"&&!record.archived_at&&"tasks" in record){
+      const f=financeByTrip.get(record.id);
+      if(!window.confirm([record.destination||"Viagem",record.tasks.filter(t=>!t.completed).length+" tarefas pendentes",
+        f?"Saldo do cliente · "+formatMoney(f.balance,f.currency):"Saldo por verificar",
+        f&&hasOpenCommission(f)?"Comissão por receber":"Confere a comissão e a faturação.",
+        "Revê o pós-viagem. A viagem deixará de aparecer nas listas ativas. Arquivar?"
+      ].join("\n")))return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -1161,8 +1197,8 @@ export default function CrmStudioTool() {
   ];
 
   const reservationGroups = [
-    { label: "Propostas à espera de resposta", icon: Send, matches: (paid: boolean, trip: Trip, sent: Set<string>) =>
-      !paid && trip.status === "planning" && (sent.has("quote") || sent.has("precontract")) },
+    { label: "Orçamentos enviados sem pré-contratual", icon: Send, matches: (paid: boolean, trip: Trip, sent: Set<string>) =>
+      !paid && trip.status === "planning" && sent.has("quote") && !sent.has("precontract") },
     { label: "Pós-contratuais a rever", icon: Inbox, matches: (paid: boolean, _trip: Trip, sent: Set<string>) =>
       paid && !sent.has("booking") },
     { label: "Roteiros por entregar", icon: ListTodo, matches: (paid: boolean, trip: Trip) =>
@@ -1177,7 +1213,7 @@ export default function CrmStudioTool() {
   }
   const homeGroups = reservationGroups.map(group => ({
     ...group, pending: view === "dashboard" && flowMessages && financeListStatus === "ready"
-      ? activeTrips.filter(trip => group.matches(Number(financeByTrip.get(trip.id)?.customer_received) > 0, trip, sentByTrip.get(trip.id) ?? new Set<string>()))
+      ? activeTrips.filter(trip => group.matches(Number(financeByTrip.get(trip.id)?.customer_net) > 0, trip, sentByTrip.get(trip.id) ?? new Set<string>()))
       : null,
   }));
   const laterEnd=addDays(today,14);
@@ -1186,6 +1222,11 @@ export default function CrmStudioTool() {
   const byTrip=new Map(trips.map(trip=>[trip.id,trip]));
   const tripDetail=(id:string)=>{const trip=byTrip.get(id);return trip?[trip.reference||"Sem localizador",trip.destination||"Viagem",tripClientName(trip,clients,leads)].join(" · "):"Viagem";};
   const priorities:DashboardPriority[] = view==="dashboard"?[
+    ...(dashboardData?.contacts?.events||[]).flatMap(c=>{
+      const trip=byTrip.get(c.trip_id);
+      if(!trip||!showCustomerEvent(c.tab,trip,trip.tasks))return [];
+      return [{id:c.id,date:c.tab==="communications"?today:c.date,title:c.title+" · "+dateLabel(c.date),detail:tripDetail(trip.id),kind:"followup" as const,target:{type:"trip" as const,id:trip.id,tripTab:c.tab}}];
+    }),
     ...activeLeadFollowups(leads).filter(lead=>lead.follow_up_date!<=laterEnd).map(lead=>({id:"lead-"+lead.id,date:lead.follow_up_date!,title:"Seguimento · "+lead.full_name,detail:lead.destination||"Pedido de viagem",kind:"followup" as const,target:{type:"lead" as const,id:lead.id}})),
     ...currentTrips.filter(trip=>trip.status!=="cancelled").flatMap(trip=>trip.tasks.filter(task=>!task.completed&&task.due_at&&!task.source_service_id&&lisbonDay(task.due_at)<=laterEnd).map(task=>({id:"task-"+task.id,date:lisbonDay(task.due_at!),title:task.title,detail:tripDetail(trip.id),kind:"task" as const,target:{type:"trip" as const,id:trip.id,taskId:task.id}}))),
     ...activeBookingAlerts.filter(alert=>alert.target.type==="trip").flatMap(alert=>{
@@ -1257,7 +1298,7 @@ export default function CrmStudioTool() {
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4"><img src="/travel-frontiers-logo-black.webp" alt="Travel Frontiers" width={150} height={80} className={styles.logo} /><div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-800">Travel Frontiers</p><h1 className="mt-1 text-2xl font-bold sm:text-3xl">CRM de viagens</h1><p className="mt-1 text-sm text-slate-500">Sessão Google: {user?.email || "a validar"}</p></div></div>
           <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"} aria-pressed={theme === "dark"} className="inline-flex items-center gap-2 rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">{theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === "dark" ? "Modo claro" : "Modo escuro"}</button><a href="/admin" className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Studio · Promoções</a></div>
-          <div className="w-full"><CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />{token&&<CrmNasMigration authorizedFetch={authorizedFetch}/>}</div>
+          <div className="w-full"><CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />{token&&<NasTools authorizedFetch={authorizedFetch}/>}</div>
         </div>
       </header>
 
@@ -1270,7 +1311,14 @@ export default function CrmStudioTool() {
         }} />
 
         {token&&!loading&&<section aria-label="Pesquisa global" className="relative mb-4">
-          <div className="flex items-center gap-2"><label className="sr-only" htmlFor="crm-global-search">Pesquisar clientes, viagens ou pedidos</label><input id="crm-global-search" type="search" autoComplete="off" value={globalSearch} onChange={e=>setGlobalSearch(e.currentTarget.value)} onKeyDown={e=>{if(e.key==="Escape")setGlobalSearch("");}} placeholder="Pesquisar cliente, destino, localizador ou PNR…" className={inputClass}/>{globalSearch&&<button type="button" className={archiveButton} onClick={()=>setGlobalSearch("")}>Limpar</button>}</div>
+          <div className="flex items-center gap-2"><select className="max-w-32 rounded-xl border p-3" aria-label="Criar ou registar" value="" onChange={event=>{
+            switch(event.target.value){
+              case "lead":setShowArchivedLeads(false);setShowLeadForm(true);goToView("pipeline");break;
+              case "client":setShowClientForm(true);goToView("clients");break;
+              case "trip":case "import":setShowArchivedTrips(false);setShowPdfImport(event.target.value==="import");setShowTripForm(event.target.value==="trip");goToView("trips");break;
+              case "payment":openFinance("");break;
+            }
+          }}><option value="">+ Criar</option><option value="lead">Pedido</option><option value="client">Cliente</option><option value="trip">Viagem</option><option value="import">Importar reserva</option><option value="payment">Pagamento</option></select><label className="sr-only" htmlFor="crm-global-search">Pesquisar clientes, viagens ou pedidos</label><input id="crm-global-search" type="search" autoComplete="off" value={globalSearch} onChange={e=>setGlobalSearch(e.currentTarget.value)} onKeyDown={e=>{if(e.key==="Escape")setGlobalSearch("");}} placeholder="Pesquisar cliente, destino, localizador ou PNR…" className={inputClass}/>{globalSearch&&<button type="button" className={archiveButton} onClick={()=>setGlobalSearch("")}>Limpar</button>}</div>
           {searchTerm.length>=2&&<div className="mt-2 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2"><p role="status" className="px-2 py-1 text-xs text-slate-500">{searchResults.length} resultado(s)</p>{searchResults.map(item=><button type="button" key={item.type+item.id} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-50" onClick={()=>{setGlobalSearch("");if(item.type==="lead")goToView("pipeline");if(item.type==="client")setEditingClientId(null);openTarget({type:item.type,id:item.id});}}><span className="mr-2 text-xs font-semibold text-orange-800">{item.type==="trip"?"Viagem":item.type==="client"?"Cliente":"Pedido"}</span><strong className="text-sm">{item.title}</strong><span className="block break-words text-xs text-slate-500">{item.detail}</span></button>)}</div>}
         </section>}
         {error && !(view === "clients" && selectedClientEntry) && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
@@ -1295,20 +1343,27 @@ export default function CrmStudioTool() {
               <button className={archiveButton} onClick={() => void Promise.all([refresh(), refreshFinance(), loadFlow(), loadWork()])}>Atualizar</button>
             </div>
           </header>
+          <div className="mb-4 flex gap-2">{(["Hoje","Negócio"] as const).map(x=><button key={x} className="rounded-xl border px-5 py-3 font-semibold aria-pressed:bg-slate-800 aria-pressed:text-white" aria-pressed={home===x} onClick={()=>setHome(x)}>{x}</button>)}</div>
+          <div hidden={home!=="Negócio"}>
           <CrmBusinessOverview today={today} finance={financeSummaries} loading={workLoading || financeListStatus==="loading"}
             data={financeListStatus==="ready" ? dashboardData?.business ?? null : null}
             onOpen={id=>openTrip(id,"summary")} onCommissions={openPendingCommissions}
             onRetry={()=>void Promise.all([loadWork(),refreshFinance()])}/>
+          </div>
+          <div hidden={home!=="Hoje"}>
+          {activeTrips.some(t=>t.status==="travelling")&&<div className="mb-3 flex flex-wrap items-center gap-2"><strong>Em viagem</strong>{activeTrips.filter(t=>t.status==="travelling").map(t=><button key={t.id} className={archiveButton} onClick={()=>openTrip(t.id)}>{t.destination} · {tripClientName(t,clients,leads)}</button>)}</div>}
           <section aria-label="Seguimento das reservas" className="mb-4 grid grid-cols-2 items-start gap-2 lg:grid-cols-4">
             <button type="button" onClick={dashboardMetrics[0].action} className="flex min-h-14 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left hover:border-orange-500"><Inbox className="size-4 shrink-0 text-orange-800"/><strong className="text-xl tabular-nums">{newLeads.length}</strong><span className="text-xs font-medium">Novos pedidos ↗</span></button>
             {homeGroups.map(({label,icon:Icon,pending})=><details key={label} className="rounded-xl border border-slate-200 bg-white">
               <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 hover:bg-slate-50"><Icon className="size-4 shrink-0 text-orange-800"/><strong className="text-xl tabular-nums">{pending?.length??"—"}</strong><span className="text-xs font-medium">{label} ▾</span></summary>
-              <div className="border-t border-slate-200 px-3 py-2 text-sm">{pending?.length?pending.map(trip=><button type="button" key={trip.id} className="block w-full py-2 text-left underline" onClick={()=>label==="Propostas à espera de resposta"?openTripProposals(trip.id):openTrip(trip.id,"communications")}><strong>{trip.reference||"Sem localizador"}</strong> · {trip.destination||"Viagem"}<span className="block text-xs text-slate-500">{tripClientName(trip,clients,leads)}</span></button>):<p>{pending?"Sem viagens pendentes.":"Dados indisponíveis."}</p>}</div>
+              <div className="border-t border-slate-200 px-3 py-2 text-sm">{pending?.length?pending.map(trip=><button type="button" key={trip.id} className="block w-full py-2 text-left underline" onClick={()=>label==="Orçamentos enviados sem pré-contratual"?openTripProposals(trip.id):openTrip(trip.id,"communications")}><strong>{trip.reference||"Sem localizador"}</strong> · {trip.destination||"Viagem"}<span className="block text-xs text-slate-500">{tripClientName(trip,clients,leads)}</span></button>):<p>{pending?"Sem viagens pendentes.":"Dados indisponíveis."}</p>}</div>
             </details>)}
           </section>
+          {(dashboardData?.contacts===null||dashboardData?.contacts?.partial)&&<p role="status">Não foi possível verificar todos os contactos e respostas.</p>}
           <CrmWorkDashboard today={today} payments={dashboardPayments} paymentLoading={workLoading} proposalUnavailable={!workLoading&&dashboardData?.proposals==null} priorities={priorities}
             onOpen={target=>{if(target.type==="lead")goToView("pipeline");openTarget(target);}} onPayments={()=>openFinance("")}
             onCalendar={()=>{setCalendarKind("");setCalendarDay("");goToView("calendar");}} onRetry={()=>void loadWork()}/>
+          </div>
           <details><summary className="mb-4 cursor-pointer rounded-xl border border-slate-200 p-4 font-semibold">Ver indicadores e detalhe</summary>
           <section aria-label="Estado atual do negócio" className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {dashboardMetrics.map((metric) => {
@@ -1392,8 +1447,8 @@ export default function CrmStudioTool() {
               <span className="block text-sm text-slate-600">{lead.destination || "Destino por definir"} · {leadStatuses.find(status => status.id === lead.status)?.label}</span>
             </button></li>)}
             {!visibleLeads.length && <li className="text-sm text-slate-600">Sem pedidos arquivados para estes filtros.</li>}
-          </ul> : <div ref={pipelineBoard} aria-label="Quadro Kanban de pedidos" className="grid auto-cols-[minmax(270px,310px)] grid-flow-col grid-rows-1 gap-4 overflow-x-auto pb-4">{leadStatuses.map((status) => {
-            const columnLeads = visibleLeads.filter((lead) => lead.status === status.id);
+          </ul> : <div ref={pipelineBoard} aria-label="Quadro Kanban de pedidos" className="grid auto-cols-[minmax(270px,310px)] grid-flow-col grid-rows-1 gap-4 overflow-x-auto pb-4">{leadStatuses.filter(stage=>stage.id!=="quote_sent").map((status) => {
+            const columnLeads = visibleLeads.filter((lead) => lead.status === status.id || (status.id==="awaiting_reply" && lead.status==="quote_sent"));
             return <section key={status.id} aria-label={status.label} onDragOver={(event) => { event.preventDefault(); setDropTargetStatus(status.id); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetStatus((current) => current === status.id ? null : current); }} onDrop={(event) => { event.preventDefault(); const leadId = event.dataTransfer.getData("text/plain") || draggingLeadId; if (leadId) void moveLead(leadId, status.id); setDropTargetStatus(null); }} className={`min-h-[440px] rounded-2xl border p-3 transition-colors ${dropTargetStatus === status.id ? "border-orange-700 bg-orange-50 ring-2 ring-orange-700/20" : "border-slate-200 bg-slate-100/70"}`}><div className="mb-3 flex items-center justify-between px-1"><h3 className="text-sm font-semibold">{status.label}</h3><span className="rounded-full bg-white px-2.5 py-1 text-xs text-slate-600">{columnLeads.length}</span></div><div className="space-y-3">{columnLeads.map((lead) => <article key={lead.id} id={"crm-lead-card-" + lead.id} draggable={movingLeadId !== lead.id} onDragStart={(event) => { setDraggingLeadId(lead.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", lead.id); }} onDragEnd={() => { setDraggingLeadId(null); setDropTargetStatus(null); }} className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-orange-700 hover:shadow ${draggingLeadId === lead.id ? "opacity-50" : ""} ${movingLeadId === lead.id ? "opacity-60" : "cursor-grab active:cursor-grabbing"}`}><div className="flex items-start justify-between gap-2"><button type="button" onClick={() => { setSelected(lead); setSaved(false); }} className="min-w-0 text-left"><span className="block truncate font-semibold text-slate-900">{lead.full_name}</span><span className="mt-1 block truncate text-sm text-slate-600">{lead.destination || "Destino por definir"}</span></button><span aria-hidden="true" className="text-slate-300">⠿</span></div><div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500"><span>{lead.adults} {lead.adults === 1 ? "adulto" : "adultos"}{lead.children_ages.length ? ` · ${lead.children_ages.length} criança(s)` : ""}</span>{lead.date_flexible && <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">Datas flexíveis</span>}{lead.budget && <span>{budgetLabels[lead.budget] || lead.budget}</span>}</div><p className="mt-3 text-xs text-slate-400">{dateLabel(lead.created_at)}</p><label className="mt-3 block text-xs font-medium text-slate-500">Mover para<select value={lead.status} disabled={movingLeadId === lead.id} onChange={(event) => void moveLead(lead.id, event.target.value as LeadStatus)} aria-label={`Mover ${lead.full_name} para outra fase`} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 focus:border-orange-700 focus:outline-none">{leadStatuses.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>{(() => {
               const action = leadNextAction(lead);
               return action && <button type="button" disabled={movingLeadId !== null}
@@ -1562,7 +1617,7 @@ export default function CrmStudioTool() {
               <div className="space-y-3">{tripFilters}{financeFilters}</div>
             </div>
           </div>
-          {showPdfImport && <section className="mb-6 rounded-2xl border border-orange-200 bg-orange-50/50 p-5 shadow-sm"><div className="mb-4"><h3 className="font-semibold">Pré-preencher a viagem pelo PDF</h3><p className="mt-1 text-sm text-slate-600">O PDF é processado no servidor e descartado após a leitura. Confirma os campos antes de guardar; o texto integral não é retido.</p></div><form onSubmit={previewTripPdf} className="flex flex-wrap items-end gap-3"><label className="min-w-64 flex-1 space-y-1 text-sm font-semibold">Orçamento ou documento de reserva (PDF, até 4 MB)<input name="pdf_file" type="file" accept="application/pdf,.pdf" required className={`${inputClass} file:mr-3 file:rounded-full file:border-0 file:bg-orange-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold`} /></label><button disabled={pdfLoading} className="rounded-full bg-orange-800 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{pdfLoading ? "A ler PDF…" : "Extrair campos"}</button></form>{pdfPreview && <form onSubmit={createManualTrip} className="mt-5 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2"><div className="sm:col-span-2"><p className="font-semibold text-orange-900">Campos sugeridos extraídos</p><p className="mt-1 text-sm text-slate-600">Revê e corrige tudo. Só depois de carregares em “Confirmar e criar viagem” será criado o registo e a checklist.</p></div><TripClientSelect clients={clients} id="crm-pdf-trip-clients" /><label className="space-y-1 text-sm font-semibold">Tipo de viagem<select name="travel_type" defaultValue={"general"} className={inputClass}>{Object.entries(travelTypeLabels).filter(([id])=>id!=="all").map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">Operador<input name="operator" maxLength={160} defaultValue={pdfPreview.operator} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Referência da reserva (GBN ou outra)<input name="reference" maxLength={80} defaultValue={pdfPreview.reference} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Destino<input name="destination" maxLength={240} defaultValue={pdfPreview.destination} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Estado da viagem<select name="status" defaultValue="planning" className={inputClass}>{tripStatuses.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">Partida<input name="departure_date" type="date" defaultValue={pdfPreview.departure_date} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Regresso<input name="return_date" type="date" defaultValue={pdfPreview.return_date} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Adultos<input name="adults" type="number" min={1} max={20} defaultValue={pdfPreview.adults} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Crianças<input name="children_count" type="number" min={0} max={30} defaultValue={pdfPreview.children_count} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Valor total<input name="total_amount" type="number" min={0} max={9999999999.99} step="0.01" defaultValue={pdfPreview.total_amount} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Moeda<input name="currency" required minLength={3} maxLength={3} pattern="[A-Za-z]{3}" title="Código de moeda de 3 letras, por exemplo EUR" defaultValue={pdfPreview.currency || "EUR"} className={inputClass} /></label><div className="sm:col-span-2 rounded-xl border border-slate-200 p-4"><p className="font-semibold">Voos e hotéis sugeridos ({pdfPreview.services.length})</p>{pdfPreview.services.length === removedPdfServices.length && <p className="mt-1 text-sm text-slate-600">Sem voos ou alojamentos para importar. Podes adicioná-los na ficha da viagem.</p>}<div className="mt-3 space-y-3">{pdfPreview.services.map((service, index) => !removedPdfServices.includes(index) &&
+          {showPdfImport && <section className="mb-6 rounded-2xl border border-orange-200 bg-orange-50/50 p-5 shadow-sm"><div className="mb-4"><h3 className="font-semibold">Importar reserva e serviços</h3><p className="mt-1 text-sm text-slate-600">Confirma os dados extraídos antes de guardar. Para documentos mistos, ativa o OCR integral (até 10 páginas).</p></div><form onSubmit={previewTripPdf} className="flex flex-wrap items-end gap-3"><label className="min-w-64 flex-1 space-y-1 text-sm font-semibold">Orçamento ou documento de reserva (PDF, JPG, PNG ou WebP até 15 MB)<input name="pdf_file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf" required className={`${inputClass} file:mr-3 file:rounded-full file:border-0 file:bg-orange-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold`} /></label><label><input type="checkbox" name="force_ocr"/> OCR integral</label><button disabled={pdfLoading} className="rounded-full bg-orange-800 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{pdfLoading ? "A ler documento…" : "Extrair campos"}</button></form>{pdfPreview && <form onSubmit={createManualTrip} className="mt-5 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-2"><div className="sm:col-span-2"><p className="font-semibold text-orange-900">Campos sugeridos extraídos</p><p className="mt-1 text-sm text-slate-600">Revê e corrige tudo. Só depois de carregares em “Confirmar e criar viagem” será criado o registo e a checklist.</p></div><TripClientSelect clients={clients} id="crm-pdf-trip-clients" /><label className="space-y-1 text-sm font-semibold">Tipo de viagem<select name="travel_type" defaultValue={"general"} className={inputClass}>{Object.entries(travelTypeLabels).filter(([id])=>id!=="all").map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">Operador<input name="operator" maxLength={160} defaultValue={pdfPreview.operator} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Referência da reserva (GBN ou outra)<input name="reference" maxLength={80} defaultValue={pdfPreview.reference} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Destino<input name="destination" maxLength={240} defaultValue={pdfPreview.destination} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Estado da viagem<select name="status" defaultValue="planning" className={inputClass}>{tripStatuses.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}</select></label><label className="space-y-1 text-sm font-semibold">Partida<input name="departure_date" type="date" defaultValue={pdfPreview.departure_date} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Regresso<input name="return_date" type="date" defaultValue={pdfPreview.return_date} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Adultos<input name="adults" type="number" min={1} max={20} defaultValue={pdfPreview.adults} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Crianças<input name="children_count" type="number" min={0} max={30} defaultValue={pdfPreview.children_count} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Valor total<input name="total_amount" type="number" min={0} max={9999999999.99} step="0.01" defaultValue={pdfPreview.total_amount} className={inputClass} /></label><label className="space-y-1 text-sm font-semibold">Moeda<input name="currency" required minLength={3} maxLength={3} pattern="[A-Za-z]{3}" title="Código de moeda de 3 letras, por exemplo EUR" defaultValue={pdfPreview.currency || "EUR"} className={inputClass} /></label><div className="sm:col-span-2 rounded-xl border border-slate-200 p-4"><p className="font-semibold">Voos e hotéis sugeridos ({pdfPreview.services.length})</p>{pdfPreview.services.length === removedPdfServices.length && <p className="mt-1 text-sm text-slate-600">Sem voos ou alojamentos para importar. Podes adicioná-los na ficha da viagem.</p>}<div className="mt-3 space-y-3">{pdfPreview.services.map((service, index) => !removedPdfServices.includes(index) &&
               <CrmPdfServiceFields key={index} service={service} index={index}
                 onRemove={() => setRemovedPdfServices(previous => [...previous, index])} />)}</div>{removedPdfServices.length > 0 && <button type="button" disabled={saving} className={archiveButton + " mt-3"} onClick={() => setRemovedPdfServices([])}>Repor serviços retirados</button>}</div><label className="space-y-1 text-sm font-semibold sm:col-span-2">Notas da viagem<textarea name="trip_notes" rows={3} maxLength={4000} defaultValue={pdfPreview.trip_notes} className={inputClass} placeholder="Outros dados úteis extraídos" /></label><div className="sm:col-span-2 flex justify-end"><button disabled={saving || clients.length === 0} className="rounded-full bg-orange-800 px-6 py-3 font-semibold text-white disabled:opacity-60">{saving ? "A guardar…" : "Confirmar e criar viagem"}</button></div></form>}</section>}
           {showTripForm && <form onSubmit={createManualTrip} className="mb-6 grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-2">
@@ -1640,6 +1695,7 @@ export default function CrmStudioTool() {
               {([{label:"Total a cobrar",value:financeByTrip.get(trip.id)?.payable_total,tab:"payments"},{label:"Já recebido",value:financeByTrip.get(trip.id)?.customer_net,tab:"payments"},{label:"Saldo do cliente",value:financeByTrip.get(trip.id)?.balance,tab:"payments"},{label:"Comissão da reserva",value:financeByTrip.get(trip.id)?.commission_confirmed??financeByTrip.get(trip.id)?.commission_expected,tab:"commission"}] as const).map(item=><button type="button" key={item.label} onClick={()=>{setTripTab(item.tab);setVisitedFinance(true);}} className="rounded-xl border border-slate-200 px-3 py-2 text-left hover:border-orange-500"><span className="block text-xs text-slate-500">{item.label} ↗</span><strong className="block text-base tabular-nums">{formatMoney(item.value??null,trip.currency)}</strong></button>)}
             </div>
             <div className="mb-3 flex flex-wrap items-center gap-2">
+              <button type="button" className={archiveButton} onClick={()=>setTripTab("services")}>Ler serviços por OCR</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("communications")}>Comunicações e roteiro</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("posttrip")}>Pós-viagem</button>
               <button type="button" className={archiveButton} onClick={()=>setTripTab("tasks")}>Tarefas · {trip.tasks.filter(task=>!task.completed).length} pendentes</button>
@@ -1651,13 +1707,20 @@ export default function CrmStudioTool() {
             }} />
             <CrmTripPanel id={trip.id} tab="summary" active={tripTab}>
             {!trip.archived_at && trip.status !== "cancelled" &&
-              <CrmTripAlerts flowAction={flowMessages === null ? "Consultar acompanhamento da reserva"
+              <CrmTripAlerts finance={financeByTrip.get(trip.id)} flowAction={flowMessages === null ? "Consultar acompanhamento da reserva"
                 : !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent") ? "Rever email pré-contratual"
-                : Number(financeByTrip.get(trip.id)?.customer_received) > 0 && !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "booking" && m.state === "sent") ? "Rever email pós-contratual"
-                : Number(financeByTrip.get(trip.id)?.customer_received) > 0 && !trip.tasks.some(t => t.id === deliveryTaskId(trip.id) && t.completed) ? "Preparar ou entregar roteiro"
-                : "Consultar acompanhamento da reserva"} returned={trip.status === "completed" || Boolean(trip.return_date && trip.return_date < today)} onFollowUp={() => setTripTab("communications")} onReview={() => setTripTab("communications")} active={tripTab === "summary"} tripId={trip.id} today={today} authorizedFetch={authorizedFetch} onOpen={openTarget}
+                : Number(financeByTrip.get(trip.id)?.customer_net) > 0 && !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "booking" && m.state === "sent") ? "Rever email pós-contratual"
+                : Number(financeByTrip.get(trip.id)?.customer_net) > 0 && !trip.tasks.some(t => t.id === deliveryTaskId(trip.id) && t.completed) ? "Preparar ou entregar roteiro"
+                : "Consultar acompanhamento da reserva"} returned={trip.status === "completed" || Boolean(trip.return_date && trip.return_date < today)} onFollowUp={() => setTripTab("posttrip")} onReview={() => setTripTab("communications")} active={tripTab === "summary"} tripId={trip.id} today={today} authorizedFetch={authorizedFetch} onOpen={openTarget}
                 localAlerts={[...bookingAlerts(trip, today, tripClock), ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents, today), followUpForTrip(trip, leads))]}/>}
 
+            <TripProgress trip={trip} finance={financeByTrip.get(trip.id)} messages={flowMessages} open={tab=>{
+              if(tab==="payments"||tab==="commission")setVisitedFinance(true);
+              setTripTab(tab);
+            }}/>
+            {!trip.archived_at&&trip.status!=="cancelled"&&trip.status!=="completed"&&<CancellationReview key={trip.id} id={trip.id} currency={trip.currency}
+              travelers={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))} services={trip.services}
+              authorizedFetch={authorizedFetch} open={tab=>{if(tab==="payments"||tab==="commission")setVisitedFinance(true);setTripTab(tab);}}/>}
             <details className="mb-4"><summary className="cursor-pointer text-sm font-semibold">Ver detalhe da reserva</summary>
             <TripPrices gross={trip.gross_price ?? trip.total_amount} net={trip.net_price ?? null} currency={trip.currency}
               onCommission={() => { setTripTab("commission"); setVisitedFinance(true); }} />
@@ -1716,12 +1779,20 @@ export default function CrmStudioTool() {
             {tripTab !== "commission" && <CrmTripPanel id={trip.id} tab="commission" active={tripTab}>{null}</CrmTripPanel>}
             {tripTab === "commission" && <CrmTripPanel id={trip.id} tab="payments" active={tripTab}>{null}</CrmTripPanel>}
             <CrmTripPanel id={trip.id} tab="posttrip" active={tripTab}>
-              <CrmPostTrip key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id}/>
+              <CrmPostTrip key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} followup={
+              trip.tasks.some(t=>t.title===contactTask)?<button type="button" className={archiveButton} onClick={()=>setTripTab("tasks")}>Ver tarefa de contacto</button>:
+              <form onSubmit={event=>addTask(event,trip)}><input type="hidden" name="title" value={contactTask}/><input type="hidden" name="due_date" value={today}/><button disabled={saving} className={archiveButton}>Agendar contacto para hoje</button></form>
+            }/>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="billing" active={tripTab}>
               <div className="space-y-4">
                 <CrmBilling key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
-                <CrmInvoices key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"} onOpenDocuments={()=>setTripTab("documents")}/>
+                {!trip.archived_at&&trip.status!=="cancelled"&&<details className="rounded-xl border p-3"><summary className="cursor-pointer font-semibold">+ Associar fatura em PDF</summary>
+                  <CrmDriveDocuments startInvoice authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference||trip.destination||"Viagem"}
+                    invoiceClients={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))}
+                    onUploaded={()=>setInvoiceRevision(n=>n+1)} />
+                </details>}
+                <CrmInvoices revision={invoiceRevision} key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"} onOpenDocuments={()=>setTripTab("documents")}/>
               </div>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="travelers" active={tripTab}>
@@ -1749,7 +1820,7 @@ export default function CrmStudioTool() {
             }}>Editar viajantes</button>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="documents" active={tripTab}>
-            {!trip.archived_at && trip.status !== "cancelled" && Number(financeByTrip.get(trip.id)?.customer_received) > 0 &&
+            {!trip.archived_at && trip.status !== "cancelled" && Number(financeByTrip.get(trip.id)?.customer_net) > 0 &&
               <div className="mb-3 rounded-xl bg-slate-50 p-4 text-sm">
                 {trip.tasks.some(task => task.id === deliveryTaskId(trip.id) && task.completed) ? "Roteiro entregue ao cliente" :
                   <button type="button" className="min-h-11 font-semibold underline" onClick={() => {
@@ -1757,9 +1828,17 @@ export default function CrmStudioTool() {
                     requestAnimationFrame(() => document.getElementById("reservation-flow-" + trip.id)?.scrollIntoView({block:"start"}));
                   }}>Roteiro por entregar · Abrir acompanhamento</button>}
               </div>}
-            <CrmDriveDocuments key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference || trip.destination || "Viagem"} includeProposalFiles
+            {sourceBooking?.trip===trip.id&&!trip.archived_at&&trip.status!=="cancelled"&&<section id="linked-booking-review" className="my-3">
+              <button className={archiveButton} type="button" onClick={()=>setSourceBooking(null)}>Fechar leitura</button>
+              <CrmExistingTripPdf key={sourceBooking.id} linked={sourceBooking} tripId={trip.id} tripDates={trip} authorizedFetch={authorizedFetch} onServicesImported={reloadTrips}/>
+            </section>}
+            <CrmDriveDocuments key={trip.id} revision={invoiceRevision}
+              onReadService={trip.archived_at||trip.status==="cancelled"?undefined:file=>{
+                setSourceBooking({trip:trip.id,id:file.drive_file_id,name:file.file_name});
+                requestAnimationFrame(()=>document.getElementById("linked-booking-review")?.scrollIntoView({block:"start"}));
+              }} authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference || trip.destination || "Viagem"} includeProposalFiles
               invoiceClients={!trip.archived_at && trip.status !== "cancelled" ? clients.filter(client => client.id === trip.client_id || (trip.client_ids || []).includes(client.id)) : undefined}
-              onOpenInvoiceEmail={()=>setTripTab("billing")} initialFile={pdfToArchive?.tripId === trip.id ? pdfToArchive.file : null} onUploaded={() => setPdfToArchive(null)} />
+              onOpenInvoiceEmail={()=>setTripTab("billing")} initialFile={pdfToArchive?.tripId === trip.id ? pdfToArchive.file : null} onUploaded={file => {setPdfToArchive(null);if(file.invoice_client_id)setInvoiceRevision(n=>n+1)}} />
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="history" active={tripTab}>
               {tripTab === "history" && <CrmActivity authorizedFetch={authorizedFetch}
@@ -1782,7 +1861,7 @@ export default function CrmStudioTool() {
                 auto={!trip.archived_at && trip.status !== "cancelled"}
                 revision={flowMessages?.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent")} />}>
             {!trip.archived_at && trip.status!=="cancelled" && <ReservationFlow id={trip.id}
-              paid={financeListStatus==="ready" ? Number(financeByTrip.get(trip.id)?.customer_received)>0 : null}
+              paid={financeListStatus==="ready" ? Number(financeByTrip.get(trip.id)?.customer_net)>0 : null}
               balance={financeListStatus === "ready" && Number(financeByTrip.get(trip.id)?.balance) > 0
                 ? formatMoney(financeByTrip.get(trip.id)?.balance ?? null, trip.currency) : null}
               delivered={trip.tasks.some(t=>t.completed && t.id===deliveryTaskId(trip.id))}
@@ -1803,13 +1882,13 @@ export default function CrmStudioTool() {
             <CrmEmailPanel onSent={loadFlow} authorizedFetch={authorizedFetch} scope="trip" id={trip.id} recipientRevision={trip.client_ids?.join(",") ?? trip.client_id ?? ""} />
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="insurance" active={tripTab}>
-              <CrmTripInsurance key={trip.id} tripId={trip.id} services={trip.services.filter(isAdditionalInsurance)} title={trip.reference || trip.destination || "Viagem"} authorizedFetch={authorizedFetch} onChanged={refreshAfterFinance}/>
+              <CrmTripInsurance completed={trip.status==="completed"} key={trip.id} tripId={trip.id} services={trip.services.filter(isAdditionalInsurance)} title={trip.reference || trip.destination || "Viagem"} authorizedFetch={authorizedFetch} onChanged={refreshAfterFinance}/>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="services" active={tripTab}>
             <CrmExistingTripPdf key={trip.id} tripId={trip.id} tripDates={trip} finance={financeByTrip.get(trip.id)} authorizedFetch={authorizedFetch}
               onServicesImported={reloadTrips} onTotalSaved={refreshAfterFinance} />
             <h4 className="mt-5 border-t border-slate-200 pt-5 text-sm font-semibold">Serviços e reservas</h4>
-            <p className="mb-3 mt-2 text-sm text-slate-600">Os preços por serviço ficam por preencher depois da importação. Confirma os valores e a sua origem antes de guardar.</p>
+            <p className="mb-3 mt-2 text-sm text-slate-600">Quando o documento indica PVP ou NET e moeda, revê a sugestão em Valores e estado. Só os valores confirmados são guardados.</p>
             <CrmServiceFinanceSummary tripId={trip.id} currency={trip.currency} contracted={trip.total_amount} services={trip.services} authorizedFetch={authorizedFetch}/>
             {trip.services.length > 0 && <div className="mt-3 space-y-3">{trip.services.filter(service => !["flight", "accommodation"].includes(service.service_type) && !isAdditionalInsurance(service)).map((service) => <section key={service.id} className="space-y-2"><form onSubmit={(event) => saveTripService(event, trip, service)} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2"><label className="space-y-1 text-xs font-semibold text-slate-600">Tipo<select name="service_type" defaultValue={service.service_type} className={inputClass}>{Object.entries(tripServiceTypeLabels).filter(([key]) => !["flight", "accommodation"].includes(key)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="space-y-1 text-xs font-semibold text-slate-600">Serviço<input name="title" required maxLength={240} defaultValue={service.title} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fornecedor<input name="provider" maxLength={160} defaultValue={service.provider || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Referência do serviço<input name="reference" maxLength={100} defaultValue={service.reference || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Início<input name="starts_on" type="date" defaultValue={service.starts_on || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fim<input name="ends_on" type="date" defaultValue={service.ends_on || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600 sm:col-span-2">Detalhes<textarea name="details" rows={2} maxLength={4000} defaultValue={service.details || ""} className={inputClass} /></label><div className="sm:col-span-2 flex gap-2"><button disabled={saving} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">Guardar serviço</button><button type="button" disabled={saving} onClick={() => void deleteTripService(trip, service)} className="rounded-full border border-slate-300 px-4 py-2 text-xs text-slate-600">Remover</button></div></form>
               <CrmServiceFinanceEditor tripId={trip.id} service={service} authorizedFetch={authorizedFetch} onChanged={reloadTrips}/>
@@ -1933,3 +2012,62 @@ function tripClientName(trip: Trip, clients: Client[], leads: Lead[]) {
   return names.length ? names.join(", ") : trip.lead_id ? leadName(trip.lead_id, leads) : "Cliente removido";
 }
 
+
+
+
+function TripProgress({trip,finance,messages,open}:{
+  trip:Trip;finance?:FinanceSummary;messages:FlowEmail[]|null;open:(tab:TripTab)=>void
+}){
+  const events=messages?.filter(m=>m.trip_id===trip.id);
+  const state=(key:string)=>!events?"A verificar":events.some(m=>m.template_key===key&&m.state==="sent")?"Enviado":
+    events.some(m=>m.template_key===key)?"Confirmar envio":"Por enviar";
+  const steps:[string,string,TripTab][]=[
+    ["Pré-contratual",state("precontract"),"communications"],
+    ["Pagamentos",finance?.balance==null?"Por verificar":finance.balance===0?"Liquidado":finance.balance<0?"Rever excesso":formatMoney(finance.balance,finance.currency)+" em falta","payments"],
+    ["Pós-contratual",state("booking"),"communications"],
+    ["Roteiro",trip.tasks.some(t=>t.id===deliveryTaskId(trip.id)&&t.completed)?"Entregue":"Por entregar","communications"],
+    ["Faturação","Conferir por cliente","billing"],
+    ["Comissão",trip.status!=="completed"?"Previsão":!finance?"A verificar":finance.commission_has_discrepancy?"Rever diferença":hasOpenCommission(finance)?"Por receber":"Conferir","commission"],
+  ];
+  const services=[...trip.services].sort((a,b)=>(a.starts_on||"9999").localeCompare(b.starts_on||"9999")||
+    (a.booking?.departure_time||"").localeCompare(b.booking?.departure_time||"")||a.sort_order-b.sort_order);
+  return <section className="mb-4 space-y-3">
+    {!trip.archived_at&&trip.status!=="cancelled"&&<div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+      {steps.map(([label,value,tab])=><button type="button" className="rounded-xl border p-3 text-left hover:border-orange-500" key={label} onClick={()=>open(tab)}>
+        <span className="block text-xs text-slate-600">{label}</span><strong className="text-sm">{value}</strong>
+      </button>)}
+    </div>}
+    <details open={services.length>0&&services.length<=6} className="rounded-xl border p-3">
+      <summary className="cursor-pointer font-semibold">Serviços por data · {services.length}</summary>
+      {services.map(s=><details key={s.id} className="mt-2 border-t pt-2 text-sm">
+        <summary className="cursor-pointer"><span className="mr-3 tabular-nums">{s.starts_on?dateLabel(s.starts_on):"Sem data"} {s.booking?.departure_time}</span>
+          <strong>{s.title}</strong> {s.booking?.status==="cancelled"||s.service_status==="cancelled"?"· Cancelado":s.booking?.status==="confirmed"?"· Confirmado":""}</summary>
+        <p>{[s.provider,s.reference,s.ends_on&&"Até "+dateLabel(s.ends_on)].filter(Boolean).join(" · ")}</p>
+        <p className="whitespace-pre-wrap break-words">{s.details}</p>
+        <button type="button" className="min-h-11 underline" onClick={()=>open(s.service_type==="flight"?"flights":s.service_type==="accommodation"?"hotels":isAdditionalInsurance(s)?"insurance":"services")}>Abrir serviços</button>
+      </details>)}
+      <button type="button" className="mt-2 min-h-11 underline" onClick={()=>open("services")}>Importar documento de reserva</button>
+    </details>
+  </section>;
+}
+
+function NasTools({authorizedFetch}:{authorizedFetch:import("@/lib/crm-office-types").AuthorizedFetch}){
+  const [open,setOpen]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  return <details onToggle={event=>setOpen(event.currentTarget.open)} className="mt-2 text-sm">
+    <summary className="cursor-pointer">Manutenção de ficheiros</summary>
+    {open&&<><CrmNasMigration authorizedFetch={authorizedFetch}/>
+    <button type="button" className={archiveButton} disabled={busy} onClick={async()=>{
+      if(!window.confirm("Organizar os documentos existentes nas pastas do NAS?"))return;
+      setBusy(true);setMessage("A verificar o NAS…");
+      try{
+        const {organizeExistingNasFiles}=await import("@/lib/crm-nas-client");
+        const done=await organizeExistingNasFiles(authorizedFetch,new AbortController().signal,true);
+        setMessage(done?"Organização concluída.":"Não foi possível confirmar a configuração do NAS.");
+      }catch(e){setMessage(e instanceof Error?e.message:"Erro na organização.");}
+      finally{setBusy(false);}
+    }}>Organizar pastas do NAS</button>
+    <p role="status">{message}</p></>}
+  </details>;
+}

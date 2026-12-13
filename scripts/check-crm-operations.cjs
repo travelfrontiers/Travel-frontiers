@@ -26,7 +26,7 @@ function load(path){
  return mod.exports;
 }
 const id="12345678-1234-4123-8123-123456789abc";
-const request=(body,headers={})=>({json:async()=>body,text:async()=>JSON.stringify(body),headers:new Headers(headers)});
+const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"),json:async()=>body,text:async()=>JSON.stringify(body),headers:new Headers(headers)});
 (async()=>{
  const trips=load("src/app/api/crm/trips/[id]/route.ts");
  const body={status:"planning",destination:"Synthetic",departure_date:"2027-04-06",return_date:"2027-04-17",client_ids:[id],currency:"EUR"};
@@ -76,7 +76,7 @@ const request=(body,headers={})=>({json:async()=>body,text:async()=>JSON.stringi
  const params={params:Promise.resolve({id})};
  calls=[];reply={ok:false,status:400,data:{message:"trip_has_finance"}};
  result=await trips.DELETE(request({}),params);
- assert.equal(result.status,409);assert.match(result.body.error,/Arquivar viagem/);
+ assert.equal(result.status,409);assert.match(result.body.error,/dados financeiros.*arquivar/i);
  const leads=load("src/app/api/crm/leads/[id]/route.ts");
  reply={ok:true,status:200,data:[{archived_at:"2026-11-11T00:00:00Z"}]};
  result=await leads.PATCH(request({archived:true}),params);

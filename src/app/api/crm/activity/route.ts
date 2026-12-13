@@ -1,5 +1,5 @@
 import {NextRequest} from "next/server";
-import {crmConfig,payload,failure,privateJson,rpc,uuid,dateOnly,CrmError} from "@/lib/crm-office-api";
+import {crmConfig,rows,payload,failure,privateJson,rpc,uuid,dateOnly,CrmError} from "@/lib/crm-office-api";
 export const runtime="nodejs";
 export async function GET(request:NextRequest){try{
  const config=await crmConfig(request),search=request.nextUrl.searchParams;
@@ -11,9 +11,35 @@ export async function GET(request:NextRequest){try{
  const after=search.get("after");if(after){if(!dateOnly(after))throw new CrmError("Data inválida.");q.set("created_at","gte."+after+"T00:00:00Z");}
  const text=(search.get("q")||"").trim().slice(0,100).replace(/[*,%()]/g,"");if(text)q.set("label","ilike.*"+text+"*");
  if(search.get("hide_system")==="true")q.set("actor","eq.admin");
+ // Scope email metadata to a single trip. Keep manual and audit-only filters intact.
+ const trip=search.get("trip_id");
+ type EventRow={id:string;created_at:string};
+ type Mail={id:string;occurred_at:string;direction:string;state:string;subject:string};
+ let messages:Mail[]=[];
+ let incomplete=false;
+ if(trip&&search.get("timeline")==="1"&&!type&&!action&&search.get("hide_system")!=="true"){
+   const params=new URLSearchParams({select:"id,occurred_at,direction,state,subject",trip_id:"eq."+trip,order:"occurred_at.desc,id.desc"});
+   if(after)params.set("occurred_at","gte."+after+"T00:00:00Z");
+   if(text)params.set("subject","ilike.*"+text+"*");
+   try{messages=await rows<Mail>(config,"crm_emails",params);}catch{incomplete=true;}
+ }
+ // At most messages.length audit records could be displaced by earlier emails.
+ const start=Math.max(0,offset-messages.length);
+ q.set("offset",String(start));
+ q.set("limit",String(offset-start+40));
  const response=await fetch(config.url+"/rest/v1/crm_activity?"+q,{headers:{...config.headers,Prefer:"count=exact"},cache:"no-store"});
  if(!response.ok)throw new CrmError("Não foi possível carregar o histórico.",502);
- return privateJson({events:await response.json(),total:Number(response.headers.get("content-range")?.split("/")[1]||0)});
+ const activity=await response.json() as EventRow[];
+ const total=Number(response.headers.get("content-range")?.split("/")[1]||activity.length);
+ if(activity.length<Math.min(total-start,offset-start+40)&&messages.length){
+   // PostgREST can cap the page size on exceptionally long histories.
+   const all=await rows<EventRow>(config,"crm_activity",q);
+   activity.splice(0,activity.length,...all.slice(start,offset+40));
+ }
+ const mail=messages.map(m=>({id:"mail-"+m.id,created_at:m.occurred_at,entity_type:"email",trip_id:trip,
+   action:m.direction==="in"?"incoming":m.state==="sent"?"outgoing":"check",label:m.subject||"Email sem assunto"}));
+ const events=[...activity,...mail].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)).slice(offset-start,offset-start+40);
+ return privateJson({events,total:total+mail.length,incomplete});
 }catch(cause){return failure(cause);}}
 export async function POST(request:NextRequest){try{
  const config=await crmConfig(request),body=await payload(request);

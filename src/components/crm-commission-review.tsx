@@ -27,14 +27,14 @@ export default function CrmCommissionReview({detail,today,busy,onSave,onServices
   }
   return <section className="space-y-3" aria-label="Reconciliação da comissão">
     {[...totals].map(([currency,total]) => <dl key={currency} className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-      {([["Comissão total", total.amount], ["Recebida", total.received], ["Por receber", total.remaining]] as const).map(([label,value])=><div key={label} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
+      {([["Comissão total", total.amount], ["Recebida", total.received], [summary.status==="completed"?"Por receber":"Previsão em aberto", total.remaining]] as const).map(([label,value])=><div key={label} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
         <dt className="text-sm text-slate-600">{label}</dt><dd className="mt-1 break-words font-semibold">{value==null?"—":formatMoney(value / 100,currency)}</dd>
       </div>)}
     </dl>)}
     <details open className="rounded-xl border border-slate-200 p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Detalhe por produto</summary>
       <ul className="divide-y">{products.map(product => <li key={product.id} className="flex justify-between gap-3 py-2"><span>{product.label}</span><strong>{formatMoney(product.amount,product.currency)}</strong></li>)}</ul>
-      <p>Reserva · {commissionStates[state]} · Prevista {formatMoney(summary.commission_expected,summary.currency)} · Confirmada {formatMoney(summary.commission_confirmed ?? null,summary.currency)}</p>
+      <p>Reserva · {summary.status==="completed"?commissionStates[state]:"Previsão"} · Prevista {formatMoney(summary.commission_expected,summary.currency)} · Confirmada {formatMoney(summary.commission_confirmed ?? null,summary.currency)}</p>
     </details>
     {summary.commission_has_discrepancy && state !== "settled" && <p className="text-sm">A confirmação da reserva difere da previsão em {formatMoney(Math.abs(summary.commission_discrepancy ?? 0),summary.currency)}.</p>}
     {detail.manual_commission && <div className="rounded-xl border border-slate-200 p-3 text-sm">
@@ -48,9 +48,9 @@ export default function CrmCommissionReview({detail,today,busy,onSave,onServices
         onClick={()=>setEditing(manual?null:"commission_manual_save")}>Ajustar comissão da reserva</button>}
       {!summary.archived_at && detail.manual_commission && <button type="button" className={secondary} disabled={busy}
         onClick={()=>{if(window.confirm("Retirar o valor manual e voltar a usar a estimativa da calculadora?"))void onSave("commission_manual_clear",{}).catch(()=>{});}}>Retirar valor manual</button>}
-      {!summary.archived_at && <button type="button" className={primary} disabled={busy}
+      {summary.status==="completed" && !summary.archived_at && <button type="button" className={primary} disabled={busy}
         onClick={()=>setEditing(editing==="commission_confirm"?null:"commission_confirm")}>{summary.commission_confirmed == null ? "Confirmar comissão da reserva" : "Corrigir confirmação da reserva"}</button>}
-      {!summary.archived_at && summary.commission_to_receive===0 && state!=="settled" && <button type="button" className={secondary} disabled={busy}
+      {summary.status==="completed" && !summary.archived_at && summary.commission_to_receive===0 && state!=="settled" && <button type="button" className={secondary} disabled={busy}
         onClick={()=>setEditing(settlement?null:"commission_settle")}>Regularizar com comprovativo</button>}
       {onServices && <button type="button" className={secondary} onClick={onServices}>Ver valores por serviço</button>}
     </div>
