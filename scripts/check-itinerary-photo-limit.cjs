@@ -6,7 +6,7 @@ const {outputText} = ts.transpileModule(source, {
     compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022},
 });
 const moduleShim = {exports: {}};
-const photo = fs.readFileSync("public/itinerary-covers/yangshuo-li-river.jpg");
+let photo = fs.readFileSync("public/itinerary-covers/yangshuo-li-river.jpg");
 const calls = [];
 const unavailable = new Set();
 const mockedFetch = async href => {
@@ -41,14 +41,16 @@ new Function("exports","module","require","fetch",outputText)(moduleShim.exports
     const days = Array.from({length:24}, (_, index)=>"Miradouro "+(index+1));
     const withCover = await loadItineraryPhotos("Rio Li", days);
     assert.equal(withCover[0].location,"Rio Li");
+    assert.ok(withCover.filter(Boolean).reduce((size,p)=>size+p.buffer.length,0)<=2700*1024);
     assert.equal(withCover.filter(Boolean).length,15);
-    assert.equal(calls.length,15);
+    photo=photo.subarray(0,80000);
+    assert.equal(calls.length,25);
     assert.ok(withCover[1] && withCover.at(-1), "sample the whole itinerary, not only the first days");
     calls.length=0;
     const withoutSearchCover = await loadItineraryPhotos("", days);
     assert.equal(withoutSearchCover[0],null);
-    assert.equal(withoutSearchCover.filter(Boolean).length,14);
-    assert.equal(calls.length,14);
+    assert.equal(withoutSearchCover.filter(Boolean).length,24);
+    assert.equal(calls.length,24);
     const duplicate = await loadItineraryPhotos("Rio Li", ["Miradouro 1", "miradouro 1", "Rio Li", ""]);
     assert.equal(duplicate.filter(Boolean).length,2);
     calls.length=0;
@@ -60,10 +62,10 @@ new Function("exports","module","require","fetch",outputText)(moduleShim.exports
     unavailable.add("Miradouro 1");
     unavailable.add("Miradouro 24");
     const filled = await loadItineraryPhotos("Rio Li", days);
-    assert.equal(filled.filter(Boolean).length,15,"spare days fill vacant slots");
-    assert.equal(calls.length,17);
+    assert.equal(filled.filter(Boolean).length,23,"skip unavailable photos");
+    assert.equal(calls.length,25);
     assert.equal(new Set(calls).size,calls.length);
     assert.equal(filled[1],null);
     assert.equal(filled.at(-1),null);
-    console.log("Photo selection: 15 slots total, 14 day slots, no duplicate image sources.");
+    console.log("Photo selection: 25 slots total, 24 day slots, no duplicate image sources.");
 })().catch(error=>{console.error(error);process.exitCode=1;});

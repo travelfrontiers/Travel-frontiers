@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     "/api/generate-itinerary": [
       // PDF.js loads these at runtime, outside the static import graph.
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/@docx-editor.dev/fonts-cjk/assets/*.otf",
       "./node_modules/pdfkit/js/data/**/*",
       "./public/itinerary-covers/**/*",
       "./src/data/itinerary-geonames-cities.tsv.gz",

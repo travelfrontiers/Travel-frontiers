@@ -33,7 +33,11 @@ const request = async (_client,url,options) => {
     return pending;
 };
 const client = {};
-const mocks = {sanity:{useClient:()=>client},"@/sanity/studio-fetch":{studioFetch:request}};
+const guide={};
+new Function("exports", ts.transpileModule(readFileSync(path.join(__dirname,"../src/lib/itinerary-guide.ts"),"utf8"),{
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText)(guide);
+const mocks = {"@/lib/itinerary-guide":guide,sanity:{useClient:()=>client},"@/sanity/studio-fetch":{studioFetch:request}};
 const mod = {exports:{}};
 new Function("exports","require","module",outputText)(mod.exports,key=>mocks[key]??require(key),mod);
 const root = createRoot(document.querySelector("main"));

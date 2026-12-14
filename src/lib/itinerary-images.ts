@@ -18,8 +18,8 @@ const headers = { "User-Agent": "TravelFrontiersItinerary/1.0 (https://www.trave
 const photoHosts = new Set(["https://upload.wikimedia.org", "https://thumb.wikimedia.org"]);
 const sourceHost = "https://commons.wikimedia.org";
 // Keep the full PDF comfortably below the response cap even with all photo slots filled.
-const maxPhotoBytes = 220 * 1024;
-const maxPhotos = 15;
+const maxPhotoBytes = 176 * 1024;
+const maxPhotos = 25;
 const searchConcurrency = 4;
 
 function photoQuery(value: string) {
@@ -94,14 +94,16 @@ export async function loadItineraryPhotos(cover: string, days: string[]) {
         .map(query => [query.toLowerCase(), query])).values()];
     // The PDF can supply a bundled or illustrative cover without a search query.
     const dayLimit = maxPhotos - 1;
-    const sampled = dayQueries.length <= dayLimit ? dayQueries : Array.from({ length: dayLimit }, (_, index) =>
-        dayQueries[Math.round(index * (dayQueries.length - 1) / (dayLimit - 1))]);
+    const firstPass=Math.min(14,dayLimit);
+    const sampled = dayQueries.length <= firstPass ? dayQueries : Array.from({ length: firstPass }, (_, index) =>
+        dayQueries[Math.round(index * (dayQueries.length - 1) / (firstPass - 1))]);
     const sampledKeys = new Set(sampled.map(query => query.toLowerCase()));
     const spare = dayQueries.filter(query => !sampledKeys.has(query.toLowerCase()));
     const found = new Map<string, ItineraryPhoto>();
     const used = new Set<string>();
     const signal = AbortSignal.timeout(19_000);
     let dayCount = 0;
+    let remaining=2700*1024;
 
     // Keep the first pass distributed across the trip. If it leaves empty slots,
     // try the days left out of the sample rather than stopping at the query limit.
@@ -116,7 +118,8 @@ export async function loadItineraryPhotos(cover: string, days: string[]) {
                     ?? (isCover && !signal.aborted ? await photoFor(query, signal, true, false) : null);
             }));
             photos.forEach((photo, offset) => {
-                if (!photo || used.has(photo.source)) return;
+                if (!photo || used.has(photo.source)||photo.buffer.length>remaining) return;
+                remaining-=photo.buffer.length;
                 const query = batch[offset];
                 found.set(query.toLowerCase(), photo);
                 used.add(photo.source);

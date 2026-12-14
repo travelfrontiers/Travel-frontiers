@@ -86,6 +86,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     let itineraryForWord;
     let savedDraft;
     const newItineraryRoute = () => load("src/app/api/generate-itinerary/route.ts", {
+        "@/lib/itinerary-guide":load("src/lib/itinerary-guide.ts"),"@/lib/itinerary-revise":{},"@/lib/itinerary-mobile":{},
         "@/lib/studio-request": load("src/lib/studio-request.ts", { "./crm-api": auth }),
         "@/lib/itinerary-source": { sourceExtension: () => "txt", loadPrivateSource: async () => Buffer.from("Viagem fictícia"),
             privateItineraryDraft: async (_id, value) => value === undefined ? savedDraft ?? null : (savedDraft = JSON.parse(value)) },
@@ -100,7 +101,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
             }
             assert.ok(options.timeoutMs > 20_000);
             assert.match(prompt, /2030-04-06.*2030-04-20/);
-            assert.match(prompt, /pelo menos cinco paragens concretas/);
+            assert.match(prompt, /Mínimo de 5 paragens concretas/);
             if (planMode === "timeout") throw new DOMException("timeout", "AbortError");
             const plan = days.map((day, index) => {
                 if (planMode === "thin" && index === 1) return { ...day, tipo: "livre", manha: ["Visita"], tarde: [], noite: [] };
@@ -135,8 +136,8 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     assert.match(Buffer.from(await preview.arrayBuffer()).toString("latin1"), /maps.app.goo.gl\/teste/);
     const unresolved = {...reopened, itinerary:{...reopened.itinerary,route:["Cantão","Paragem de Teste Sem Localização"]}};
     const missingMap = await review("preview",unresolved);
-    assert.equal(missingMap.status,422);
-    assert.match((await missingMap.json()).error,/Paragem de Teste Sem Localização/);
+    assert.equal(missingMap.status,200);
+    assert.match(missingMap.headers.get("content-type"),/application\/pdf/);
     const resolved = {...unresolved,mapCoordinates:"Paragem de Teste Sem Localização | 23.2, 113.1"};
     assert.equal((await review("preview",resolved)).status,200);
     reopened.itinerary.days[0].lunch.maps = "javascript:alert(1)";
@@ -217,7 +218,8 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     assert.equal(photoRequests, 1);
 
     const signatureModule = "src/lib/crm-email-signature.ts";
-    const signature = load(signatureModule, {}, {
+    const signatureDeps = {"./crm-precontract-documents": load("src/lib/crm-precontract-documents.ts")};
+    const signature = load(signatureModule, signatureDeps, {
         CRM_QUOTE_FIN_URL: "https://example.invalid/fin?test=1&other=2",
         CRM_QUOTE_TERMS_URL: "https://example.invalid/terms",
     });
@@ -230,7 +232,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     assert.match(signed.html, /fin\?test=1&amp;other=2/);
     assert.match(signed.text, /FIN .*https:\/\/example\.invalid\/fin/);
     assert.doesNotMatch(signature.formatCrmEmail("Olá", "pt", null, signatureCid).html, /example\.invalid\/(?:fin|terms)/);
-    assert.equal(load(signatureModule, {}, { CRM_QUOTE_FIN_URL: "https://example.invalid/fin" }).configuredQuoteDocuments(), null);
+    assert.equal(load(signatureModule, signatureDeps, { CRM_QUOTE_FIN_URL: "https://example.invalid/fin" }).configuredQuoteDocuments(), null);
 
     const recipientHelpers = load("src/lib/crm-email-recipients.ts");
     assert.deepEqual(recipientHelpers.parseEmailRecipients(" A@example.invalid; b@example.invalid\na@example.invalid "), {
@@ -273,6 +275,9 @@ function load(file, mocks = {}, env = {}, network = fetch) {
             "./crm-email-context": { emailRest: async () => [] },
             "./crm-email-templates": load("src/lib/crm-email-templates.ts"),
         }),
+        "@/lib/crm-invoice": {},
+        "@/lib/crm-invoice-template": load("src/lib/crm-invoice-template.ts"),
+        "@/lib/crm-precontract-documents": signatureDeps["./crm-precontract-documents"],
         "@/lib/crm-precontract-email": { readPrecontractTemplate: async () => null },
         "@/lib/crm-email-signature": signature,
         "@/lib/crm-email-recipients": recipientHelpers,

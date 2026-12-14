@@ -1,3 +1,4 @@
+import { review, states, uniqueTips, routeSummary } from "@/lib/itinerary-guide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "sanity";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
@@ -25,13 +26,14 @@ const fieldClass = "w-full rounded-lg border border-slate-400/45 bg-transparent 
 const buttonClass = "min-h-10 rounded-lg border border-slate-400/45 px-3 py-2 text-sm font-medium hover:border-orange-500 disabled:opacity-50";
 const emptyMeal = { nome: "", porque: "", morada: "", preco: "", maps: "" };
 
-function Field({ label, value, onChange, multiline = false, type = "text" }: {
+function Field({ label, value, onChange, multiline = false, type = "text", areaRef }: {
+    areaRef?: React.Ref<HTMLTextAreaElement>;
     label: string; value: string; onChange: (value: string) => void; multiline?: boolean; type?: string;
 }) {
     return <label className="block space-y-1 text-sm">
         <span>{label}</span>
         {multiline
-            ? <textarea className={fieldClass} value={value} rows={4} onChange={event => onChange(event.target.value)} />
+            ? <textarea ref={areaRef} className={fieldClass} value={value} rows={4} onChange={event => onChange(event.target.value)} />
             : <input className={fieldClass} type={type} value={value} onChange={event => onChange(event.target.value)} />}
     </label>;
 }
@@ -39,6 +41,12 @@ function Field({ label, value, onChange, multiline = false, type = "text" }: {
 export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, importCrmFacts, noSourceMessage, deletion }: Props) {
     const client = useClient({ apiVersion: "2024-01-18" });
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
+    const [reviewed,setReviewed]=useState<ItineraryFacts|null>(null);
+    const [crm,setCrm]=useState<ItineraryFacts|null>(null);
+    const [showIssues,setShowIssues]=useState(false);
+    const [scope,setScope]=useState("day");
+    const [requestText,setRequestText]=useState("");
+    const [suggestion,setSuggestion]=useState<ItineraryDraft["itinerary"]["days"][number]|null>(null);
     const [loaded, setLoaded] = useState(false);
     const [loadAttempt, setLoadAttempt] = useState(0);
     const [busy, setBusy] = useState("");
@@ -47,7 +55,16 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [dirty, setDirty] = useState(false);
     const [factsDirty, setFactsDirty] = useState(false);
     const [generationBusy, setGenerationBusy] = useState(false);
-    const locked = Boolean(busy || generationBusy);
+    const locked = Boolean(busy || generationBusy || suggestion);
+    const issues=useMemo(()=>draft?review(draft,crm?{...reviewed,...crm}:reviewed):[],[draft,reviewed,crm]);
+    async function check() {
+        setShowIssues(true);
+        if(!importCrmFacts)return;
+        setBusy("check");
+        try {setCrm(await importCrmFacts());setMessage("Validação concluída com os dados atuais do CRM.");}
+        catch {setMessage("Não foi possível comparar com o CRM. Revê os dados guardados.");}
+        finally {setBusy("");}
+    }
     const [edited, setEdited] = useState<string[]>([]);
     const [preview, setPreview] = useState<{url:string;blob:Blob;title:string} | null>(null);
     const [archiveChoices,setArchiveChoices] = useState<{id:string;title:string}[] | null>(null);
@@ -55,6 +72,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [archivedPreview, setArchivedPreview] = useState<Blob | null>(null);
     const [pendingArchive, setPendingArchive] = useState<ItineraryPdfPending | null>(null);
     const editorTop = useRef<HTMLDivElement>(null);
+    const destinations = useRef<HTMLTextAreaElement>(null);
     const deleting = useRef(false);
     const previewUrl = preview?.url;
     useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
@@ -111,7 +129,11 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         }
     }
 
-    async function operate(operation: "save" | "preview" | "word") {
+    async function operate(operation: "save" | "preview" | "word" | "mobile") {
+        if(operation!=="save"&&issues.length&&!showIssues){
+            setShowIssues(true);
+            if(!window.confirm("Há "+issues.length+" pontos a rever. Queres exportar mesmo assim?"))return;
+        }
         setBusy(operation);
         setMessage("");
         try {
@@ -123,14 +145,14 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 const result = await response.json().catch(() => ({}));
                 throw new Error(result.error || "Não foi possível continuar.");
             }
-            if (operation === "preview" || operation === "word") {
+            if (operation === "preview" || operation === "word" || operation==="mobile") {
                 const blob = await response.blob();
                 const url = URL.createObjectURL(blob);
                 if (operation === "preview") setPreview({url,blob,title:draft?.itinerary.title || title});
                 else {
                     const link = document.createElement("a");
                     link.href = url;
-                    link.download = `Roteiro_${safeName}.docx`;
+                    link.download = "Roteiro_"+safeName+(operation==="mobile"?".html":".docx");
                     link.click();
                     window.setTimeout(() => URL.revokeObjectURL(url),30_000);
                 }
@@ -208,7 +230,22 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         ...(draft?.itinerary.days??[]).map((item,i) => ({key:String(i),label:`Dia ${item.number} · ${item.title || item.base || "Sem título"}`,
             detail:[item.date ? item.date.slice(8,10)+"/"+item.date.slice(5,7) : "",item.base].filter(Boolean).join(" · ")})),
     ], [draft]);
+    async function propose() {
+        if(!draft||!day||day.locked||locked||factsDirty)return;
+        setBusy("revise");
+        setMessage("");
+        try {
+            const response=await studioFetch(client,"/api/generate-itinerary",{method:"POST",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({operation:"revise",draftId:id,draft,index,scope,instructions:requestText,notes})});
+            const data=await response.json();
+            if(!response.ok||!data.day||data.date!==day.date)throw new Error(data.error||"Sugestão inválida.");
+            setSuggestion({...day,...data.day});
+        }catch(reason){setMessage(reason instanceof Error?reason.message:"Não foi possível obter uma alternativa.");}
+        finally{setBusy("");}
+    }
     function selectSection(key: string) {
+        if(suggestion||busy==="revise")return;
+        setRequestText("");
         setSection(key);
         editorTop.current?.scrollIntoView?.({block:"nearest"});
     }
@@ -228,6 +265,8 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 <button type="button" className={buttonClass+" border-orange-700 bg-orange-700 text-white"} disabled={locked || !dirty} onClick={() => void operate("save")}>Guardar rascunho</button>
                 <button type="button" className={buttonClass} disabled={locked} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
                 <button type="button" className={buttonClass} disabled={locked} onClick={() => void operate("word")}>Descarregar Word</button>
+                <button type="button" className={buttonClass} disabled={locked} onClick={()=>void operate("mobile")}>Guia móvel · HTML</button>
+                <button type="button" className={buttonClass} disabled={locked} onClick={()=>showIssues?setShowIssues(false):void check()}>{showIssues?"Fechar revisão":"Validar roteiro"}{issues.length?" · "+issues.length:""}</button>
                 {preview && <a className={buttonClass+" inline-flex items-center"} href={preview.url} download={`Roteiro_${safeName}.pdf`}>Descarregar PDF</a>}
                 {(pendingArchive || ((tripId || archiveTrip) && preview && archivedPreview !== preview.blob)) && <button type="button" className={buttonClass} disabled={locked} onClick={() => void archive()}>
                     {pendingArchive ? "Concluir ligação ao CRM" : "Guardar cópia do PDF no NAS"}</button>}
@@ -242,11 +281,28 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 </label> : <button type="button" className={buttonClass} disabled={locked} onClick={()=>void loadArchiveChoices()}>Escolher viagem para guardar no NAS</button>}
             </div>}
             {message && <p role="status">{message}</p>}
+            {draft && message.includes("→ Destinos") && <button type="button" className={buttonClass} disabled={locked}
+                onClick={()=>{
+                    selectSection("cover");
+                    requestAnimationFrame(()=>{
+                        const field = destinations.current;
+                        if (!field) return;
+                        field.focus({preventScroll:true});
+                        field.scrollIntoView({block:"center"});
+                    });
+                }}>Ver destinos na capa</button>}
             {busy && <p role="status">A preparar a operação…</p>}
         </header>
         {!loaded && (message ? <button className={buttonClass} onClick={() => {setMessage("");setLoadAttempt(v=>v+1);}}>Tentar abrir novamente</button> : <p role="status">A carregar rascunho…</p>)}
-        {loaded && <ItineraryGenerationSteps id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
-            noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(importCrmFacts)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
+        {showIssues&&draft&&<div className="space-y-2 rounded-xl border border-slate-400/40 p-4">
+            <h2 className="font-bold">Revisão antes da entrega</h2>
+            <p className="text-sm">Compara datas, serviços e visitas. Confirma horários, restaurantes e preços junto dos operadores.</p>
+            {issues.length===0&&<p>Não foram detetadas inconsistências automáticas.</p>}
+            <div className="max-h-60 overflow-auto">{issues.map((issue,i)=><button type="button" disabled={locked} key={i} className="block w-full border-b border-slate-400/30 py-2 text-left text-sm underline" onClick={()=>selectSection(issue.section)}>{issue.message}</button>)}</div>
+            {importCrmFacts&&<button type="button" className={buttonClass} disabled={locked} onClick={()=>void check()}>Comparar novamente com o CRM</button>}
+        </div>}
+        {loaded && <ItineraryGenerationSteps onReviewedFacts={setReviewed} protectedDraft={draft?.itinerary.days.some(d=>d.locked)} id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
+            noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(importCrmFacts)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy||suggestion)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
             onDraft={value=>{setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");}}/>}
         {draft && <div className="grid items-start gap-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]">
             <nav aria-label="Secções do roteiro" className="hidden max-h-[72vh] space-y-1 overflow-y-auto rounded-xl border border-slate-400/30 p-2 lg:block">
@@ -265,11 +321,37 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                     </select>
                 </label>
                 <h2 className="mb-4 text-xl font-bold">{sections.find(item=>item.key===section)?.label}</h2>
-                <fieldset className="min-w-0 space-y-4" disabled={locked}>
+                {day&&<div className="mb-4 space-y-3 rounded-xl border border-slate-400/40 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-semibold">Rever só este dia</span>
+                        <button type="button" className={buttonClass} disabled={locked} onClick={()=>updateDay({locked:!day.locked})}>{day.locked?"Desbloquear dia":"Proteger dia"}</button>
+                    </div>
+                    {!day.locked&&<fieldset disabled={locked||factsDirty||Boolean(tripId&&!importCrmFacts)} className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                            <select aria-label="Parte a rever" className={fieldClass+" max-w-64"} value={scope} onChange={e=>setScope(e.target.value)}>
+                            {Object.entries({day:"Programa do dia",morning:"Manhã",afternoon:"Tarde",evening:"Noite",alternatives:"Alternativas",lunch:"Almoço",dinner:"Jantar",order:"Otimizar ordem das visitas"}).map(([v,n])=><option key={v} value={v}>{n}</option>)}
+                            </select>
+                            <button type="button" className={buttonClass} onClick={()=>void propose()}>{busy==="revise"?"A preparar…":"Pedir alternativa"}</button>
+                        </div>
+                        <input aria-label="Preferências para a alternativa" className={fieldClass} value={requestText} maxLength={800} onChange={e=>setRequestText(e.target.value)} placeholder="Ex. incluir uma visita, evitar escadas ou trocar de bairro"/>
+                        <p className="text-xs opacity-80">{factsDirty?"Guarda os dados da viagem antes de rever.":"Usa o Gemini. Podes comparar antes de aceitar. Os transportes e o alojamento mantêm-se."}</p>
+                    </fieldset>}
+                    {suggestion&&<div className="space-y-3">
+                        <h3 className="font-bold">Proposta para o dia {day.number}</h3>
+                        {(["title","overview","highlight","morning","lunch","afternoon","evening","dinner","alternatives","logistics"] as const).map(k=>{
+                            const v=suggestion[k];
+                            if(JSON.stringify(day[k])===JSON.stringify(v))return null;
+                            return <p className="whitespace-pre-line text-sm" key={k}><strong>{{title:"Título",overview:"Ritmo",highlight:"Destaque",morning:"Manhã",lunch:"Almoço",afternoon:"Tarde",evening:"Noite",dinner:"Jantar",alternatives:"Alternativas",logistics:"Logística"}[k]} · </strong>{!v?"Sem sugestão":typeof v==="string"?v:Array.isArray(v)?v.join("\n"):[v.nome,v.porque,v.morada,v.preco].filter(Boolean).join(" · ")}</p>;
+                        })}
+                        <button type="button" className={buttonClass} onClick={()=>{updateDay(suggestion);setSuggestion(null);setRequestText("");}}>Aplicar ao rascunho</button>
+                        <button type="button" className={buttonClass} onClick={()=>setSuggestion(null)}>Manter original</button>
+                    </div>}
+                </div>}
+                <fieldset className="min-w-0 space-y-4" disabled={locked||Boolean(day?.locked)}>
             {section === "cover" && <>
                 <Field label="Título" value={draft.itinerary.title} onChange={title => update({ ...draft, itinerary: { ...draft.itinerary, title } })} />
                 <Field label="Introdução" multiline value={draft.itinerary.introduction} onChange={introduction => update({ ...draft, itinerary: { ...draft.itinerary, introduction } })} />
-                <Field label="Destinos (um por linha)" multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
+                <Field label="Destinos (um por linha)" areaRef={destinations} multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
                 <details className="rounded-lg border border-slate-400/40 p-3">
                     <summary className="cursor-pointer font-medium">Coordenadas do mapa</summary>
                     <Field label="Só quando um destino não for reconhecido: Destino | latitude, longitude (ponto decimal)" multiline
@@ -277,6 +359,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                     <p className="text-sm opacity-75">Usa o mesmo nome que escreveste em Destinos. Ex.: Miyajima | 34.278, 132.306.</p>
                 </details>
                 <Field label="Dicas práticas (uma por linha)" multiline value={draft.itinerary.tips.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, tips: lines(value) } })} />
+                <button type="button" className={buttonClass} onClick={()=>update({...draft,itinerary:{...draft.itinerary,tips:uniqueTips(draft.itinerary.tips)}})}>Remover dicas repetidas</button>
+                <Field label="Contactos e assistência para o viajante" multiline value={draft.itinerary.support??""} onChange={support=>update({...draft,itinerary:{...draft.itinerary,support}})}/>
+                <p className="text-sm">Percurso na exportação · {routeSummary(draft.itinerary,draft.stays," → ")}</p>
                 <Field label="Paisagem da capa (nome do local em inglês)" value={draft.photoQueries[0]} onChange={value => updatePhoto(0, value)} />
             </>}
             {section === "stays" && <>
@@ -295,15 +380,20 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                     <Field label="Título do dia" value={day.title} onChange={title => updateDay({ title })} />
                     <Field label="Base ou percurso" value={day.base} onChange={base => updateDay({ base })} />
                 </div>
+                <Field label="Saída, esforço e regresso estimados" value={day.overview??""} onChange={overview=>updateDay({overview})}/>
+                <Field label="Link de bilhetes do dia (HTTPS)" value={day.tickets??""} onChange={tickets=>updateDay({tickets})}/>
                 <Field label="Destaque" multiline value={day.highlight} onChange={highlight => updateDay({ highlight })} />
                 {([["morning", "Manhã"], ["afternoon", "Tarde"], ["evening", "Noite"], ["alternatives", "Alternativas"]] as const).map(([key, label]) =>
                     <Field key={key} label={label + " (uma atividade por linha)"} multiline value={day[key].join("\n")} onChange={value => updateDay({ [key]: lines(value) })} />)}
                 <div className="space-y-3 rounded border border-gray-500/40 p-3">
                     <h3 className="font-semibold">Transportes do dia</h3>
                     {(day.transports ?? []).map((segment, i) => <div key={i} className="grid gap-2 rounded border border-gray-500/40 p-3">
-                        {([["route", "Transporte e percurso"], ["departure", "Partida (data e hora locais)"],
+                        <label>Estado<select value={segment.status??"suggested"} className={fieldClass} onChange={e=>updateDay({transports:day.transports?.map((t,j)=>i===j?{...t,status:e.target.value as keyof typeof states}:t)})}>
+                            {Object.entries(states).map(([v,n])=><option key={v} value={v}>{n}</option>)}
+                        </select></label>
+                        {([["duration","Duração"],["price","Preço por pessoa e moeda"],["bookingUrl","Link do operador (HTTPS)"],["route", "Transporte e percurso"], ["departure", "Partida (data e hora locais)"],
                             ["arrival", "Chegada (data e hora locais)"], ["tips", "Dicas para este transporte"]] as const).map(([key, label]) =>
-                            <Field key={key} label={label} multiline={key === "tips"} value={segment[key]} onChange={value => updateDay({
+                            <Field key={key} label={label} multiline={key === "tips"} value={segment[key]??""} onChange={value => updateDay({
                                 transports: day.transports?.map((item, j) => i === j ? { ...item, [key]: value } : item),
                             })} />)}
                         <button className={buttonClass + " justify-self-start"} onClick={() => updateDay({
@@ -327,13 +417,13 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
                             {([["nome", "Restaurante"], ["porque", "Sugestão"], ["morada", "Morada"], ["preco", "Preço"], ["maps", "Link do Google Maps"]] as const)
                                 .map(([field, title]) => <Field key={field} label={title} value={day[key]?.[field] ?? ""}
-                                    onChange={value => updateDay({ [key]: { ...(day[key] ?? emptyMeal), [field]: value } })} />)}
+                                    onChange={value => updateDay({ [key]: { ...(day[key] ?? emptyMeal), ...(field==="nome"||field==="morada"?{maps:""}:{}), [field]: value } })} />)}
                             <button className={buttonClass + " self-end"} onClick={() => updateDay({ [key]: null })}>Retirar sugestão de {label.toLowerCase()}</button>
                         </div>
                     </details>)}
                 <Field label="Pesquisa da fotografia do dia (local público em inglês)" value={draft.photoQueries[index + 1]} onChange={value => updatePhoto(index + 1, value)} />
             </>}
-            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa do dia em branco para omitir a fotografia. Para a capa, usa o nome de uma paisagem ou de um miradouro. O PDF tem espaço para até 15 imagens: a capa e até 14 fotografias dos dias, consoante os resultados disponíveis.</p>}
+            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa do dia em branco para omitir a fotografia. Para a capa, usa o nome de uma paisagem ou de um miradouro. A capa e cada dia podem ter uma fotografia diferente, conforme a licença, disponibilidade e tamanho.</p>}
                 </fieldset>
             </div>
         </div>}
