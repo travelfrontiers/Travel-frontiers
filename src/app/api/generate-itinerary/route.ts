@@ -215,7 +215,17 @@ function validatedItinerary(value: unknown, dates: string[], transitDates: strin
 
 const blockDays = 6;
 type PlanPart = ReturnType<typeof validatedItinerary>;
-type PlanRun = { key: string; parts: PlanPart[] };
+// Keep the original six-day checkpoints, including runs saved before smaller requests.
+const batchDays = 3;
+type PlanRun = { key: string; parts: PlanPart[]; pending?: PlanPart };
+
+function planProgress(run:PlanRun, total:number) {
+    return {done:run.parts.length,total,...(run.pending ? {partialDays:run.pending.dias.length} : {})};
+}
+
+function cursor(run:PlanRun) {
+    return `${run.key}:${run.parts.length}:${run.pending?.dias.length ?? 0}`;
+}
 
 function blockKey(facts: TravelFacts, title: unknown, notes: unknown) {
     return createHash("sha256").update(JSON.stringify(["plan-blocks-v1",facts,
@@ -230,6 +240,12 @@ function matchingRun(value: unknown, key: string, dates: string[]): PlanRun {
             return !Array.isArray(part?.dias) || part.dias.length !== expected.length ||
                 part.dias.some((day,i) => day.date !== expected[i]);
         })) return {key,parts:[]};
+    if (run.pending) {
+        const remaining = dates.slice(run.parts.length*blockDays,(run.parts.length+1)*blockDays);
+        const pending = run.pending.dias;
+        if (!Array.isArray(pending) || !pending.length || pending.length >= remaining.length ||
+            pending.some((day,i)=>day?.date!==remaining[i])) return {key,parts:run.parts};
+    }
     return run;
 }
 
@@ -249,6 +265,8 @@ export async function POST(request: Request) {
     catch { return NextResponse.json({ error: "Pedido inválido." }, { status: 400 }); }
     const { key, title, notes, format = "docx" } = input;
     const { operation, draftId } = input;
+    // Older clients expect a full block in a single response.
+    const shortRequests = input.batchDays===batchDays || input.batchDays===1;
     const editFacts = operation === "load-facts" || operation === "save-facts";
     const extractFacts = operation === "extract-facts";
     const renderDraft = operation === "render-draft";
@@ -265,9 +283,9 @@ export async function POST(request: Request) {
                 const stored = await privateItineraryFacts(stagedId);
                 const facts = stored === null ? null : parseStagedFacts(stored);
                 const dates = facts ? tripDates(facts.partida,facts.regresso) ?? [] : [];
-                if (facts && dates.length > blockDays) {
+                if (facts && dates.length > (shortRequests ? batchDays : blockDays)) {
                     const run = matchingRun(await privateItineraryRun(stagedId),blockKey(facts,title,notes),dates);
-                    return NextResponse.json({facts,progress:{done:run.parts.length,total:Math.ceil(dates.length/blockDays)}}, { headers: privateHeaders });
+                    return NextResponse.json({facts,progress:planProgress(run,Math.ceil(dates.length/blockDays))}, { headers: privateHeaders });
                 }
                 return NextResponse.json({ facts }, { headers: privateHeaders });
             }
@@ -367,15 +385,22 @@ ${extractedText.substring(0, 30000)}
         const fullDates = dates.slice(1, -1).filter(date => !transitDates.includes(date));
 
         const total = renderDraft && stagedId ? Math.ceil(dates.length / blockDays) : 0;
-        const split = total > 1 && stagedId;
+        const split = (total > 1 || (total===1 && shortRequests && dates.length>batchDays)) && stagedId;
         const runKey = split ? blockKey(facts,itineraryTitle,notes) : "";
         const startOver = input.restart === true;
-        const run = split && !startOver ? matchingRun(await privateItineraryRun(split),runKey,dates) : {key:runKey,parts:[]};
+        const run:PlanRun = split && !startOver ? matchingRun(await privateItineraryRun(split),runKey,dates) : {key:runKey,parts:[]};
+        const changedRun = () => NextResponse.json({error:"O progresso ou os dados desta viagem mudaram. Atualiza a página para retomar."},
+            {status:409,headers:privateHeaders});
+        if (input.continuation!==undefined && (!split || startOver || input.continuation!==cursor(run))) return changedRun();
         const blockIndex = run.parts.length;
-        const windowDates = split ? dates.slice(blockIndex*blockDays,(blockIndex+1)*blockDays) : dates;
+        const previous = run.pending ? [...run.parts,run.pending] : run.parts;
+        const blockDates = dates.slice(blockIndex*blockDays,(blockIndex+1)*blockDays);
+        const offset = run.pending?.dias.length ?? 0;
+        const size = shortRequests ? (input.batchDays===1 ? 1 : batchDays) : blockDays;
+        const windowDates = split ? blockDates.slice(offset,offset+size) : dates;
         const windowFullDates = fullDates.filter(date=>windowDates.includes(date));
-        const firstWindow = blockIndex===0;
-        const blockIntro = split ? `Esta é a parte ${blockIndex+1}/${total}. Devolve APENAS as datas ${windowDates.join(", ")} em dias. Não descartes dias nas fronteiras do bloco: só as datas de trânsito indicadas e o primeiro e último dia da viagem completa são exceções. Datas globais: ${dates[0]} a ${dates.at(-1)}. Na introdução, descreve a viagem completa. No percurso, inclui apenas localidades deste bloco. ${firstWindow ? "" : "Continua a partir de: " + run.parts.at(-1)?.dias.at(-1)?.base}.` : "";
+        const firstWindow = previous.length===0;
+        const blockIntro = split ? `Esta é a parte ${blockIndex+1}/${total}. Devolve APENAS as datas ${windowDates.join(", ")} em dias. Não descartes dias nas fronteiras do bloco: só as datas de trânsito indicadas e o primeiro e último dia da viagem completa são exceções. Datas globais: ${dates[0]} a ${dates.at(-1)}. Na introdução, descreve a viagem completa. No percurso, inclui apenas localidades deste bloco. ${firstWindow ? "" : "Continua a partir de: " + previous.at(-1)?.dias.at(-1)?.base}.` : "";
         function finalDraft(itineraryData: PlanPart) {
             const itinerary = {title:itineraryTitle,introduction:itineraryData.introducao,
                 route:itineraryData.percurso,tips:itineraryData.dicas,days:itineraryData.dias};
@@ -388,7 +413,7 @@ ${extractedText.substring(0, 30000)}
 
         stage = "plan";
         const writeModel = process.env.GEMINI_ITINERARY_WRITE_MODEL?.trim() || "gemini-4-hydrogen";
-        const priorStops=run.parts.flatMap(p=>p.dias.map(day=>({
+        const priorStops=previous.flatMap(p=>p.dias.map(day=>({
             data:day.date,base:day.base,visitas:[...day.morning,...day.afternoon,...day.evening].map(stop=>stop.slice(0,65)),
             restaurantes:[day.lunch,day.dinner].map(item=>JSON.stringify(item)?.slice(0,85))
         })));
@@ -428,11 +453,17 @@ ${notes || "Nenhuma"}
             ...(renderDraft && { model: writeModel, ...(writeModel==="gemini-4-hydrogen" && { thinkingLevel:ThinkingLevel.LOW }) }),
         })), windowDates, transitDates, allowFreeDays, stays, fullDates);
         if (split) {
+            stage = "save-progress";
             const latest = startOver ? run : matchingRun(await privateItineraryRun(split),runKey,dates);
-            const next = latest.parts.length > blockIndex ? latest : {key:runKey,parts:[...run.parts,itineraryData]};
-            if (next !== latest) await privateItineraryRun(split,JSON.stringify(next));
-            const progress = {done:next.parts.length,total};
-            return NextResponse.json({progress,...(progress.done===total ? {draft:finalDraft(assembleParts(next.parts))} : {})}, {headers:privateHeaders});
+            if (cursor(latest)!==cursor(run)) return changedRun();
+            const part = run.pending ? assembleParts([run.pending,itineraryData]) : itineraryData;
+            const next:PlanRun = part.dias.length===blockDates.length
+                ? {key:runKey,parts:[...run.parts,part]}
+                : {key:runKey,parts:run.parts,pending:part};
+            await privateItineraryRun(split,JSON.stringify(next));
+            const progress = planProgress(next,total);
+            return NextResponse.json({progress,...(next.pending ? {continuation:cursor(next)} : {}),
+                ...(progress.done===total ? {draft:finalDraft(assembleParts(next.parts))} : {})}, {headers:privateHeaders});
         }
         stage = "export";
         const itinerary = {
@@ -467,6 +498,11 @@ ${notes || "Nenhuma"}
             providerStatus: typeof providerStatus === "number" ? providerStatus : undefined,
         });
         const resumeError = "Os dados guardados foram mantidos. Podes retomar a escrita mais tarde sem repetir a extração.";
+        if (stage==="save-progress") return NextResponse.json({error:"Não foi possível confirmar a gravação. Atualiza a página para verificar o progresso antes de continuar."},
+            {status:502,headers:privateHeaders});
+        if (timedOut && stage==="plan" && renderDraft && shortRequests) return NextResponse.json({
+            code:"plan_timeout",error:"O Gemini não respondeu a tempo. Os dados e o progresso guardados mantêm-se. Clica para retomar a partir do próximo dia em falta."},
+            {status:504,headers:privateHeaders});
         if (timedOut) return NextResponse.json({ error: renderDraft ? "O Gemini não respondeu a tempo. Os dados revistos continuam guardados. Podes retomar a geração sem repetir os blocos guardados." : "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." },
             { status: 504, headers: privateHeaders });
         if (Number(providerStatus) === 429 && (stage === "facts" || stage === "plan")) {
