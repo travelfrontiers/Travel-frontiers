@@ -38,7 +38,8 @@ import { tripNextAction, type TripQuickAction } from "@/lib/crm-trip-next-action
 import CrmTripBoard from "./crm-trip-board";
 import CrmHeaderShortcuts from "./crm-header-shortcuts";
 import CrmCommissionWorkspace, { hasOpenCommission, type CommissionSort, type CommissionView } from "./crm-commission-workspace";
-import { CrmTripTabs, CrmTripPanel, type TripTab } from "./crm-trip-tabs";
+import tripStyles from "./crm-trip-tabs.module.css";
+import { CrmTripTabs, CrmTripPanel, type ReservationAction, type TripTab } from "./crm-trip-tabs";
 import { commissionStates, formatMoney, type FinanceSummary } from "@/lib/crm-finance";
 import CrmTripAlerts from "./crm-trip-alerts";
 import { bookingAlerts, passportReviewLimit, tripContextAlerts, type TripAlert } from "@/lib/crm-trip-alerts";
@@ -219,9 +220,10 @@ export default function CrmStudioTool() {
   const tripPosition = useRef<{ view: "trips" | "commissions"; top: number; left: number; target: string } | null>(null);
   const tripRestore = useRef<typeof tripPosition.current>(null);
   const [tripProposalOrigin,setTripProposalOrigin] = useState<{id: string; label: string; tab: TripTab} | null>(null);
-  const [tripItemFocus,setTripItemFocus] = useState("");
+  const [tripItemFocus,requestTripFocus] = useState<{id:string}|null>(null);
+  function setTripItemFocus(id:string) {requestTripFocus(id?{id}:null);}
   const [tripPaymentFocus,setTripPaymentFocus] = useState<{ due?: string } | undefined>(undefined);
-  const [receiptFromFlow, setReceiptFromFlow] = useState(false);
+  const [receiptRequest, setReceiptRequest] = useState<{fromFlow:boolean}|null>(null);
   const returnScroll = useRef<{ top: number; left: number } | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [documents, setDocuments] = useState<ClientDocument[]>([]);
@@ -562,10 +564,34 @@ export default function CrmStudioTool() {
   function openTrip(id: string, tab: TripTab = "summary", taskId?: string, backTo: "trips"|"commissions" = "trips") {
     if (view === backTo && focused?.type !== "trip") captureTripPosition(id, backTo);
     else if (view !== "proposals" && focused?.type !== "trip") tripPosition.current = null;
-    setTripItemFocus(""); setTripPaymentFocus(undefined); setReceiptFromFlow(false);
+    setTripItemFocus(""); setTripPaymentFocus(undefined); setReceiptRequest(null);
     setTripListView(backTo);
-    setSelected(null); setError(""); setTripTab(tab); setVisitedFinance(tab === "payments" || tab === "commission");
+    setSelected(null); setError(""); setTripTab(tab); setVisitedFinance(tab === "payments" || tab === "commission" || (focused?.type==="trip" && focused.id===id && visitedFinance));
     goToView("trips"); setFocused({ type: "trip", id, taskId });
+  }
+  function showSection(tab:TripTab, target?:string) {
+    if (focused?.type!=="trip") return;
+    setTripPaymentFocus(undefined);
+    setReceiptRequest(null);
+    setTripItemFocus(target || focused.id+"-panel-"+tab);
+    setTripTab(tab);
+    if(tab==="payments"||tab==="commission") setVisitedFinance(true);
+  }
+  function reservationShortcut(id:string, action:ReservationAction) {
+    const tab=action==="receipt"?"payments":action==="ocr"?"services":"documents";
+    if(focused?.type==="trip"&&focused.id===id) showSection(tab);
+    else openTrip(id,tab);
+    if(action==="receipt") setReceiptRequest({fromFlow:false});
+    if(action==="ocr") setTripItemFocus("trip-ocr-"+id);
+  }
+  function flowStep(trip:Trip) {
+    const sent=(key:string)=>flowMessages?.some(m=>m.trip_id===trip.id && m.template_key===key && m.state==="sent");
+    if(flowMessages && !sent("precontract")) return {label:"Rever email pré-contratual",anchor:"trip-precontract-"+trip.id};
+    if(flowMessages && Number(financeByTrip.get(trip.id)?.customer_net)>0) {
+      if(!sent("booking")) return {label:"Rever email pós-contratual",anchor:"trip-booking-"+trip.id};
+      if(!trip.tasks.some(t=>t.id===deliveryTaskId(trip.id)&&t.completed)) return {label:"Preparar ou entregar roteiro",anchor:"trip-itinerary-"+trip.id};
+    }
+    return {label:"Consultar acompanhamento da reserva",anchor:"reservation-flow-"+trip.id};
   }
   function openFinance(tripId: string) {
     if (tripId) { openTrip(tripId, "payments"); return; }
@@ -617,11 +643,17 @@ export default function CrmStudioTool() {
     }
   }
   useEffect(() => {
-    if (!tripItemFocus) return;
-    const node = document.getElementById(tripItemFocus);
-    if (!node) return;
-    node.focus({preventScroll:true}); node.scrollIntoView({block:"center"});
-  }, [tripItemFocus,tripTab,focused]);
+    if (!tripItemFocus || loading || focused?.type!=="trip") return;
+    const panel=document.getElementById(focused.id+"-panel-"+tripTab);
+    if(!panel) return;
+    const requested=document.getElementById(tripItemFocus.id);
+    const node=requested && panel.contains(requested) ? requested : panel;
+    if(node instanceof HTMLDetailsElement) node.open=true;
+    const target=node instanceof HTMLDetailsElement ? node.querySelector("summary") : node;
+    target?.focus({preventScroll:true});
+    const top=node.getBoundingClientRect().top;
+    if(node!==panel || top<90 || top>window.innerHeight*0.55) node.scrollIntoView({block:"start"});
+  }, [tripItemFocus,tripTab,focused,loading]);
   function newProposal(context: EntityContext) { setSelected(null);setProposalId("");setProposalStatusFilter("");setProposalTripId("");setProposalContext(context);goToView("proposals"); }
   function proposalFromRequest(lead: Lead, proposalId = "") {
     const origin = { id: lead.id, label: [lead.full_name, lead.destination].filter(Boolean).join(" · "),
@@ -664,9 +696,9 @@ export default function CrmStudioTool() {
   }
 
   function showHistory(context: EntityContext | null) {setSelected(null);setActivityContext(context);goToView("activity");}
-  useEffect(()=>{if(!focused||loading||focused.type==="client"||tripItemFocus||tripPaymentFocus)return;const id=focused.taskId?"task-title-"+focused.taskId:focused.type+"-"+focused.id;
-    const element=document.getElementById(id);if(element){element.scrollIntoView({behavior:"smooth",block:"center"});element.focus({preventScroll:true});}
-  },[focused,loading]);
+  useEffect(()=>{if(!focused||loading||focused.type==="client"||(focused.type==="trip"&&(tripItemFocus||tripPaymentFocus||receiptRequest)))return;const id=focused.taskId?"task-title-"+focused.taskId:focused.type+"-"+focused.id;
+    const element=document.getElementById(id);if(element){element.scrollIntoView({block:focused.type==="trip"&&!focused.taskId?"start":"center"});element.focus({preventScroll:true});}
+  },[focused,loading,tripItemFocus,tripPaymentFocus,receiptRequest]);
   async function resetTemplateTask(taskId:string){setSaving(true);setError("");try{const r=await authorizedFetch("/api/crm/checklist-templates",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"reset_task",task_id:taskId})}),d=await r.json();if(!r.ok)throw new Error(d.error);await reloadTrips();}catch(c){setError(c instanceof Error?c.message:"Não foi possível retomar o automatismo.");}finally{setSaving(false);}}
 
   function applySavedLead(previous: Lead, savedLead: Lead) {
@@ -1252,6 +1284,7 @@ export default function CrmStudioTool() {
     dates: [trip.departure_date, trip.return_date].filter((date): date is string => Boolean(date)).map(dateLabel).join(" – ") || "Por definir",
     operator: trip.operator || "—", reference: trip.reference || "", flightLocators: flightLocatorSummary(trip.services),
     status: trip.archived_at ? "Arquivada" : tripStatuses.find(status=>status.id===trip.status)?.label || trip.status,
+    canPay:!trip.archived_at && trip.status!=="cancelled" && financeByTrip.get(trip.id)?.total_amount!=null,
     currency: trip.currency, total: trip.total_amount, gross: trip.gross_price ?? trip.total_amount, net: trip.net_price ?? null, finance: financeByTrip.get(trip.id),
     next: tripAlertsForList.has(trip.id) && !trip.archived_at && !["cancelled","completed"].includes(trip.status)
       ? tripNextAction(today, financeListStatus === "ready" ? financeByTrip.get(trip.id) : undefined, tripAlertsForList.get(trip.id)!) : undefined,
@@ -1654,31 +1687,39 @@ export default function CrmStudioTool() {
           {trips.length === 0 ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Ainda não há viagens. Podes converter um pedido ganho ou adicionar uma viagem a um cliente.</p> :
             boardVisible ? <CrmTripBoard items={tripBoardItems} stages={tripStatuses} busy={saving}
               onMove={(id, status) => void moveTrip(id, status)} onOpen={openTrip} onAlert={openTarget}
-              onProposals={openTripProposals} onQuickAction={openTripQuickAction} /> : <CrmTripList mode="trips" onOpen={id=>openTrip(id)} onQuickAction={openTripQuickAction} items={tripItems} />}
+              onProposals={openTripProposals} onShortcut={reservationShortcut} onQuickAction={openTripQuickAction} /> : <CrmTripList mode="trips" onOpen={openTrip} onShortcut={reservationShortcut} onQuickAction={openTripQuickAction} items={tripItems} />}
           </>)}
           {focused?.type === "trip" && !trips.some(trip=>trip.id===focused.id) && <p role="status" className="text-sm text-slate-600">Não foi possível encontrar esta viagem. <button className="underline" type="button" onClick={()=>setFocused(null)}>Ver viagens</button></p>}
           {focused?.type === "trip" && trips.filter(trip=>trip.id===focused.id).map((trip) => <article id={"trip-"+trip.id} tabIndex={-1} key={trip.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-            <button type="button" className="mb-4 text-sm font-semibold text-orange-800 underline" onClick={returnToTrips}>{tripListView==="commissions"?"Voltar a Comissões":"Voltar a Viagens"}</button>
-            <header className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <button type="button" className="mb-1 text-xs font-semibold text-orange-800 hover:underline" onClick={returnToTrips}>← {tripListView==="commissions"?"Voltar a Comissões":"Voltar a Viagens"}</button>
+            <header className="mb-3 flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="break-words text-sm font-semibold text-orange-800">{tripClientName(trip, clients, leads)}{trip.reference ? ` · Reserva ${trip.reference}` : ""}</p>
+                <p className="break-words text-sm font-semibold text-orange-800">{tripClientName(trip, clients, leads)}</p>
                 <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
                   <h3 className="mt-1 break-words text-xl font-bold">{trip.destination || "Destino por definir"}</h3>
                   <details key={trip.id + ":" + trip.destination} className="text-sm">
-                    <summary className="cursor-pointer font-semibold text-orange-800 underline">Editar nome</summary>
+                    <summary className="cursor-pointer text-xs font-semibold text-orange-800 underline">Editar nome</summary>
                     <form className="my-2 flex flex-wrap items-end gap-2" onSubmit={event=>saveTripLabel(event, trip, "destination")}>
                       <label>Nome da viagem<input name="destination" defaultValue={trip.destination || ""} required pattern=".*\S.*" maxLength={240} className={inputClass} /></label>
                       <button type="submit" disabled={saving} className={archiveButton}>Guardar nome</button>
                     </form>
                   </details>
                 </div>
-                <p className="text-sm text-slate-600">{[trip.departure_date, trip.return_date].filter((d): d is string => Boolean(d)).map(dateLabel).join(" – ")} · {tripStatuses.find(status => status.id === trip.status)?.label}</p>
-                {trip.reference && <CopyClientField value={trip.reference} label="localizador" />}
-                {flightLocatorSummary(trip.services) && <button type="button" onClick={() => setTripTab("flights")} className="mt-1 text-left text-sm font-semibold underline">Localizador dos voos (PNR) · {flightLocatorSummary(trip.services)}</button>}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
+                  <span>{[trip.departure_date, trip.return_date].filter((d): d is string => Boolean(d)).map(dateLabel).join(" – ")||"Datas por definir"}</span>
+                  <span>{tripStatuses.find(status => status.id === trip.status)?.label}</span>
+                  {trip.reference && <span className="inline-flex min-w-0 items-center gap-2"><strong className="break-all">{trip.reference}</strong><CopyClientField value={trip.reference} label="localizador" /></span>}
+                </div>
+                {flightLocatorSummary(trip.services) && <button type="button" onClick={() => showSection("flights")} className="mt-1 text-left text-xs font-semibold underline">PNR · {flightLocatorSummary(trip.services)}</button>}
                 {trip.archived_at && <p className="text-sm text-slate-500">Arquivada</p>}
               </div>
+              <div className={tripStyles.tools}>
+                {!trip.archived_at && trip.status!=="cancelled" && financeByTrip.get(trip.id)?.total_amount!=null &&
+                  <button type="button" className="min-h-10 rounded-xl bg-orange-800 px-3 py-2 text-sm font-semibold text-white" onClick={()=>reservationShortcut(trip.id,"receipt")}>+ Pagamento</button>}
+                <button type="button" className={archiveButton+" min-h-10"} onClick={()=>reservationShortcut(trip.id,"ocr")}>Importar por OCR</button>
+                <button type="button" className={archiveButton+" min-h-10"} onClick={()=>showSection("summary","trip-editor-"+trip.id)}>Editar reserva</button>
               <details className="text-sm">
-                <summary className="min-h-11 cursor-pointer rounded-xl border border-slate-200 px-3 py-2.5 font-semibold">Ações da viagem</summary>
+                <summary className="min-h-10 cursor-pointer rounded-xl border border-slate-200 px-3 py-2 font-semibold">Mais ações</summary>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {trip.client_id && <button type="button" className={archiveButton} onClick={()=>openTarget({type:"client",id:trip.client_id!})}>Ficha do cliente</button>}
                   {trip.lead_id && <button type="button" className={archiveButton} onClick={()=>openTarget({type:"lead",id:trip.lead_id!})}>Pedido de origem</button>}
@@ -1690,40 +1731,35 @@ export default function CrmStudioTool() {
                   {protectedDelete===trip.id&&<button type="button" disabled={saving} onClick={()=>void deleteTrip(trip,true)} className="rounded-full bg-red-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">Apagar definitivamente</button>}
                 </div>
               </details>
+              </div>
             </header>
-            <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {([{label:"Total a cobrar",value:financeByTrip.get(trip.id)?.payable_total,tab:"payments"},{label:"Já recebido",value:financeByTrip.get(trip.id)?.customer_net,tab:"payments"},{label:"Saldo do cliente",value:financeByTrip.get(trip.id)?.balance,tab:"payments"},{label:"Comissão da reserva",value:financeByTrip.get(trip.id)?.commission_confirmed??financeByTrip.get(trip.id)?.commission_expected,tab:"commission"}] as const).map(item=><button type="button" key={item.label} onClick={()=>{setTripTab(item.tab);setVisitedFinance(true);}} className="rounded-xl border border-slate-200 px-3 py-2 text-left hover:border-orange-500"><span className="block text-xs text-slate-500">{item.label} ↗</span><strong className="block text-base tabular-nums">{formatMoney(item.value??null,trip.currency)}</strong></button>)}
+            <div className="mb-2 grid grid-cols-2 gap-1 rounded-xl bg-slate-50 p-1 sm:grid-cols-4">
+              {([{label:"Total a cobrar",value:financeByTrip.get(trip.id)?.payable_total,tab:"payments"},{label:"Já recebido",value:financeByTrip.get(trip.id)?.customer_net,tab:"payments"},{label:"Saldo do cliente",value:financeByTrip.get(trip.id)?.balance,tab:"payments"},{label:"Comissão da reserva",value:financeByTrip.get(trip.id)?.commission_confirmed??financeByTrip.get(trip.id)?.commission_expected,tab:"commission"}] as const).map(item=><button type="button" key={item.label} onClick={()=>showSection(item.tab)} className="min-w-0 break-words rounded-lg px-2 py-1.5 text-left hover:bg-white"><span className="block text-xs text-slate-500">{item.label} ↗</span><strong className="block text-sm tabular-nums sm:text-base">{formatMoney(item.value??null,trip.currency)}</strong></button>)}
             </div>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <button type="button" className={archiveButton} onClick={()=>setTripTab("services")}>Ler serviços por OCR</button>
-              <button type="button" className={archiveButton} onClick={()=>setTripTab("communications")}>Comunicações e roteiro</button>
-              <button type="button" className={archiveButton} onClick={()=>setTripTab("posttrip")}>Pós-viagem</button>
-              <button type="button" className={archiveButton} onClick={()=>setTripTab("tasks")}>Tarefas · {trip.tasks.filter(task=>!task.completed).length} pendentes</button>
-              <button type="button" className={archiveButton} onClick={()=>setTripTab("travelers")}>Viajantes · {new Set([trip.client_id,...(trip.client_ids||[])].filter(Boolean)).size}</button>
-            </div>
-            <CrmTripTabs id={trip.id} active={tripTab} onChange={tab => {
-              setTripItemFocus(""); setTripPaymentFocus(undefined); setReceiptFromFlow(false); setTripTab(tab);
-              if (tab === "payments" || tab === "commission") setVisitedFinance(true);
-            }} />
+            <div className={tripStyles.workspace}>
+            <CrmTripTabs id={trip.id} active={tripTab} onChange={showSection} label={trip.reference||trip.destination||"Reserva"}
+              counts={{
+                travelers:new Set([trip.client_id,...(trip.client_ids||[])].filter(Boolean)).size,
+                tasks:trip.tasks.filter(task=>!task.completed).length,
+                flights:trip.services.filter(s=>s.service_type==="flight").length,
+                hotels:trip.services.filter(s=>s.service_type==="accommodation").length,
+                insurance:trip.services.filter(isAdditionalInsurance).length,
+              }} />
+            <div className={tripStyles.content}>
             <CrmTripPanel id={trip.id} tab="summary" active={tripTab}>
             {!trip.archived_at && trip.status !== "cancelled" &&
-              <CrmTripAlerts finance={financeByTrip.get(trip.id)} flowAction={flowMessages === null ? "Consultar acompanhamento da reserva"
-                : !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "precontract" && m.state === "sent") ? "Rever email pré-contratual"
-                : Number(financeByTrip.get(trip.id)?.customer_net) > 0 && !flowMessages.some(m => m.trip_id === trip.id && m.template_key === "booking" && m.state === "sent") ? "Rever email pós-contratual"
-                : Number(financeByTrip.get(trip.id)?.customer_net) > 0 && !trip.tasks.some(t => t.id === deliveryTaskId(trip.id) && t.completed) ? "Preparar ou entregar roteiro"
-                : "Consultar acompanhamento da reserva"} returned={trip.status === "completed" || Boolean(trip.return_date && trip.return_date < today)} onFollowUp={() => setTripTab("posttrip")} onReview={() => setTripTab("communications")} active={tripTab === "summary"} tripId={trip.id} today={today} authorizedFetch={authorizedFetch} onOpen={openTarget}
+              <CrmTripAlerts finance={financeByTrip.get(trip.id)} flowAction={flowStep(trip).label}
+                returned={trip.status === "completed" || Boolean(trip.return_date && trip.return_date < today)}
+                onFollowUp={() => showSection("posttrip")} onReview={() => showSection("communications",flowStep(trip).anchor)} active={tripTab === "summary"} tripId={trip.id} today={today} authorizedFetch={authorizedFetch} onOpen={openTarget}
                 localAlerts={[...bookingAlerts(trip, today, tripClock), ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents, today), followUpForTrip(trip, leads))]}/>}
 
-            <TripProgress trip={trip} finance={financeByTrip.get(trip.id)} messages={flowMessages} open={tab=>{
-              if(tab==="payments"||tab==="commission")setVisitedFinance(true);
-              setTripTab(tab);
-            }}/>
+            <TripProgress trip={trip} finance={financeByTrip.get(trip.id)} messages={flowMessages} open={showSection}/>
             {!trip.archived_at&&trip.status!=="cancelled"&&trip.status!=="completed"&&<CancellationReview key={trip.id} id={trip.id} currency={trip.currency}
               travelers={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))} services={trip.services}
-              authorizedFetch={authorizedFetch} open={tab=>{if(tab==="payments"||tab==="commission")setVisitedFinance(true);setTripTab(tab);}}/>}
+              authorizedFetch={authorizedFetch} open={showSection}/>}
             <details className="mb-4"><summary className="cursor-pointer text-sm font-semibold">Ver detalhe da reserva</summary>
             <TripPrices gross={trip.gross_price ?? trip.total_amount} net={trip.net_price ?? null} currency={trip.currency}
-              onCommission={() => { setTripTab("commission"); setVisitedFinance(true); }} />
+              onCommission={() => showSection("commission")} />
             <dl className="mb-4 grid gap-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
               <div><dt className="text-slate-600">Datas</dt><dd>{[trip.departure_date, trip.return_date].filter((value): value is string => Boolean(value)).map(dateLabel).join(" – ") || "Por definir"}</dd></div>
               <div><dt className="text-slate-600">Operador</dt><dd>{trip.operator || "Por definir"}</dd></div>
@@ -1731,9 +1767,9 @@ export default function CrmStudioTool() {
               {financeByTrip.get(trip.id) && <div><dt className="text-slate-600">Saldo do cliente</dt><dd>{formatMoney(financeByTrip.get(trip.id)!.balance, trip.currency)}</dd></div>}
               <div><dt className="text-slate-600">Estado</dt><dd>{tripStatuses.find(status => status.id === trip.status)?.label}</dd></div>
               <div><dt className="text-slate-600">Total da reserva</dt><dd><button type="button" className="min-h-11 font-semibold underline"
-                onClick={() => { setTripTab("payments"); setVisitedFinance(true); }}>{formatMoney(financeByTrip.get(trip.id)?.total_amount ?? trip.total_amount, trip.currency)}</button></dd></div>
+                onClick={() => showSection("payments")}>{formatMoney(financeByTrip.get(trip.id)?.total_amount ?? trip.total_amount, trip.currency)}</button></dd></div>
               <TripInsurancePrices services={trip.services} reservation={financeByTrip.get(trip.id)?.total_amount ?? trip.total_amount}
-                currency={trip.currency} onInsurance={() => setTripTab("insurance")} />
+                currency={trip.currency} onInsurance={() => showSection("insurance")} />
             </dl>
             </details>
             <details key={trip.id + ":" + trip.reference} open={!trip.reference} className="mb-4 rounded-xl border border-slate-200 p-4">
@@ -1772,15 +1808,15 @@ export default function CrmStudioTool() {
             <CrmTripPanel id={trip.id} tab={tripTab === "commission" ? "commission" : "payments"} active={tripTab}>
               {visitedFinance && <FinanceTrip authorizedFetch={authorizedFetch} tripId={trip.id}
                 section={tripTab === "commission" ? "commission" : "payments"} scheduleFocus={tripTab === "payments" ? tripPaymentFocus : undefined}
-                receiptFocus={tripTab === "payments" && receiptFromFlow}
-                onBackToReservation={tripTab === "payments" && receiptFromFlow ? () => {setReceiptFromFlow(false);setTripTab("communications");} : undefined}
-                onOpenServices={()=>setTripTab("services")} theme={theme} onChanged={refreshAfterFinance}/>}
+                receiptFocus={tripTab === "payments" ? receiptRequest : null}
+                onBackToReservation={tripTab === "payments" && receiptRequest?.fromFlow ? () => showSection("communications","reservation-flow-"+trip.id) : undefined}
+                onOpenServices={()=>showSection("services")} theme={theme} onChanged={refreshAfterFinance}/>}
             </CrmTripPanel>
             {tripTab !== "commission" && <CrmTripPanel id={trip.id} tab="commission" active={tripTab}>{null}</CrmTripPanel>}
             {tripTab === "commission" && <CrmTripPanel id={trip.id} tab="payments" active={tripTab}>{null}</CrmTripPanel>}
             <CrmTripPanel id={trip.id} tab="posttrip" active={tripTab}>
               <CrmPostTrip key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} followup={
-              trip.tasks.some(t=>t.title===contactTask)?<button type="button" className={archiveButton} onClick={()=>setTripTab("tasks")}>Ver tarefa de contacto</button>:
+              trip.tasks.some(t=>t.title===contactTask)?<button type="button" className={archiveButton} onClick={()=>showSection("tasks")}>Ver tarefa de contacto</button>:
               <form onSubmit={event=>addTask(event,trip)}><input type="hidden" name="title" value={contactTask}/><input type="hidden" name="due_date" value={today}/><button disabled={saving} className={archiveButton}>Agendar contacto para hoje</button></form>
             }/>
             </CrmTripPanel>
@@ -1792,7 +1828,7 @@ export default function CrmStudioTool() {
                     invoiceClients={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))}
                     onUploaded={()=>setInvoiceRevision(n=>n+1)} />
                 </details>}
-                <CrmInvoices revision={invoiceRevision} key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"} onOpenDocuments={()=>setTripTab("documents")}/>
+                <CrmInvoices revision={invoiceRevision} key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"} onOpenDocuments={()=>showSection("documents")}/>
               </div>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="travelers" active={tripTab}>
@@ -1810,23 +1846,13 @@ export default function CrmStudioTool() {
                 </div>;
               })}
             </div>
-            <button type="button" className={archiveButton + " min-h-11"} onClick={() => {
-              const editor = document.getElementById("trip-editor-" + trip.id) as HTMLDetailsElement | null;
-              setTripTab("summary");
-              if (editor) {
-                editor.open = true;
-                requestAnimationFrame(() => { editor.querySelector("summary")?.focus(); editor.scrollIntoView({ block: "start" }); });
-              }
-            }}>Editar viajantes</button>
+            <button type="button" className={archiveButton + " min-h-11"} onClick={()=>showSection("summary","trip-editor-"+trip.id)}>Editar viajantes</button>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="documents" active={tripTab}>
             {!trip.archived_at && trip.status !== "cancelled" && Number(financeByTrip.get(trip.id)?.customer_net) > 0 &&
               <div className="mb-3 rounded-xl bg-slate-50 p-4 text-sm">
                 {trip.tasks.some(task => task.id === deliveryTaskId(trip.id) && task.completed) ? "Roteiro entregue ao cliente" :
-                  <button type="button" className="min-h-11 font-semibold underline" onClick={() => {
-                    setTripTab("communications");
-                    requestAnimationFrame(() => document.getElementById("reservation-flow-" + trip.id)?.scrollIntoView({block:"start"}));
-                  }}>Roteiro por entregar · Abrir acompanhamento</button>}
+                  <button type="button" className="min-h-11 font-semibold underline" onClick={()=>showSection("communications","trip-itinerary-"+trip.id)}>Roteiro por entregar · Abrir acompanhamento</button>}
               </div>}
             {sourceBooking?.trip===trip.id&&!trip.archived_at&&trip.status!=="cancelled"&&<section id="linked-booking-review" className="my-3">
               <button className={archiveButton} type="button" onClick={()=>setSourceBooking(null)}>Fechar leitura</button>
@@ -1838,7 +1864,7 @@ export default function CrmStudioTool() {
                 requestAnimationFrame(()=>document.getElementById("linked-booking-review")?.scrollIntoView({block:"start"}));
               }} authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference || trip.destination || "Viagem"} includeProposalFiles
               invoiceClients={!trip.archived_at && trip.status !== "cancelled" ? clients.filter(client => client.id === trip.client_id || (trip.client_ids || []).includes(client.id)) : undefined}
-              onOpenInvoiceEmail={()=>setTripTab("billing")} initialFile={pdfToArchive?.tripId === trip.id ? pdfToArchive.file : null} onUploaded={file => {setPdfToArchive(null);if(file.invoice_client_id)setInvoiceRevision(n=>n+1)}} />
+              onOpenInvoiceEmail={()=>showSection("billing")} initialFile={pdfToArchive?.tripId === trip.id ? pdfToArchive.file : null} onUploaded={file => {setPdfToArchive(null);if(file.invoice_client_id)setInvoiceRevision(n=>n+1)}} />
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="history" active={tripTab}>
               {tripTab === "history" && <CrmActivity authorizedFetch={authorizedFetch}
@@ -1867,16 +1893,14 @@ export default function CrmStudioTool() {
               delivered={trip.tasks.some(t=>t.completed && t.id===deliveryTaskId(trip.id))}
               messages={flowMessages?.filter(m=>m.trip_id===trip.id) ?? null} authorizedFetch={authorizedFetch}
               onUpdated={async()=>{await Promise.all([loadFlow(),reloadTrips()]);}}
-              onPayment={()=>{setTripPaymentFocus(undefined);setReceiptFromFlow(financeListStatus === "ready");setTripTab("payments");setVisitedFinance(true);}}
-              onBilling={()=>setTripTab("billing")} onProposals={()=>openTripProposals(trip.id)}/>}
+              onPayment={()=>{showSection("payments");if(financeListStatus==="ready")setReceiptRequest({fromFlow:true});}}
+              onBilling={()=>showSection("billing")} onProposals={()=>openTripProposals(trip.id)}/>}
             <div className="mb-4 flex flex-wrap gap-2">
               <button type="button" className={archiveButton} onClick={()=>{setCalendarKind("");setCalendarDay(trip.departure_date || "");goToView("calendar");}}>Abrir calendário</button>
-              <button type="button" className={archiveButton} onClick={()=>setTripTab("summary")}>Consultar alertas no resumo</button>
-              <button type="button" className={archiveButton} onClick={()=>setTripTab("tasks")}>Ver tarefas da viagem</button>
               {!trip.archived_at && trip.status!=="cancelled" && (() => {
                 const finance=financeByTrip.get(trip.id);
                 return finance && hasOpenCommission(finance) && <button type="button" className={archiveButton+" text-amber-800"}
-                  onClick={()=>{setVisitedFinance(true);setTripTab("commission");}}>Ver comissão por receber</button>;
+                  onClick={()=>showSection("commission")}>Ver comissão por receber</button>;
               })()}
             </div>
             <CrmEmailPanel onSent={loadFlow} authorizedFetch={authorizedFetch} scope="trip" id={trip.id} recipientRevision={trip.client_ids?.join(",") ?? trip.client_id ?? ""} />
@@ -1885,12 +1909,12 @@ export default function CrmStudioTool() {
               <CrmTripInsurance completed={trip.status==="completed"} key={trip.id} tripId={trip.id} services={trip.services.filter(isAdditionalInsurance)} title={trip.reference || trip.destination || "Viagem"} authorizedFetch={authorizedFetch} onChanged={refreshAfterFinance}/>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="services" active={tripTab}>
-            <CrmExistingTripPdf key={trip.id} tripId={trip.id} tripDates={trip} finance={financeByTrip.get(trip.id)} authorizedFetch={authorizedFetch}
+            <CrmExistingTripPdf anchorId={"trip-ocr-"+trip.id} key={trip.id} tripId={trip.id} tripDates={trip} finance={financeByTrip.get(trip.id)} authorizedFetch={authorizedFetch}
               onServicesImported={reloadTrips} onTotalSaved={refreshAfterFinance} />
             <h4 className="mt-5 border-t border-slate-200 pt-5 text-sm font-semibold">Serviços e reservas</h4>
             <p className="mb-3 mt-2 text-sm text-slate-600">Quando o documento indica PVP ou NET e moeda, revê a sugestão em Valores e estado. Só os valores confirmados são guardados.</p>
             <CrmServiceFinanceSummary tripId={trip.id} currency={trip.currency} contracted={trip.total_amount} services={trip.services} authorizedFetch={authorizedFetch}/>
-            {trip.services.length > 0 && <div className="mt-3 space-y-3">{trip.services.filter(service => !["flight", "accommodation"].includes(service.service_type) && !isAdditionalInsurance(service)).map((service) => <section key={service.id} className="space-y-2"><form onSubmit={(event) => saveTripService(event, trip, service)} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2"><label className="space-y-1 text-xs font-semibold text-slate-600">Tipo<select name="service_type" defaultValue={service.service_type} className={inputClass}>{Object.entries(tripServiceTypeLabels).filter(([key]) => !["flight", "accommodation"].includes(key)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="space-y-1 text-xs font-semibold text-slate-600">Serviço<input name="title" required maxLength={240} defaultValue={service.title} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fornecedor<input name="provider" maxLength={160} defaultValue={service.provider || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Referência do serviço<input name="reference" maxLength={100} defaultValue={service.reference || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Início<input name="starts_on" type="date" defaultValue={service.starts_on || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fim<input name="ends_on" type="date" defaultValue={service.ends_on || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600 sm:col-span-2">Detalhes<textarea name="details" rows={2} maxLength={4000} defaultValue={service.details || ""} className={inputClass} /></label><div className="sm:col-span-2 flex gap-2"><button disabled={saving} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">Guardar serviço</button><button type="button" disabled={saving} onClick={() => void deleteTripService(trip, service)} className="rounded-full border border-slate-300 px-4 py-2 text-xs text-slate-600">Remover</button></div></form>
+            {trip.services.length > 0 && <div className="mt-3 space-y-3">{trip.services.filter(service => !["flight", "accommodation"].includes(service.service_type) && !isAdditionalInsurance(service)).map((service) => <section key={service.id} tabIndex={-1} id={"crm-trip-service-"+service.id} className="space-y-2"><form onSubmit={(event) => saveTripService(event, trip, service)} className="grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2"><label className="space-y-1 text-xs font-semibold text-slate-600">Tipo<select name="service_type" defaultValue={service.service_type} className={inputClass}>{Object.entries(tripServiceTypeLabels).filter(([key]) => !["flight", "accommodation"].includes(key)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="space-y-1 text-xs font-semibold text-slate-600">Serviço<input name="title" required maxLength={240} defaultValue={service.title} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fornecedor<input name="provider" maxLength={160} defaultValue={service.provider || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Referência do serviço<input name="reference" maxLength={100} defaultValue={service.reference || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Início<input name="starts_on" type="date" defaultValue={service.starts_on || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fim<input name="ends_on" type="date" defaultValue={service.ends_on || ""} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600 sm:col-span-2">Detalhes<textarea name="details" rows={2} maxLength={4000} defaultValue={service.details || ""} className={inputClass} /></label><div className="sm:col-span-2 flex gap-2"><button disabled={saving} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">Guardar serviço</button><button type="button" disabled={saving} onClick={() => void deleteTripService(trip, service)} className="rounded-full border border-slate-300 px-4 py-2 text-xs text-slate-600">Remover</button></div></form>
               <CrmServiceFinanceEditor tripId={trip.id} service={service} authorizedFetch={authorizedFetch} onChanged={reloadTrips}/>
               </section>)}</div>}
             <form onSubmit={(event) => saveTripService(event, trip)} className="mt-3 grid gap-3 rounded-xl border border-dashed border-slate-300 p-4 sm:grid-cols-2"><label className="space-y-1 text-xs font-semibold text-slate-600">Tipo<select name="service_type" defaultValue="transfer" className={inputClass}>{Object.entries(tripServiceTypeLabels).filter(([key]) => !["flight", "accommodation"].includes(key)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="space-y-1 text-xs font-semibold text-slate-600">Serviço *<input name="title" required maxLength={240} className={inputClass} placeholder="Ex.: voo de ida" /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fornecedor<input name="provider" maxLength={160} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Referência do serviço<input name="reference" maxLength={100} className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Início<input name="starts_on" type="date" className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600">Fim<input name="ends_on" type="date" className={inputClass} /></label><label className="space-y-1 text-xs font-semibold text-slate-600 sm:col-span-2">Detalhes<textarea name="details" rows={2} maxLength={4000} className={inputClass} /></label><div className="sm:col-span-2"><button disabled={saving} className="rounded-full border border-orange-800 px-4 py-2 text-xs font-semibold text-orange-800 disabled:opacity-60">Adicionar serviço</button></div></form>
@@ -1910,6 +1934,8 @@ export default function CrmStudioTool() {
             <details className="mt-3"><summary className="cursor-pointer text-sm font-semibold">Aplicar template de checklist</summary><CrmTripTemplatePicker authorizedFetch={authorizedFetch} tripId={trip.id} onChanged={reloadTrips}/></details>
             <form onSubmit={(event) => addTask(event, trip)} className="mt-4 grid gap-2 sm:grid-cols-[1fr_160px_auto]"><label className="sr-only" htmlFor={`new-task-${trip.id}`}>Nova tarefa</label><input id={`new-task-${trip.id}`} name="title" required maxLength={240} placeholder="Adicionar tarefa à checklist" className={inputClass} /><label className="sr-only" htmlFor={`new-task-date-${trip.id}`}>Prazo da nova tarefa</label><input id={`new-task-date-${trip.id}`} name="due_date" type="date" className={inputClass} /><button disabled={saving} className="rounded-full bg-orange-800 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-900 disabled:opacity-60">Adicionar</button></form>
             </CrmTripPanel>
+            </div>
+            </div>
           </article>)}
         </>}
 
@@ -2016,38 +2042,50 @@ function tripClientName(trip: Trip, clients: Client[], leads: Lead[]) {
 
 
 function TripProgress({trip,finance,messages,open}:{
-  trip:Trip;finance?:FinanceSummary;messages:FlowEmail[]|null;open:(tab:TripTab)=>void
+  trip:Trip;finance?:FinanceSummary;messages:FlowEmail[]|null;open:(tab:TripTab,target?:string)=>void
 }){
   const events=messages?.filter(m=>m.trip_id===trip.id);
   const state=(key:string)=>!events?"A verificar":events.some(m=>m.template_key===key&&m.state==="sent")?"Enviado":
     events.some(m=>m.template_key===key)?"Confirmar envio":"Por enviar";
-  const steps:[string,string,TripTab][]=[
-    ["Pré-contratual",state("precontract"),"communications"],
+  const steps:[string,string,TripTab,string?][]=[
+    ["Pré-contratual",state("precontract"),"communications","trip-precontract-"+trip.id],
     ["Pagamentos",finance?.balance==null?"Por verificar":finance.balance===0?"Liquidado":finance.balance<0?"Rever excesso":formatMoney(finance.balance,finance.currency)+" em falta","payments"],
-    ["Pós-contratual",state("booking"),"communications"],
-    ["Roteiro",trip.tasks.some(t=>t.id===deliveryTaskId(trip.id)&&t.completed)?"Entregue":"Por entregar","communications"],
+    ["Pós-contratual",state("booking"),"communications","trip-booking-"+trip.id],
+    ["Roteiro",trip.tasks.some(t=>t.id===deliveryTaskId(trip.id)&&t.completed)?"Entregue":"Por entregar","communications","trip-itinerary-"+trip.id],
     ["Faturação","Conferir por cliente","billing"],
     ["Comissão",trip.status!=="completed"?"Previsão":!finance?"A verificar":finance.commission_has_discrepancy?"Rever diferença":hasOpenCommission(finance)?"Por receber":"Conferir","commission"],
   ];
   const services=[...trip.services].sort((a,b)=>(a.starts_on||"9999").localeCompare(b.starts_on||"9999")||
     (a.booking?.departure_time||"").localeCompare(b.booking?.departure_time||"")||a.sort_order-b.sort_order);
   return <section className="mb-4 space-y-3">
-    {!trip.archived_at&&trip.status!=="cancelled"&&<div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-      {steps.map(([label,value,tab])=><button type="button" className="rounded-xl border p-3 text-left hover:border-orange-500" key={label} onClick={()=>open(tab)}>
-        <span className="block text-xs text-slate-600">{label}</span><strong className="text-sm">{value}</strong>
+    {!trip.archived_at&&trip.status!=="cancelled"&&<div className="grid grid-cols-2 gap-1.5 md:grid-cols-3 2xl:grid-cols-6">
+      {steps.map(([label,value,tab,anchor])=><button type="button" className="rounded-xl border border-slate-200 px-3 py-2 text-left hover:border-orange-500" key={label} onClick={()=>open(tab,anchor)}>
+        <span className="block text-xs text-slate-600">{label}</span><strong className="block text-sm">{value}</strong>
       </button>)}
     </div>}
-    <details open={services.length>0&&services.length<=6} className="rounded-xl border p-3">
-      <summary className="cursor-pointer font-semibold">Serviços por data · {services.length}</summary>
-      {services.map(s=><details key={s.id} className="mt-2 border-t pt-2 text-sm">
-        <summary className="cursor-pointer"><span className="mr-3 tabular-nums">{s.starts_on?dateLabel(s.starts_on):"Sem data"} {s.booking?.departure_time}</span>
-          <strong>{s.title}</strong> {s.booking?.status==="cancelled"||s.service_status==="cancelled"?"· Cancelado":s.booking?.status==="confirmed"?"· Confirmado":""}</summary>
-        <p>{[s.provider,s.reference,s.ends_on&&"Até "+dateLabel(s.ends_on)].filter(Boolean).join(" · ")}</p>
-        <p className="whitespace-pre-wrap break-words">{s.details}</p>
-        <button type="button" className="min-h-11 underline" onClick={()=>open(s.service_type==="flight"?"flights":s.service_type==="accommodation"?"hotels":isAdditionalInsurance(s)?"insurance":"services")}>Abrir serviços</button>
-      </details>)}
-      <button type="button" className="mt-2 min-h-11 underline" onClick={()=>open("services")}>Importar documento de reserva</button>
-    </details>
+    <div className="rounded-xl border border-slate-200 px-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <h4 className="text-sm font-bold">Serviços por data · {services.length}</h4>
+        <button type="button" className="min-h-9 text-sm font-semibold text-orange-800 hover:underline" onClick={()=>open("services","trip-ocr-"+trip.id)}>+ Importar documento</button>
+      </div>
+      {services.map(s=>{
+        const tab=s.service_type==="flight"?"flights":s.service_type==="accommodation"?"hotels":isAdditionalInsurance(s)?"insurance":"services";
+        const cancelled=s.booking?.status==="cancelled"||s.service_status==="cancelled";
+        return <div key={s.id} className="flex items-start gap-2 border-t border-slate-200 py-2 text-sm">
+          <div className="min-w-0 flex-1">
+            <button type="button" className="grid w-full items-center gap-x-3 break-words text-left hover:text-orange-800 sm:grid-cols-[10rem_1fr_auto]" onClick={()=>open(tab,"crm-trip-service-"+s.id)}>
+              <span className="tabular-nums text-slate-600">{s.starts_on?dateLabel(s.starts_on):"Sem data"} {s.booking?.departure_time}</span>
+              <span><strong>{s.title}</strong> <span className="sm:hidden">↗ </span>{cancelled?"· Cancelado":s.booking?.status==="confirmed"?"· Confirmado":""}
+              <span className="block text-xs text-slate-600">{[s.provider,s.reference,s.ends_on&&"Até "+dateLabel(s.ends_on)].filter(Boolean).join(" · ")}</span></span>
+              <span className="hidden text-xs font-semibold text-orange-800 sm:block">Abrir ↗</span>
+            </button>
+            {s.details&&<details className="mt-1 text-xs text-slate-600 sm:ml-[10.75rem]"><summary className="cursor-pointer">Observações</summary>
+              <p className="whitespace-pre-wrap break-words">{s.details}</p></details>}
+          </div>
+
+        </div>;
+      })}
+    </div>
   </section>;
 }
 
