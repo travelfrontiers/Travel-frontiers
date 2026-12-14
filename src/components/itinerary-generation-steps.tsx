@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useClient } from "sanity";
 import { studioFetch } from "@/sanity/studio-fetch";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
@@ -11,8 +11,8 @@ const input = "w-full rounded-lg border border-slate-400/45 bg-transparent p-2.5
 const button = "min-h-10 rounded-lg border border-slate-400/45 px-3 py-2 text-sm font-medium hover:border-orange-500 disabled:opacity-50";
 const blankFacts = ():Facts => ({partida:"",regresso:"",resumo:"",dias_transito:[],alojamentos:[]});
 const blankStay = () => ({nome:"",entrada:"",saida:""});
-type Progress = {done:number;total:number};
-type StageResult = {error?:string; code?:string; facts?:Facts; progress?:Progress; draft?:ItineraryDraft};
+type Progress = {done:number;total:number;partialDays?:number};
+type StageResult = {continuation?:string;error?:string; code?:string; facts?:Facts; progress?:Progress; draft?:ItineraryDraft};
 const retained = "Os dados e os blocos já guardados não foram apagados.";
 
 async function readStage(response:Response, operation:Operation):Promise<StageResult> {
@@ -50,6 +50,8 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
     const [facts,setFacts] = useState<Facts|null>(null);
     const [ready,setReady] = useState(false);
     const [attempt,setAttempt] = useState(0);
+    const generation = useRef<AbortController|null>(null);
+    const [dayByDay,setDayByDay] = useState(false);
     const [progress,setProgress] = useState<Progress|null>(null);
     const [saved,setSaved] = useState(false);
     const [changed,setChanged] = useState(false);
@@ -67,13 +69,14 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             try {
                 const response = await studioFetch(client,"/api/generate-itinerary",{
                     method:"POST", headers:{"Content-Type":"application/json"}, signal:controller.signal,
-                    body:JSON.stringify({operation:"load-facts",draftId:id,title,notes}),
+                    body:JSON.stringify({operation:"load-facts",draftId:id,title,notes,batchDays:3}),
                 });
                 const result = await readStage(response,"load-facts");
                 if (!controller.signal.aborted) {
                     setFacts(result.facts??null);
                     setSaved(Boolean(result.facts));
                     setProgress(result.progress??null);
+                    setDayByDay(false);
                     setReady(true);
                 }
             } catch (reason) {
@@ -81,10 +84,11 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             }
         };
         void open();
-        return () => controller.abort();
+        return () => {controller.abort();generation.current?.abort();};
     }, [client,id,title,notes,attempt]);
 
     function setFactsEdits(next:Facts) {
+        setDayByDay(false);
         setFacts(next);
         setChanged(true);
         onFactsDirty(true);
@@ -97,6 +101,8 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
     async function run(operation:Exclude<Operation,"load-facts">, restart = false) {
         if (locked) return;
         const generating = operation === "render-draft";
+        const controller = new AbortController();
+        if (generating) generation.current = controller;
         const block = blocks ? (restart ? 1 : Math.min((progress?.done ?? 0)+1,blocks)) : 0;
         const opening = !restart && complete;
         const label = opening ? "Abrir roteiro gerado" : block ? `Bloco ${block} de ${blocks}` : "Gerar roteiro";
@@ -115,13 +121,34 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 return;
             }
             const key = operation === "extract-facts" ? source : undefined;
-            const response = await studioFetch(client,"/api/generate-itinerary",{
-                method:"POST",headers:{"Content-Type":"application/json"},
-                signal: AbortSignal.timeout(generating ? 165_000 : 150_000),
-                body:JSON.stringify({operation,draftId:id,title,notes,key,restart,...(operation==="save-facts"&&facts ? {facts:{...facts,dias_transito:facts.dias_transito.map(d=>d.trim()).filter(Boolean)}} : {})}),
-            });
-            const result = await readStage(response,operation);
+            let continuation:string|undefined;
+            let partialDays = restart ? 0 : progress?.partialDays ?? 0;
+            let result:StageResult;
+            // Each request saves a consecutive part. Stop at the first error or block boundary.
+            for (;;) {
+                const response = await studioFetch(client,"/api/generate-itinerary",{
+                    method:"POST",headers:{"Content-Type":"application/json"},
+                    signal: generating ? AbortSignal.any([controller.signal,AbortSignal.timeout(165_000)]) : AbortSignal.timeout(150_000),
+                    body:JSON.stringify({operation,draftId:id,title,notes,key,restart:restart && !continuation,
+                        ...(generating ? {batchDays:dayByDay && !restart ? 1 : 3,continuation} : {}),
+                        ...(operation==="save-facts"&&facts ? {facts:{...facts,dias_transito:facts.dias_transito.map(d=>d.trim()).filter(Boolean)}} : {})}),
+                });
+                if (generating && response.status===504 && days>3) setDayByDay(true);
+                result = await readStage(response,operation);
+                if (controller.signal.aborted) return;
+                if (!generating || !result.continuation) break;
+                const current = result.progress;
+                if (!current?.partialDays || current.partialDays<=partialDays || current.partialDays>=6 ||
+                    current.done !== (restart ? 0 : progress?.done ?? 0) || result.draft) {
+                    throw new Error("O progresso mudou. Atualiza a página para confirmar os dias guardados.");
+                }
+                partialDays=current.partialDays;
+                continuation=result.continuation;
+                setProgress(current);
+                setGenerationStatus(`Bloco ${current.done+1} de ${current.total} · ${current.done*6+partialDays} de ${days} dias guardados. A continuar…`);
+            }
             if (operation === "render-draft") {
+                setDayByDay(false);
                 if (result.progress) setProgress(result.progress);
                 if (result.draft) {
                     onDraft(result.draft);
@@ -139,6 +166,8 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 setStatus(operation === "extract-facts" ? "Dados extraídos e guardados. Confirma-os antes de gerar o roteiro." : "Dados revistos guardados. Podes fechar e retomar mais tarde.");
             }
         } catch (reason) {
+            if (controller.signal.aborted) return;
+            if (generating && days>3 && reason instanceof Error && reason.name==="TimeoutError") setDayByDay(true);
             const message = reason instanceof Error && reason.name === "TimeoutError"
                 ? "O navegador atingiu o tempo máximo de espera. Podes atualizar a página para confirmar se o bloco ficou guardado."
                 : stageError(reason);
@@ -147,6 +176,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 setGenerationError(`${label}: ${message}`);
             } else setError(message);
         } finally {
+            if (generating && generation.current===controller) generation.current=null;
             setBusy(null);
             onBusy(false);
         }
@@ -154,6 +184,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
 
     const days = facts?.partida && facts.regresso ? Math.round((Date.parse(facts.regresso)-Date.parse(facts.partida))/86_400_000)+1 : 0;
     const blocks = days > 6 && days <= 24 ? Math.ceil(days/6) : 0;
+    const generatingBlock = busy==="render-draft";
     const complete = Boolean(progress && progress.done===progress.total);
     return <details className="space-y-4 rounded-xl border border-slate-400/30 p-4" open={hasDraft ? undefined : true}>
         <summary className="cursor-pointer font-semibold">Preparar e gerar roteiro</summary>
@@ -206,11 +237,15 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             <div className="space-y-2 border-t border-slate-400/30 pt-3">
                 <h2 className="text-lg font-bold">2. Gerar roteiro</h2>
                 <p className="text-sm opacity-80">{!saved || changed ? "Guarda primeiro os dados que queres usar." : blocks ? `O roteiro é gerado em ${blocks} blocos; cada clique gera um bloco e guarda-o. ${progress ? `${progress.done}/${progress.total} guardados.` : ""}` : "O modelo usa os dados guardados sem repetir a extracção."}</p>
+                {progress?.partialDays && !changed && !generatingBlock && <p role="status" className="text-sm">
+                    {progress.done*6+progress.partialDays} de {days} dias guardados. Podes retomar o bloco em curso.
+                </p>}
+                {dayByDay && !generatingBlock && <p className="text-sm">Na próxima tentativa, o CRM vai pedir um dia de cada vez até concluir este bloco.</p>}
                 <button type="button" className={button+" border-orange-700 bg-orange-700 text-white"} disabled={!allowGeneration || !saved || changed}
                     onClick={()=>{
-                        if (hasDraft && !progress?.done && !window.confirm("Gerar outro roteiro a partir dos dados guardados? O rascunho anterior só será substituído se guardares o novo resultado.")) return;
+                        if (hasDraft && !progress?.done && !progress?.partialDays && !window.confirm("Gerar outro roteiro a partir dos dados guardados? O rascunho anterior só será substituído se guardares o novo resultado.")) return;
                         void run("render-draft");
-                    }}>{busy==="render-draft" ? "A gerar…" : complete ? "Abrir roteiro gerado" : progress?.done ? "Gerar bloco seguinte" : blocks ? "Gerar primeiro bloco" : "Gerar roteiro"}</button>
+                    }}>{busy==="render-draft" ? "A gerar…" : complete ? "Abrir roteiro gerado" : progress?.partialDays ? "Retomar bloco" : progress?.done ? "Gerar bloco seguinte" : blocks ? "Gerar primeiro bloco" : "Gerar roteiro"}</button>
                 {complete && <button type="button" className={button} disabled={!allowGeneration || !saved || changed} onClick={()=>{
                     if (window.confirm("Começar uma nova geração? Os blocos anteriores serão substituídos, mas o rascunho guardado não muda.")) void run("render-draft",true);
                 }}>Começar nova geração</button>}

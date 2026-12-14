@@ -17,13 +17,16 @@ const {outputText,diagnostics} = ts.transpileModule(readFileSync(path.join(__dir
 assert.deepEqual(diagnostics,[]);
 const facts = {partida:"2027-06-15",regresso:"2027-07-02",resumo:"Dados de exemplo",dias_transito:[],alojamentos:[]};
 let calls = 0, pending, finish;
+const payloads=[],sequence=[];
 const request = async (_client,url,options) => {
     assert.equal(url,"/api/generate-itinerary");
     const {operation} = JSON.parse(options.body);
     if (operation === "load-facts") return Response.json({facts,progress:{done:1,total:3}});
     assert.equal(operation,"render-draft");
     assert.ok(options.signal);
+    payloads.push(JSON.parse(options.body));
     calls++;
+    if(sequence.length) return sequence.shift();
     return pending;
 };
 const client = {};
@@ -62,6 +65,22 @@ const button = () => [...document.querySelectorAll("button")].find(b=>/Gerar blo
         assert.match(button().parentElement.textContent,/1\/3 guardados/);
     }
     assert.equal(calls,cases.length,"não existe nova tentativa automática");
+    sequence.push(Response.json({progress:{done:1,total:3,partialDays:1},continuation:"next-day"}),
+                  Response.json({code:"plan_timeout",error:"O Gemini não respondeu a tempo."},{status:504}));
+    await act(async()=>button().click());
+    assert.equal(payloads.at(-2).batchDays,1);
+    assert.equal(payloads.at(-1).continuation,"next-day");
+    const resume=[...document.querySelectorAll("button")].find(b=>b.textContent==="Retomar bloco");
+    assert.ok(resume && !resume.matches(":disabled"));
+    assert.match(resume.parentElement.textContent,/7 de 18 dias guardados/);
+    const previous=calls;
+    sequence.push(Response.json({progress:{done:1,total:3,partialDays:2},continuation:"next"}),
+                  Response.json({progress:{done:2,total:3}}));
+    await act(async()=>resume.click());
+    assert.equal(calls,previous+2);
+    assert.match(button().parentElement.textContent,/2\/3 guardados/);
+    assert.equal(button().textContent,"Gerar bloco seguinte");
+    assert.equal(button().parentElement.querySelector('[role="alert"]'),null);
     await act(async () => root.unmount());
     dom.window.close();
     console.log("OK: erros visíveis junto ao botão, progresso mantido e geração desbloqueada.");

@@ -32,9 +32,9 @@ const route=load("src/app/api/generate-itinerary/route.ts",{
     if ((extract&&mode==="extraction quota")||(!extract&&mode==="writing quota")) throw quota();
     if (!extract && mode==="writing unavailable") throw Object.assign(new Error("provider unavailable"),{status:503});
     if (!extract && mode==="writing timeout") throw Object.assign(new Error("provider deadline"),{status:504});
-    if (mode==="blocks") {
+    if (mode==="blocks"||mode==="short") {
       const dates=prompt.match(/Usa exatamente estas datas, na mesma ordem: ([^.]*)/)[1].split(", ");
-      assert.equal(dates.length,6);
+      if(mode==="blocks") assert.equal(dates.length,6); else assert.ok(dates.length>0&&dates.length<=3);
       return JSON.stringify({...plan,percurso:[dates[0]],dias:dates.map(data=>({...plan.dias[0],data,tipo:"visita",
         manha:["Museu","Jardim"],tarde:["Palácio","Rua antiga"],noite:["Passeio"]}))});
     }
@@ -164,5 +164,39 @@ async function call(operation,body,expected=200,authorized=true){
   assert.equal(draftWrites,0);
   assert.deepEqual((await call("load-facts",{title:"Japão",notes:"new notes"})).progress,{done:0,total:3});
   assert.deepEqual((await call("render-draft",{title:"Japão",restart:true})).progress,{done:1,total:3});
+  // Continue a legacy run without discarding its first six days.
+  mode="short";
+  const legacy=await call("render-draft",{title:"Japão",batchDays:3});
+  assert.deepEqual(legacy.progress,{done:1,total:3,partialDays:3});
+  assert.match(calls.at(-1).prompt,/Usa exatamente estas datas, na mesma ordem: 2027-06-21, 2027-06-22, 2027-06-23/);
+  const journey={...amended,partida:"2027-04-06",regresso:"2027-04-22",dias_transito:["2027-04-06","2027-04-07","2027-04-11","2027-04-14","2027-04-17","2027-04-21","2027-04-22"]};
+  const options={title:"China",batchDays:3};
+  await call("save-facts",{facts:journey});
+  const firstBatch=await call("render-draft",options);
+  assert.deepEqual(firstBatch.progress,{done:0,total:3,partialDays:3});
+  assert.ok(firstBatch.continuation);
+  const next={...options,continuation:firstBatch.continuation};
+  mode="writing timeout";
+  assert.equal((await call("render-draft",next,504)).code,"plan_timeout");
+  assert.deepEqual((await call("load-facts",options)).progress,firstBatch.progress);
+  mode="short";
+  const single=await call("render-draft",{...options,batchDays:1});
+  assert.match(calls.at(-1).prompt,/Usa exatamente estas datas, na mesma ordem: 2027-04-09\./);
+  assert.deepEqual(single.progress,{done:0,total:3,partialDays:4});
+  const beforeStale=calls.length;
+  await call("render-draft",next,409);
+  assert.equal(calls.length,beforeStale);
+  let result=await call("render-draft",{...options,continuation:single.continuation});
+  assert.deepEqual(result.progress,{done:1,total:3});
+  for(let n=0;n<4;n++) result=await call("render-draft",{...options,continuation:result.continuation});
+  assert.deepEqual(result.progress,{done:3,total:3});
+  assert.deepEqual(result.draft.itinerary.days.map(d=>d.date),Array.from({length:17},(_,i)=>"2027-04-"+String(i+6).padStart(2,"0")));
+  assert.deepEqual(result.draft.itinerary.days.map(d=>d.number),Array.from({length:17},(_,i)=>i+1));
+  assert.deepEqual(saved.get("fixture-document"),journey);
+  assert.equal(draftWrites,0);
+  const completedCalls=calls.length;
+  assert.deepEqual(await call("render-draft",options),result);
+  assert.equal(calls.length,completedCalls);
+  console.log("17 consecutive days, legacy checkpoints, 504 recovery, stale continuation and reopening passed.");
   console.log("Itinerary stages: persistence, quota, Japan 18-day block planning, timeout recovery and export checks passed.");
 })().catch(error=>{console.error(error);process.exitCode=1;});
