@@ -10,7 +10,7 @@ import { loadPrivateSource, privateItineraryDraft, privateItineraryFacts, privat
 import { generateText } from "@/lib/gemini";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { loadItineraryPhotos } from "@/lib/itinerary-images";
+import { loadItineraryPhotos, photoOptions } from "@/lib/itinerary-images";
 import { createItineraryPdf } from "@/lib/itinerary-pdf";
 import { createItineraryWord } from "@/lib/itinerary-word";
 import { parseItineraryDraft, parseTransportSegments } from "@/lib/itinerary-draft";
@@ -298,7 +298,7 @@ export async function POST(request: Request) {
     const extractFacts = operation === "extract-facts";
     const renderDraft = operation === "render-draft";
     const stagedId = typeof draftId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(draftId) ? draftId : null;
-    const isReview = operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
+    const isReview = operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
     const denied = await authorizeTool(request, isReview ? "itinerary-review" : "itinerary");
     if (denied) return denied;
     if ((editFacts || extractFacts || renderDraft) && !stagedId) {
@@ -323,6 +323,14 @@ export async function POST(request: Request) {
         } catch (error) {
             return NextResponse.json({ error: error instanceof TypeError ? error.message : "Não foi possível consultar ou guardar os dados da viagem." },
                 { status: error instanceof TypeError ? 422 : 502, headers: privateHeaders });
+        }
+    }
+    if(operation==="photo-options"){
+        try{
+            const options=await photoOptions(textField(input.query,150),input.cover===true);
+            return NextResponse.json({options},{headers:privateHeaders});
+        }catch(error){
+            return NextResponse.json({error:error instanceof TypeError?error.message:"Não foi possível procurar imagens."},{status:422,headers:privateHeaders});
         }
     }
     if(operation==="revise"){
@@ -354,16 +362,21 @@ export async function POST(request: Request) {
                 return NextResponse.json({ draft }, { headers: { "Cache-Control": "private, no-store" } });
             }
             const [cover, ...days] = draft.photoQueries;
-            const photos = await loadItineraryPhotos(cover, days);
+            // Fallback queries are limited to public destinations. Never send titles, notes or bookings.
+            const places=draft.itinerary.route;
+            const fallbacks=[places[0]??"", ...draft.itinerary.days.map(d=>places.find(p=>p===d.base)??"")];
+            const photos = await loadItineraryPhotos(cover, days,draft.photoPins,fallbacks);
+            const missing=days.flatMap((_,i)=>photos[i+1]?[]:[i+1]).join(",");
+            const coverage={"X-Days-Without-Photo":missing,"X-Missing-Selection":(draft.photoPins??[]).flatMap((pin,i)=>pin&&!photos[i]?[i]:[]).join(",")};
             if (operation==="mobile") return new NextResponse(mobileGuide(draft,photos),{headers:{
-                ...privateHeaders,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=viagem.html",
+                ...privateHeaders,...coverage,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=viagem.html",
                 "Content-Security-Policy":"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; sandbox"
             }});
             const logo = await readFile(join(process.cwd(), "public", "logo.png"));
             const file = operation === "word"
                 ? await createItineraryWord(draft.itinerary, photos, logo, draft.stays, draft.transitDates)
                 : await createItineraryPdf(draft.itinerary, photos, logo, draft.stays, draft.transitDates, draft.photoQueries, draft.mapCoordinates);
-            return new NextResponse(new Uint8Array(file), { headers: { "Content-Type": operation === "word"
+            return new NextResponse(new Uint8Array(file), { headers: { ...coverage,"Content-Type": operation === "word"
                 ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf", "Cache-Control": "private, no-store" } });
         } catch (error) {
             return NextResponse.json({ error: error instanceof TypeError ? error.message : "Não foi possível preparar ou guardar a revisão do roteiro." },
@@ -486,7 +499,7 @@ Dias completos deste pedido: ${windowFullDates.join(", ")||"nenhum"}. Mínimo de
 Em trânsito usa listas vazias nos períodos ocupados, garante pelo menos um passo de viagem e sugere uma opção concreta se houver tempo útil. Mantém o dia de saída, voos noturnos e chegada final, check-in e check-out nas datas certas, depósito de malas e margem para a estação ou aeroporto. Não antecipes uma visita à chegada. Respeita excursões, reservas, modo e hora indicados. Não inventes alojamentos ou confirmações.
 Cada atividade no formato Nome do local (e nome local na escrita original se conhecido) — hora indicativa, duração, o que fazer e como lá chegar, até 200 caracteres. Agrupa por proximidade. Respeita dias de encerramento conhecidos. Alternativa por chuva ou atraso. resumo_dia até 180 caracteres: saída prevista, esforço e regresso, tempo a pé e distância apenas se estimáveis e marcados como estimativa. destaque e logistica até 300 caracteres cada.
 Nos transportes inclui cada segmento relevante em route com meio, origem, destino, estações, designação local e número se disponível. departure e arrival só com horas documentadas, caso contrário vazias. duration e price só quando conhecidos, indica moeda e se estimados. tips inclui compra, margem, transbordos, última ligação e opção B quando relevante. Não inventes horários nem valores. Não exponhas contactos, localizadores ou custos internos.
-Restaurantes concretos e próximos de cada etapa, especialidade, morada com filial, distância aproximada quando conhecida, reserva e preço por pessoa com moeda se disponíveis. Se incerto usa campos vazios e sugere apenas a zona em logistica. Evita repetições. imagem_nome_ingles e capa_nome_ingles são pesquisas curtas e distintas de paisagens ou monumentos reais em inglês, sem dados pessoais.
+Restaurantes concretos e próximos de cada etapa, especialidade, morada com filial, distância aproximada quando conhecida, reserva e preço por pessoa com moeda se disponíveis. Se incerto usa campos vazios e sugere apenas a zona em logistica. Evita repetições. imagem_nome_ingles e capa_nome_ingles são pesquisas específicas e distintas em inglês para cada dia, incluindo trânsito. Usa o nome de um monumento ou paisagem fotogénica e a cidade, duas a seis palavras, sem moradas, pessoas ou dados privados. Na capa, escolhe a vista mais icónica.
 Dicas breves e específicas por região sobre documentação a confirmar, pagamentos, conectividade, transportes, reservas, clima e assistência. Não repitas dicas. Não afirmes regras legais ou de saúde sem confirmação.
 <TRAVEL_DATA>
 ${textField(facts.resumo, 5000)}

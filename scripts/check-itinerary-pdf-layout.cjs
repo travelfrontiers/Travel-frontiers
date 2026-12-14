@@ -38,6 +38,14 @@ async function textFrom(buffer, expectCoverPhoto) {
     const task=pdfjs.getDocument({data:new Uint8Array(buffer),useSystemFonts:true});
     const pdf=await task.promise;
     if (expectCoverPhoto !== undefined) {
+        const targets=await pdf.getDestinations();
+        for(const target of ["capa","mapa","indice","reservas","dia1","dia15","guia"])assert.ok(targets.has(target),target);
+        const links=await Promise.all(Array.from({length:pdf.numPages},async(_,i)=>(await pdf.getPage(i+1)).getAnnotations()));
+        assert.ok(links[0].some(a=>a.dest==="indice"));
+        for(const a of links.flat())if(typeof a.dest==="string")assert.ok(targets.has(a.dest),a.dest);
+        assert.ok(links.flat().some(a=>a.url?.includes("/maps/dir/")));
+        assert.ok(links.flat().some(a=>a.dest==="dia15"));
+        assert.ok((await pdf.getOutline()).some(a=>a.title.startsWith("1 · ")));
         const first = await (await pdf.getPage(1)).getOperatorList();
         const count = first.fnArray.filter(op => op === pdfjs.OPS.paintImageXObject).length;
         assert.equal(count, expectCoverPhoto ? 2 : 1, "cover includes the logo and, when available, a landscape photo");

@@ -6,6 +6,7 @@ export type ItineraryDraft = {
     stays: Stay[];
     transitDates: string[];
     photoQueries: string[];
+    photoPins?: string[];
     mapCoordinates?: string;
 };
 
@@ -100,12 +101,19 @@ export function parseItineraryDraft(value: unknown): ItineraryDraft {
         return { nome, entrada, saida };
     });
     const photoQueries = list(input.photoQueries, 25, item => field(item, 150));
+    const photoPins=input.photoPins===undefined?undefined:list(input.photoPins,25,item=>{
+        const url=field(item,800);
+        if(url&&!/^https:\/\/(?:www\.pexels\.com\/photo\/[\w-]+\/?|commons\.wikimedia\.org\/wiki\/File:[^?#]+)$/.test(url))
+            throw new TypeError("Revê a origem da fotografia selecionada.");
+        return url;
+    });
+    if(photoPins&&photoPins.length!==photoQueries.length)throw new TypeError("Confirma as fotografias de cada dia.");
     if (photoQueries.length !== days.length + 1) throw new TypeError("Revê as fotografias do roteiro.");
     return {
         itinerary: { title, days, ...(itinerary.support?{support:field(itinerary.support,1200)}:{}), introduction: field(itinerary.introduction, 1200),
             route: list(itinerary.route, 48, item => field(item, 80)).filter(Boolean),
             tips: list(itinerary.tips, 20, item => field(item, 800)).filter(Boolean) },
         ...(input.mapCoordinates !== undefined ? { mapCoordinates: field(input.mapCoordinates, 1600) } : {}),
-        stays, photoQueries, transitDates: list(input.transitDates, 24, date),
+        stays, photoQueries, ...(photoPins?{photoPins}:{}), transitDates: list(input.transitDates, 24, date),
     };
 }

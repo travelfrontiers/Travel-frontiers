@@ -8,10 +8,11 @@ import { categories, datePT, genericMeal, mapLink, usefulPin, placeName, routeLe
 import { resolveItineraryStops } from "./itinerary-destinations";
 import { drawItineraryRouteMap, itineraryRouteMapHeight } from "./itinerary-route-map";
 
-const navy = "#0D2334";
+const navy = "#102E32";
+const gold = "#F5C475";
 const muted = "#456071";
 const orange = "#9C410D";
-const sand = "#F8F5ED";
+const sand = "#FCFAF5";
 const teal = "#E5F1EF";
 const margin = 42;
 const width = 511;
@@ -25,7 +26,7 @@ function dateLabel(value: string, format = shortDate) {
 
 export async function createItineraryPdf(
     itinerary: Itinerary, images: (ItineraryPhoto | null)[], logo: Buffer,
-    stays: Stay[], transitDates: string[], photoQueries?: string[], mapCoordinates?: string,
+    stays: Stay[], transitDates: string[], _photoQueries?: string[], mapCoordinates?: string,
 ) {
     const routePlan=routeLegs(itinerary,stays);
     const missing:string[]=[];
@@ -41,7 +42,14 @@ export async function createItineraryPdf(
     if(cjk.test(JSON.stringify(itinerary)+JSON.stringify(stays)+images.map(i=>i?.author??"").join(""))){
         pdf.registerFont("CJK",await readFile(join(process.cwd(),"node_modules","@docx-editor.dev","fonts-cjk","assets","NotoSansCJKjp-Regular.otf")));
     }
-    const face=(value:string,bold=false)=>cjk.test(value)?"CJK":bold?"Helvetica-Bold":"Helvetica";
+    const fonts=join(process.cwd(),"node_modules","@fontsource");
+    const [regular,strong,display]=await Promise.all([
+        readFile(join(fonts,"dm-sans/files/dm-sans-latin-400-normal.woff")),
+        readFile(join(fonts,"dm-sans/files/dm-sans-latin-700-normal.woff")),
+        readFile(join(fonts,"lora/files/lora-latin-600-normal.woff")),
+    ]);
+    pdf.registerFont("Body",regular).registerFont("Strong",strong).registerFont("Display",display);
+    const face=(value:string,bold=false,serif=false)=>cjk.test(value)?"CJK":serif?"Display":bold?"Strong":"Body";
     const chunks: Buffer[] = [];
     const result = new Promise<Buffer>((resolve, reject) => {
         pdf.on("data", chunk => chunks.push(chunk));
@@ -55,38 +63,50 @@ export async function createItineraryPdf(
     let section = "";
     const pdfText = (value:string) => value.replace(/→/g,"›").replace(/←/g,"‹").replace(/[↔⇄]/g,"/");
     const write = (value: string, x: number, top: number, options: {
-        size?: number; bold?: boolean; color?: string; width?: number; link?: string; align?: "left" | "right" | "center";
+        size?: number; serif?: boolean; bold?: boolean; color?: string; width?: number; link?: string; align?: "left" | "right" | "center";
     } = {}) => {
-        pdf.font(face(value,options.bold)).fontSize(options.size ?? 11).fillColor(options.color ?? navy);
-        const layout = { width: options.width ?? width, lineGap: 2, link: options.link, align: options.align };
+        pdf.font(face(value,options.bold,options.serif)).fontSize(options.size ?? 11).fillColor(options.color ?? navy);
+        const layout = { width: options.width ?? width, lineGap: 0.6, link: options.link, align: options.align };
         pdf.text(pdfText(value), x, top, layout);
         return pdf.y;
     };
-    function measure(value: string, size: number, textWidth: number, bold = false) {
-        return pdf.font(face(value,bold)).fontSize(size)
-            .heightOfString(pdfText(value), { width: textWidth, lineGap: 2 });
+    function measure(value: string, size: number, textWidth: number, bold = false,serif=false) {
+        return pdf.font(face(value,bold,serif)).fontSize(size)
+            .heightOfString(pdfText(value), { width: textWidth, lineGap: 0.6 });
     }
-    function addPage(label: string, background = "#FFFFFF") {
+    const hasBookings=Boolean(stays.length||itinerary.days.some(d=>d.transports?.length));
+    let activeDay=0;
+    function jump(text:string,to:string,x:number,top:number,w:number,primary=false){
+        pdf.roundedRect(x,top,w,28,14).fill(primary?gold:"#E3EFEB");
+        write(text,x,top+7,{width:w,align:"center",bold:true,color:navy,size:9.5});
+        pdf.goTo(x,top,w,28,to);
+    }
+    function addPage(label:string,background="#FFFFFF",hero=false) {
         pdf.addPage();
         page++;
-        section = label;
-        pdf.rect(0, 0, pdf.page.width, pdf.page.height).fill(background);
-        pdf.rect(0, 0, pdf.page.width, 55).fill(navy);
-        pdf.image(logoImage, 41, 6, { fit: [49, 43], align: "center", valign: "center" });
-        write("TRAVEL FRONTIERS", 100, 23, { size: 10, bold: true, color: "#FFFFFF", width: 160 });
-        write(label, 280, 24, { size: 9, color: "#F4D191", width: 273, align: "right" });
-        pdf.moveTo(margin, 805).lineTo(margin + width, 805).strokeColor("#D2DDE0").stroke();
-        write("TRAVEL FRONTIERS  /  GUIA DE VIAGEM", margin, 814, { size: 8, color: muted });
-        write(String(page).padStart(2, "0"), margin, 814, { size: 8, color: orange, align: "right" });
-        write("ÍNDICE", 330, 814, {size:8.5,bold:true,color:orange,width:65});
-        pdf.goTo(324,806,70,25,"indice");
-        y = 72;
+        section=label;
+        pdf.rect(0,0,pdf.page.width,pdf.page.height).fill(background);
+        if(!hero){
+            pdf.image(logoImage,margin,15,{fit:[35,30]});
+            write("TRAVEL FRONTIERS",margin+43,23,{size:10,bold:true,width:175});
+            write(label,250,23,{size:9,color:orange,bold:true,width:303,align:"right"});
+            pdf.moveTo(margin,54).lineTo(margin+width,54).strokeColor("#D4DFD9").stroke();
+            pdf.goTo(margin,12,175,35,"capa");
+        }
+        jump("Mapa","mapa",margin,797,58);
+        jump("Dias","indice",106,797,55,true);
+        if(hasBookings)jump("Reservas","reservas",167,797,73);
+        jump("Guia","guia",hasBookings?246:167,797,52);
+        if(activeDay>1)jump("‹  Dia "+(activeDay-1),"dia"+(activeDay-1),342,797,72);
+        if(activeDay&&activeDay<itinerary.days.length)jump("Dia "+(activeDay+1)+"  ›","dia"+(activeDay+1),420,797,72);
+        write(String(page).padStart(2,"0"),505,804,{size:10,color:muted,width:46,align:"right"});
+        y=70;
     }
     function fit(height: number) {
         if (y + height > bottom) addPage(section);
     }
     function heading(title: string, subtitle?: string) {
-        y = write(title, margin, y, { size: 23, bold: true }) + 8;
+        y = write(title, margin, y, { size: 23, serif: true }) + 8;
         if (subtitle) y = write(subtitle, margin, y, { color: muted }) + 14;
     }
     type Cue = "hotel" | "flight" | "transport";
@@ -129,8 +149,11 @@ export async function createItineraryPdf(
                 source = `data:image/${item.type === "jpg" ? "jpeg" : "png"};base64,` + item.buffer.toString("base64");
                 imageSources.set(item,source);
             }
-            pdf.image(source, x, top, {cover:[w,h],align:"center",valign:"center"});
-            pdf.link(x, top, w, h, item.source);
+            const scale=Math.max(w/item.width,h/item.height);
+            const iw=item.width*scale,ih=item.height*scale;
+            // Keep space above the subject in panoramic headers.
+            const offset=w/h>2.15?0.1:0.5;
+            pdf.image(source,x+(w-iw)/2,top+(h-ih)*offset,{width:iw,height:ih});
             usedPhotos.set(item.source, item);
             return true;
         } catch {
@@ -146,8 +169,8 @@ export async function createItineraryPdf(
         .map(value => dateLabel(value, longDate)).join(" – ");
     const coverCandidates: ItineraryPhoto[] = [];
     const preferred = images[0];
-    if (preferred && preferred.width / preferred.height >= 1.35) coverCandidates.push(preferred);
-    if (itinerary.route.some(place => /\byangshuo\b/i.test(place))) {
+    if (preferred) coverCandidates.push(preferred);
+    if (!preferred && itinerary.route.some(place => /\byangshuo\b/i.test(place))) {
         const buffer = await readFile(join(process.cwd(), "public", "itinerary-covers", "yangshuo-li-river.jpg")).catch(() => null);
         if (buffer) coverCandidates.push({
             buffer, type: "jpg", width: 1400, height: 1050, location: "Rio Li, Yangshuo",
@@ -158,49 +181,55 @@ export async function createItineraryPdf(
     for (const candidate of images.slice(1)) {
         if (candidate && candidate.width / candidate.height >= 1.3) coverCandidates.push(candidate);
     }
+    // Keep the images embedded once, even when reused by the visual index.
+    function landscape(x:number,t:number,w:number,h:number,i:number){
+        pdf.save().rect(x,t,w,h).clip().translate(x,t).scale(w/600,h/400);
+        const colors=["#448281","#CF734F","#3E6280","#8C6D56"];
+        pdf.rect(0,0,600,400).fill(colors[i%4]);
+        pdf.circle(420-i%3*96,120,59).fill(gold);
+        pdf.path("M0 278 Q52 209 101 168 Q141 149 195 237 Q230 268 275 218 Q334 130 373 158 Q439 183 496 265 Q547 233 600 224 V402 H0 Z").fill("#25565C");
+        pdf.path("M0 326 Q130 247 232 312 Q355 355 445 257 Q525 217 600 298 V400 H0 Z").fill(navy);
+        pdf.restore();
+    }
+    function shade(x:number,t:number,w:number,h:number,opacity:number){
+        pdf.save().rect(x,t,w,h).fill(pdf.linearGradient(0,t,0,t+h).stop(0,navy,0).stop(1,navy,opacity)).restore();
+    }
+    const fitType=(text:string,available:number,height:number,size:number)=>{
+        while(size>10&&measure(text,size,available,false,true)>height)size--;
+        return size;
+    };
     pdf.addPage();
     page++;
-    pdf.rect(0, 0, pdf.page.width, pdf.page.height).fill(navy);
-    const heroHeight = 401;
-    const cover = coverCandidates.find(photo => showPhoto(photo, 0, 0, pdf.page.width, heroHeight));
-    if (!cover) {
-        // Original Travel Frontiers artwork; it does not depict a specific destination.
-        pdf.save().rect(0, 0, pdf.page.width, heroHeight).clip();
-        pdf.rect(0, 0, pdf.page.width, heroHeight)
-            .fill(pdf.linearGradient(0, 0, 0, heroHeight).stop(0, "#194658").stop(1, "#D1AB7E"));
-        pdf.circle(446, 122, 54).fill("#F4CE93");
-        pdf.path("M0 278 Q52 209 101 168 Q141 149 195 237 Q230 268 275 218 Q334 130 373 158 Q439 183 496 265 Q547 233 596 224 V402 H0 Z").fill("#446969");
-        pdf.path("M0 297 Q77 274 116 242 Q157 215 214 277 Q248 316 283 290 Q330 249 374 268 Q416 285 456 313 Q528 273 596 249 V402 H0 Z").fill("#244955");
-        pdf.path("M0 358 Q150 304 245 349 Q346 388 453 324 Q509 296 596 320 V402 H0 Z").fill("#142F42");
-        pdf.restore();
-        write("ILUSTRAÇÃO TRAVEL FRONTIERS", margin, heroHeight - 23, { size: 8, color: "#FFFFFF" });
-    }
-    pdf.rect(0, heroHeight, pdf.page.width, 3).fill("#E3AC54");
-    const brandTop = heroHeight + 13;
-    pdf.image(logoImage, margin, brandTop, { fit: [60, 53], align: "center", valign: "center" });
-    write("TRAVEL FRONTIERS", margin + 69, brandTop + 17, { size: 13, bold: true, color: "#FFFFFF" });
-    write("ABRIR ÍNDICE", margin+width-115, brandTop+17, { size: 10, bold:true, color:"#F4D191", width:115, align:"right" });
-    pdf.goTo(margin+width-115,brandTop+8,115,28,"indice");
-    write("GUIA DE VIAGEM", margin, brandTop + 63, { size: 10, bold: true, color: "#F4D191" });
-    const title = itinerary.title.toLocaleUpperCase("pt-PT");
-    const titleSize = measure(title, 35, width, true) <= 95 ? 35 : measure(title, 28, width, true) <= 110 ? 28 : 23;
-    const titleEnd = write(title, margin, brandTop + 81, { size: titleSize, bold: true, color: "#FFFFFF" });
-    pdf.rect(margin, titleEnd + 10, 78, 3).fill("#F4C05D");
-    const datesEnd = write(range, margin, titleEnd + 24, { size: 13, bold: true, color: "#FFFFFF" });
-    const durationEnd = write(itinerary.days.length + " dias", margin, datesEnd + 6, { color: "#F4D191", bold: true });
-    const route = [...new Set(routePlan.map(stop => stop.label))].join("  ·  ");
-    const routeOnCover = Boolean(route && durationEnd + 12 + measure(route,11,width) <= bottom);
-    const routeEnd = routeOnCover ? write(route, margin, durationEnd + 12, { size: 11, color: "#FFFFFF" }) : durationEnd;
-    const introTop = routeEnd + 13;
-    if (measure(itinerary.introduction, 11, width) + introTop <= bottom && (routeOnCover || !route)) {
-        write(itinerary.introduction, margin, introTop, { size: 11, color: "#FFFFFF" });
-    } else {
-        addPage("APRESENTAÇÃO");
-        heading("A tua viagem", itinerary.introduction);
-        if (!routeOnCover && route) { fit(measure(route,11,width)+10); write(route,margin,y,{color:muted}); }
-    }
-
-    addPage("CIRCUITO");
+    pdf.addNamedDestination("capa","Fit");
+    pdf.outline.addItem("Início");
+    pdf.rect(0,0,pdf.page.width,pdf.page.height).fill(navy);
+    const heroHeight=564;
+    const cover=coverCandidates.find(photo=>showPhoto(photo,0,0,pdf.page.width,heroHeight));
+    if(!cover)landscape(0,0,pdf.page.width,heroHeight,0);
+    shade(0,210,pdf.page.width,heroHeight-210,1);
+    pdf.roundedRect(margin,30,187,45,22).fill("#FFFFFF");
+    pdf.image(logoImage,margin+12,36,{fit:[39,33]});
+    write("TRAVEL FRONTIERS",margin+58,45,{size:10.5,bold:true,width:128});
+    const reference=itinerary.title.match(/\s*·\s*([A-Z]{2,6}-\d{4,})\s*$/)?.[1];
+    const title=(reference?itinerary.title.split("·").slice(0,-1).join("·").trim():itinerary.title)||itinerary.title;
+    const titleSize=fitType(title,width,161,46);
+    const titleTop=560-measure(title,titleSize,width,false,true);
+    write("GUIA DE VIAGEM     /     "+itinerary.days.length+(itinerary.days.length===1?" DIA":" DIAS"),margin,titleTop-25,{size:10,bold:true,color:gold});
+    write(title,margin,titleTop,{size:titleSize,serif:true,color:"#FFFFFF"});
+    y=write(range,margin,574,{size:13,bold:true,color:gold})+12;
+    const route=[...new Set(routePlan.map(stop=>stop.label))].join("  ·  ");
+    const compact=measure(route,10,width)<=62;
+    if(compact)y=write(route,margin,y,{size:10,color:"#ECF3EF"})+12;
+    const intro=itinerary.introduction;
+    const long=measure(intro,11,width)+y>736;
+    if(!long&&intro)write(intro,margin,y,{size:11,color:"#FFFFFF"});
+    jump("Explorar os dias  ›","indice",margin,750,142,true);
+    jump("Abrir mapa","mapa",195,750,105);
+    if(reference)write(reference,360,756,{size:10,width:193,align:"right",color:"#C8DEDB"});
+    write("O Mundo, as tuas fronteiras.",margin,799,{size:10,color:"#C8DEDB"});
+    addPage("PERCURSO");
+    pdf.addNamedDestination("mapa","Fit");
+    pdf.outline.addItem("Mapa do circuito");
     heading("A viagem num relance");
     const { hotels, transfers } = guideSections(itinerary, stays, transitDates);
     if(mapStops.length) {
@@ -216,8 +245,15 @@ export async function createItineraryPdf(
         }
         addPage("CIRCUITO");
     }
+    if(!compact||long){
+        heading("A tua viagem");
+        if(!compact)y=write(route,margin,y,{size:10,color:muted})+15;
+        if(long){fit(measure(intro,11,width)+10);y=write(intro,margin,y,{size:11})+16;}
+        fit(160);
+    }
     pdf.addNamedDestination("indice","Fit");
-    heading("Etapas da viagem","Escolhe um dia para abrir o programa. Usa o índice no rodapé para voltar.");
+    pdf.outline.addItem("Etapas da viagem");
+    heading("Etapas da viagem","Toca numa etapa para a abrir. Usa o botão Dias no rodapé para voltar.");
     if(mapStops.length>12){
         for(const [i,stop] of mapStops.slice(12).entries()){
             fit(20);y=write((13+i)+". "+stop.label,margin,y,{size:10})+4;
@@ -226,19 +262,36 @@ export async function createItineraryPdf(
     if(routePlan.some(l=>!l.date))y=write("Locais sem etapa associada · "+routePlan.filter(l=>!l.date).map(l=>l.label).join(" · "),margin,y,{size:10,color:muted})+8;
     if(missing.length) y=write("Sem posição confirmada no mapa · "+[...new Set(missing)].join(" · "),margin,y,{color:orange})+12;
     if(!mapStops.length)y=write("Consulta as ligações em cada dia para localizar as visitas.",margin,y)+10;
-    for(const d of itinerary.days){
-        const title=d.title;
-        const height=measure(title,10.5,width-106,true)+10;
-        fit(height+1);
-        pdf.rect(margin,y,width,height).fill(d.number%2?"#EFF5F4":"#FFFFFF");
-        write(String(d.number).padStart(2,"0")+"   "+dateLabel(d.date),margin+8,y+5,{size:10,color:orange,bold:true,width:86});
-        write(title,margin+94,y+5,{size:10.5,width:width-106,bold:true});
-        pdf.goTo(margin,y,width,height,"dia"+d.number);
-        y+=height;
+    const tileWidth=(width-12)/2;
+    const gridHeight=itinerary.days.length<=4?202:144;
+    for(let i=0;i<itinerary.days.length;i+=2){
+        if(y+gridHeight>bottom){
+            addPage("ETAPAS");
+            heading("Etapas da viagem");
+        }
+        for(const [j,d] of itinerary.days.slice(i,i+2).entries()){
+            const x=margin+j*(tileWidth+12);
+            const photo=images[i+j+1];
+            pdf.save().roundedRect(x,y,tileWidth,gridHeight,11).clip();
+            if(!photo||!showPhoto(photo,x,y,tileWidth,gridHeight))landscape(x,y,tileWidth,gridHeight,i+j);
+            shade(x,y+gridHeight*0.14,tileWidth,gridHeight*0.86,0.98);
+            pdf.restore();
+            pdf.roundedRect(x+11,y+11,102,22,11).fill("#FFFFFF");
+            write("DIA "+d.number+"   /   "+dateLabel(d.date),x+12,y+16,{size:8.5,bold:true,width:100,align:"center"});
+            const size=fitType(d.title,tileWidth-28,gridHeight-53,15);
+            const h=measure(d.title,size,tileWidth-28,false,true);
+            write(d.title,x+14,y+gridHeight-12-h,{size,serif:true,width:tileWidth-28,color:"#FFFFFF"});
+            pdf.goTo(x,y,tileWidth,gridHeight,"dia"+d.number);
+        }
+        y+=gridHeight+10;
     }
-    y+=12;
+    if(hasBookings){
+        if(y>bottom-240||stays.length&&y+65+stays.length*74>bottom)addPage("RESERVAS");
+        pdf.addNamedDestination("reservas","Fit");
+        pdf.outline.addItem("Alojamentos e transportes");
+    }
     if (stays.length) {
-        fit(65+hotels.length*74);
+        fit(133);
         heading("Onde vais ficar", "Alojamentos identificados no documento da viagem.");
         for (const stay of hotels) {
             const { nights } = stay;
@@ -264,15 +317,28 @@ export async function createItineraryPdf(
     }
 
     for (const [index, day] of itinerary.days.entries()) {
-        addPage("DIA " + day.number, sand);
+        activeDay=day.number;
+        addPage("DIA " + day.number, sand,true);
         pdf.addNamedDestination("dia"+day.number,"Fit");
-        const titleWidth = width - 69;
-        pdf.roundedRect(margin, y, 54, 48, 10).fill("#A54413");
-        write(String(day.number).padStart(2, "0"), margin, y + 12,
-            { size: 21, bold: true, color: "#FFFFFF", width: 54, align: "center" });
-        const placeTop = write(datePT(day.date), margin + 69, y, { size: 10, bold: true, color: muted, width: titleWidth }) + 3;
-        y = Math.max(y + 48, write(day.base, margin + 69, placeTop, { size: 22, bold: true, width: titleWidth })) + 10;
-        y = write(day.title, margin, y, { size: 16, bold: true }) + 8;
+        pdf.outline.addItem(day.number+" · "+day.title);
+        const picture=images[index+1];
+        const density=day.morning.length+day.afternoon.length+day.evening.length+(day.transports?.length??0)*2;
+        const hero=picture?(density>=8?198:density>=6?240:271):132;
+        const placed=picture&&showPhoto(picture,0,0,pdf.page.width,hero);
+        if(!placed)landscape(0,0,pdf.page.width,hero,index);
+        shade(0,0,pdf.page.width,hero,0.93);
+        pdf.roundedRect(margin,19,64,26,13).fill(gold);
+        write("DIA "+String(day.number).padStart(2,"0"),margin,25,{size:10,bold:true,width:64,align:"center"});
+        const place=day.base||day.title;
+        const placeSize=fitType(place,width,hero-72,29);
+        const baseline=hero-measure(place,placeSize,width,false,true)-12;
+        write(datePT(day.date).toLocaleUpperCase("pt-PT"),margin,baseline-17,{size:9.5,bold:true,color:"#FFFFFF"});
+        write(place,margin,baseline,{size:placeSize,serif:true,color:"#FFFFFF"});
+        y=hero+14;
+        if(placed){
+            y=write(picture.location+" · Ver fotografia",margin,y-8,{size:8,width,color:muted,align:"right",link:picture.source})+6;
+        }
+        if(day.base)y=write(day.title,margin,y,{size:16,bold:true})+6;
         if(day.overview)y=write(day.overview,margin,y,{color:orange,size:10,bold:true})+6;
         if (day.highlight) y = write(day.highlight, margin, y, { color: muted,size:10 }) + 7;
         const hotel=stays.find(h=>h.entrada<=day.date&&h.saida>day.date);
@@ -291,38 +357,33 @@ export async function createItineraryPdf(
             card(cue === "flight" ? "VOO" : "TRANSPORTE", segment.route, transportDetails(segment).replaceAll("\n","  ·  "), color, cue, true);
             if(segment.bookingUrl){fit(18);y=write("Consultar operador",margin,y,{link:segment.bookingUrl,size:9,color:"#146568"})+5;}
         }
-        const nearbyPhoto = images.slice(1, index + 2).findLast((item, photoIndex) =>
-            item && itinerary.days[photoIndex].base === day.base);
-        const picture = photoQueries ? images[index + 1] : images[index + 1] ?? nearbyPhoto;
-        if (picture && !usedPhotos.has(picture.source)) {
-            const photoHeight = day.morning.length+day.afternoon.length+day.evening.length>=5?104:140;
-            fit(photoHeight + 42);
-            pdf.roundedRect(margin, y, width, photoHeight, 8).fill("#EEE8DB");
-            showPhoto(picture, margin, y, width, photoHeight);
-            y = write(picture.location + " · Ver fotografia", margin, y + photoHeight + 5,
-                { size: 8, color: "#174C73", align: "right", link: picture.source }) + 9;
-        }
         for (const [label, items] of [["MANHÃ", day.morning], ["TARDE", day.afternoon], ["NOITE", day.evening],
             ["ALTERNATIVAS", day.alternatives]] as const) {
             if (!items.length) continue;
             for (const [itemIndex, item] of items.entries()) {
                 const [name, ...rest] = item.split(" — ");
                 const description = rest.join(" — ");
-                const col = width - 70;
-                const combined = description ? name + "  " + description : name;
-                const itemHeight = measure(combined, 9.8, col, true);
-                fit(itemHeight + 8);
-                if (itemIndex === 0) write(label, margin, y, { size: 8, bold: true, color: orange, width: 68 });
-                const startY=y;
                 const loc=placeName(name);
+                const pin=loc&&usefulPin(loc)&&label!=="ALTERNATIVAS";
+                const col = width - 80 - (pin?43:0);
+                const combined = description ? name + "  " + description : name;
+                const itemHeight = measure(combined, 10.1, col, true);
+                fit(itemHeight + 8);
+                if(itemIndex===0||y===70)write(label,margin,y+1,{size:8,bold:true,color:orange,width:65});
+                pdf.circle(margin+66,y+6,2.4).fill("#D28B44");
+                const startY=y;
                 if(description){
-                    pdf.font(face(name,true)).fontSize(9.8).fillColor("#12595D")
-                        .text(pdfText(name)+"  ",margin+70,y,{width:col,lineGap:1.5,continued:true});
+                    pdf.font(face(name,true)).fontSize(10.1).fillColor("#12595D")
+                        .text(pdfText(name)+"  ",margin+76,y,{width:col,lineGap:0.6,continued:true});
                     pdf.font(face(description)).fillColor(navy).text(pdfText(description),{continued:false});
                     y=pdf.y;
-                }else y=write(name,margin+70,y,{width:col,size:9.8,color:"#12595D"});
-                if(loc&&usefulPin(loc)&&label!=="ALTERNATIVAS")pdf.link(margin+70,startY,col,Math.max(10,y-startY),mapLink(loc,day.base));
-                y += 4;
+                }else y=write(name,margin+76,y,{width:col,size:10.1,color:"#12595D"});
+                if(pin){
+                    pdf.link(margin+76,startY,col,Math.max(10,y-startY),mapLink(loc,day.base));
+                    write("Ir até lá",margin+width-43,startY+1,{width:43,align:"right",size:8.5,color:"#12595D",bold:true});
+                    pdf.link(margin+width-43,startY-3,44,21,mapLink(loc,day.base,true));
+                }
+                y += 6;
             }
         }
         const meals = [["ALMOÇO", day.lunch], ["JANTAR", day.dinner]].flatMap(([label, meal]) =>
@@ -354,8 +415,18 @@ export async function createItineraryPdf(
         }
     }
 
-    if (itinerary.tips.length || usedPhotos.size || itinerary.support) {
-        addPage("INFORMAÇÕES PRÁTICAS");
+    activeDay=0;
+    {
+        const hasInfo=itinerary.tips.length||usedPhotos.size||itinerary.support;
+        if(hasInfo){
+            addPage("INFORMAÇÕES PRÁTICAS");
+            pdf.outline.addItem("Informações práticas");
+        }
+        if(!hasInfo)fit(125);
+        pdf.addNamedDestination("guia","Fit");
+        if(!hasInfo){
+            heading("Como usar este guia","Os nomes das visitas abrem o mapa. Toca em Ir até lá para traçar o percurso. As ligações externas requerem internet.");
+        }
         if (itinerary.tips.length) {
             heading("Antes de partir");
             let previousTopic="";
@@ -374,7 +445,7 @@ export async function createItineraryPdf(
         if(itinerary.support)card("CONTACTOS","Apoio em viagem",itinerary.support,teal);
         if (usedPhotos.size) {
             fit(75);
-            heading("Créditos das fotografias");
+            heading("Créditos das fotografias","Toca no nome para abrir o original e na licença para consultar os termos. Fotografias redimensionadas e enquadradas para o guia.");
             for (const photo of usedPhotos.values()) {
                 const credit = [photo.location, photo.author].filter(Boolean).join(" · ");
                 fit(measure(credit, 10, width) + 30);
