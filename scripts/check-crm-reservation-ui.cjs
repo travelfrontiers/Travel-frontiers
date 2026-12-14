@@ -1,0 +1,235 @@
+// Run from the repository root. Mount the CRM in memory with synthetic bookings and no network.
+const assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("path"),
+  ts = require("typescript"),
+  { JSDOM } = require("jsdom");
+const { window: w } = new JSDOM("<div id=root></div>", {
+  url: "https://synthetic.invalid/admin/crm",
+  pretendToBeVisual: true,
+});
+const d = w.document;
+Object.assign(global, {
+  window: w,
+  document: d,
+  FormData: w.FormData,
+  requestAnimationFrame: w.requestAnimationFrame.bind(w),
+  cancelAnimationFrame: w.cancelAnimationFrame.bind(w),
+  HTMLElement: w.HTMLElement,
+  HTMLDetailsElement: w.HTMLDetailsElement,
+  Element: w.Element,
+  localStorage: w.localStorage,
+  location: w.location,
+  history: w.history,
+});
+w.HTMLElement.prototype.scrollIntoView = function () {
+  w.last = this;
+};
+w.scrollTo = () => {};
+w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+w.HTMLElement.prototype.scrollTo = () => {};
+const React = require("react"),
+  root = require("react-dom/client").createRoot(d.querySelector("#root")),
+  cache = {},
+  client = { config: () => ({ token: "demo" }) },
+  user = { email: "admin@example.invalid" };
+function load(file) {
+  if (file.endsWith("css"))
+    return {
+      default: new Proxy({}, { get: (_, key) => (file.includes("tabs") ? "ui_" + key : "IXUaVG_" + key) }),
+    };
+  const base = [file, file + ".ts", file + ".tsx", file + ".mjs"].find(
+    (f) => fs.existsSync(f) && fs.statSync(f).isFile(),
+  );
+  if (!base) throw Error("Missing " + file);
+  if (cache[base]) return cache[base];
+  const contents = fs
+    .readFileSync(base, "utf8")
+    .replace(/const adminEmail = "[^"]+";/, 'const adminEmail = "admin@example.invalid";');
+  const code = ts.transpileModule(contents, {
+    fileName: base,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.CommonJS,
+    },
+  }).outputText;
+  const out = (cache[base] = {});
+  function imp(n) {
+    if (n === "sanity") return { useClient: () => client, useCurrentUser: () => user };
+    if (n.startsWith("@/")) return load(path.resolve("src", n.slice(2)));
+    if (n.startsWith(".")) return load(path.resolve(path.dirname(base), n));
+    return require(n);
+  }
+  try {
+    Function("exports", "require", code)(out, imp);
+  } catch (e) {
+    console.error(base);
+    throw e;
+  }
+  return out;
+}
+const trip = {
+  id: "trip1",
+  status: "confirmed",
+  destination: "Japão · Quioto e Tóquio",
+  reference: "TF-1042",
+  operator: "Operador de exemplo",
+  currency: "EUR",
+  total_amount: 4260,
+  departure_date: "2027-04-11",
+  return_date: "2027-04-17",
+  adults: 4,
+  children_count: 0,
+  client_id: "c1",
+  client_ids: ["c1", "c2", "c3", "c4"],
+  tasks: [],
+  services: [
+    ["flight", "Lisboa → Osaka"],
+    ["transfer", "Transfer · Aeroporto ao hotel"],
+    ["accommodation", "Quioto · Hotel Jardim"],
+    ["other", "Comboio · Quioto → Tóquio"],
+    ["insurance", "Seguro Silver Plus"],
+    ["flight", "Tóquio → Lisboa"],
+  ].map(([service_type, title], i) => ({
+    id: "s" + i,
+    trip_id: "trip1",
+    service_type,
+    title,
+    provider: "Operador",
+    reference: "AB" + i,
+    booking: { status: "confirmed" },
+    starts_on: "2027-04-" + (11 + i),
+    ends_on: "2027-04-" + (12 + i),
+    sort_order: i,
+  })),
+};
+const summary = {
+  ...trip,
+  trip_id: trip.id,
+  customer_received: 2000,
+  customer_net: 2000,
+  balance: 2260,
+  scheduled_total: 0,
+  overdue_count: 0,
+  commission_net: 0,
+  commission_expected: 340.8,
+  payable_total: 4260,
+  traveler_ids: trip.client_ids,
+};
+const detail = {
+  summary,
+  adults: 4,
+  receipts: [],
+  schedule: [],
+  files: [],
+  discounts: [],
+  reviews: [],
+  split_settings: { revision: 1, quotas: { c1: 96500, c2: 110500, c3: 109000, c4: 110000 }, receipts: {} },
+};
+const clients = trip.client_ids.map((id, i) => ({
+  id,
+  full_name: ["Bruno", "Ana", "Pedro", "Rita"][i],
+  email: "c" + i + "@example.invalid",
+}));
+const requests = [];
+global.fetch = async (url, options = {}) => {
+  requests.push([url, options.method || "GET"]);
+  if (url.includes("finance?")) return Response.json(detail);
+  if (url.endsWith("/finance")) return Response.json({ trips: [summary] });
+  const data = {
+    files: [],
+    folders: [],
+    trips: [trip],
+    clients,
+    leads: [],
+    documents: [],
+    messages: [],
+    history: [],
+    replies: [],
+    total: 0,
+    alerts: [],
+    board: null,
+    today: "2026-12-14",
+    payments: [],
+    proposals: [],
+    contacts: [],
+    business: null,
+  };
+  return Response.json(data);
+};
+global.IS_REACT_ACT_ENVIRONMENT = true;
+const all = (q) => Array.from(d.querySelectorAll(q)),
+  sel = (q) => d.querySelector(q),
+  btn = (t) => all("button").find((b) => !b.closest("[hidden]") && b.textContent.trim() === t);
+async function click(b) {
+  if (typeof b === "string") b = btn(b);
+  assert(
+    b,
+    "missing button " +
+      all("button")
+        .slice(0, 20)
+        .map((b) => b.textContent.trim()),
+  );
+  await React.act(async () => {
+    b.click();
+  });
+}
+async function run() {
+  const App = load(path.resolve("src/components/crm-studio-tool")).default;
+  await React.act(async () => {
+    root.render(React.createElement(App));
+  });
+  await click("Viagens");
+  await click(sel('button[aria-label^="Importar por OCR"]'));
+  assert(sel("#trip-ocr-trip1").open);
+  console.log("Board to OCR OK");
+  const tab = (t) => sel('.ui_links button[aria-label="' + t + '"]');
+  await click(tab("Resumo"));
+  assert.equal(all(".ui_links button").length, 14);
+  await click("Editar reserva");
+  let input = sel("#trip-editor-trip1 [name=destination]");
+  input.value = "Draft";
+  assert(sel("#trip-editor-trip1").open);
+  await click(tab("Voos"));
+  await click(tab("Resumo"));
+  assert.equal(input.value, "Draft");
+  assert(input.isConnected);
+  await click(
+    all("button").find((b) => b.textContent.includes("Tóquio → Lisboa") && b.closest("#trip1-panel-summary")),
+  );
+  assert.equal(d.activeElement.id, "crm-trip-service-s5");
+  console.log("14 links, booking draft, exact flight OK");
+  await click("← Voltar a Viagens");
+  await click("Lista");
+  await click(sel('button[aria-label^="Registar pagamento"]'));
+  let amount = sel("#receipt-trip1 input[name=amount]");
+  assert(amount);
+  amount.value = "85.40";
+  await click(tab("Comissão"));
+  await click(tab("Documentos"));
+  await click(tab("Pagamentos"));
+  assert.equal(sel("#receipt-trip1 input[name=amount]").value, "85.40");
+  console.log("List to receipt, payment draft after commission and documents OK");
+  await click("Todas");
+  assert.equal(sel(".ui_links").dataset.expanded, "true");
+  await click(tab("Hotéis"));
+  assert.equal(sel(".ui_links").dataset.expanded, "false");
+  await click(tab("Resumo"));
+  await click(btn("Importar por OCR"));
+  assert(sel("#trip-ocr-trip1").open);
+  console.log("Mobile menu and repeated OCR OK");
+  assert.deepEqual(
+    requests.filter(([, method]) => method !== "GET"),
+    [],
+  );
+}
+run()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await React.act(async () => root.unmount());
+    w.close();
+  });

@@ -4,7 +4,7 @@ import { commissionStates, formatFinanceDate, formatMoney } from "@/lib/crm-fina
 import { officeInput, officeSecondary, type OpenTarget, type TripBoardActivity } from "@/lib/crm-office-types";
 import type { TripAlert } from "@/lib/crm-trip-alerts";
 import type { TripQuickAction } from "@/lib/crm-trip-next-action";
-import type { TripTab } from "./crm-trip-tabs";
+import { TripShortcuts, type ReservationAction, type TripTab } from "./crm-trip-tabs";
 import { TripPrices } from "./crm-trip-prices";
 import type { TripListItem } from "./crm-trip-list";
 
@@ -20,7 +20,7 @@ export type TripBoardItem = TripListItem & {
 };
 type Stage = { id: string; label: string };
 
-export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAlert, onProposals, onQuickAction }: {
+export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAlert, onProposals, onShortcut, onQuickAction }: {
   items: TripBoardItem[];
   stages: readonly Stage[];
   busy: boolean;
@@ -28,6 +28,7 @@ export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAl
   onOpen: (tripId: string, tab?: TripTab) => void;
   onAlert: (target: OpenTarget) => void;
   onProposals: (tripId: string) => void;
+  onShortcut: (id:string, action:ReservationAction)=>void;
   onQuickAction: (id: string, action: TripQuickAction) => void;
 }) {
   const [dragged, setDragged] = useState("");
@@ -110,6 +111,7 @@ export default function CrmTripBoard({ items, stages, busy, onMove, onOpen, onAl
               {item.flightLocators && <button type="button" onClick={() => onOpen(item.id, "flights")} className="mt-1 text-left text-sm font-semibold underline">PNR · {item.flightLocators}</button>}
               {item.next && <button type="button" className="mt-2 min-h-10 rounded-lg border border-orange-200 bg-orange-50 px-3 text-left text-xs font-semibold text-orange-900"
                  onClick={() => onQuickAction(item.id, item.next!)}>{item.next.label}</button>}
+              <TripShortcuts label={item.reference||item.destination} canPay={!!item.canPay} onAction={action=>onShortcut(item.id,action)}/>
                <div id={detailsId} hidden={!expanded}>
                 <div className="my-3 flex flex-wrap gap-x-3 gap-y-1 border-y border-slate-200 py-2 text-xs">
                   <button type="button" onClick={() => onOpen(item.id, "flights")} className="inline-flex min-h-7 items-center gap-1 underline">

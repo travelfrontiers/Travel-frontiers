@@ -34,13 +34,13 @@ export function ReservationFlow({id,paid,balance,delivered,messages,authorizedFe
   const pre=messages?.find(m=>m.template_key==="precontract");
   const post=messages?.find(m=>m.template_key==="booking");
   const quote=messages?.find(m=>m.template_key==="quote");
-  return <section id={"reservation-flow-" + id} className="mb-4 space-y-3 rounded-xl border border-slate-200 p-4">
+  return <section tabIndex={-1} id={"reservation-flow-" + id} className="mb-4 space-y-3 rounded-xl border border-slate-200 p-4">
     <h3 className="font-semibold">Acompanhar a reserva</h3>
     <button type="button" className={officeSecondary} onClick={onProposals}>{quote?"Acompanhar proposta":"Abrir propostas da viagem"}</button>
     {quote && <p className="text-sm">Orçamento · {emailStatus(quote)}</p>}
     <CrmCancellationTerms key={id} id={id} authorizedFetch={authorizedFetch} />
     <p className="text-sm font-semibold">Pré-contratual · {messages ? emailStatus(pre) : "Estado indisponível"}</p>
-    <details open={pre?undefined:true}><summary className="cursor-pointer text-sm">{pre?"Consultar ou preparar novo pré-contratual":"Preparar pré-contratual"}</summary>
+    <details id={"trip-precontract-"+id} open={pre?undefined:true}><summary className="cursor-pointer text-sm">{pre?"Consultar ou preparar novo pré-contratual":"Preparar pré-contratual"}</summary>
       <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="precontract" onSent={onUpdated} /></details>
     {paid ? <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -48,9 +48,9 @@ export function ReservationFlow({id,paid,balance,delivered,messages,authorizedFe
         <button type="button" className={officeSecondary} onClick={onBilling}>Ir para faturação</button>
       </div>
       <p className="text-sm">Pós-contratual · {messages ? emailStatus(post) : "Estado indisponível"}</p>
-      <details open={post?undefined:true}><summary className="cursor-pointer text-sm">{post?"Consultar ou preparar novo pós-contratual":"Preparar pós-contratual"}</summary>
+      <details id={"trip-booking-"+id} open={post?undefined:true}><summary className="cursor-pointer text-sm">{post?"Consultar ou preparar novo pós-contratual":"Preparar pós-contratual"}</summary>
         <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="booking" onSent={onUpdated} /></details>
-      <p className="text-sm">Roteiro · {delivered?"Entregue ao cliente":"Por entregar"}</p>
+      <p id={"trip-itinerary-"+id} tabIndex={-1} className="text-sm">Roteiro · {delivered?"Entregue ao cliente":"Por entregar"}</p>
       <div className="flex flex-wrap gap-2">
         <a className={officeSecondary + " inline-flex items-center"} href={itineraryWorkspaceUrl({type:"trip",id})}>Abrir roteiro</a>
         {!delivered && <button type="button" className={officeSecondary} disabled={busy} onClick={()=>void act()}>Marcar roteiro como entregue</button>}

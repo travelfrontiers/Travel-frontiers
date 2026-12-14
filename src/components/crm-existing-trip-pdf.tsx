@@ -5,8 +5,8 @@ import { formatMoney, type FinanceSummary } from "@/lib/crm-finance";
 import {downloadNasFile,storedDocumentUrl} from "@/lib/crm-nas-client";
 import { CrmPdfServiceFields, readPdfServices } from "./crm-pdf-service-fields";
 
-export default function CrmExistingTripPdf({ linked,tripId, tripDates, finance, authorizedFetch, onServicesImported, onTotalSaved }: {
-  linked?:{id:string;name:string};tripId: string; tripDates: { departure_date: string | null; return_date: string | null }; finance?: FinanceSummary; authorizedFetch: AuthorizedFetch;
+export default function CrmExistingTripPdf({ anchorId,linked,tripId, tripDates, finance, authorizedFetch, onServicesImported, onTotalSaved }: {
+  anchorId?:string; linked?:{id:string;name:string};tripId: string; tripDates: { departure_date: string | null; return_date: string | null }; finance?: FinanceSummary; authorizedFetch: AuthorizedFetch;
   onServicesImported: () => Promise<void>; onTotalSaved?: () => Promise<void>;
 }) {
   const [preview, setPreview] = useState<TripPdfFields | null>(null);
@@ -109,7 +109,7 @@ export default function CrmExistingTripPdf({ linked,tripId, tripDates, finance, 
     finally { setBusy(false); }
   }
 
-  return <details open={!!linked} className="rounded-xl border border-slate-200 p-3 sm:p-4">
+  return <details id={anchorId} open={!!linked} className="rounded-xl border border-slate-200 p-3 sm:p-4">
     <summary className="cursor-pointer py-2 font-semibold">Importar de imagem ou PDF (OCR)</summary>
     <form onSubmit={read} className="my-3 flex flex-wrap items-end gap-3">
       {linked?<p className="break-all text-sm">Documento da viagem · {linked.name}</p>:<label className="min-w-0 flex-1 text-sm">Orçamento, confirmação ou bilhete (PDF, JPG, PNG ou WebP até 15 MB)
