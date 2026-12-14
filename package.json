@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@docx-editor.dev/fonts-cjk": "2.45.1",
+    "@fontsource/dm-sans": "5.3.1",
+    "@fontsource/lora": "5.3.1",
     "@google/genai": "3.1.0",
     "@portabletext/react": "8.0.1",
     "@sanity/image-url": "2.1.1",
@@ -32,6 +34,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "sanity": "6.23.0",
+    "sharp": "0.35.5",
     "styled-components": "6.6.0",
     "tesseract.js": "7.0.0"
   },

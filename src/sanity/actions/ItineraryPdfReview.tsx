@@ -44,6 +44,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [reviewed,setReviewed]=useState<ItineraryFacts|null>(null);
     const [crm,setCrm]=useState<ItineraryFacts|null>(null);
     const [showIssues,setShowIssues]=useState(false);
+    const [gallery,setGallery]=useState<{source:string;thumbnail:string;author:string;license:string;location:string}[]|null>(null);
     const [scope,setScope]=useState("day");
     const [requestText,setRequestText]=useState("");
     const [suggestion,setSuggestion]=useState<ItineraryDraft["itinerary"]["days"][number]|null>(null);
@@ -146,6 +147,11 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 throw new Error(result.error || "Não foi possível continuar.");
             }
             if (operation === "preview" || operation === "word" || operation==="mobile") {
+                const omitted=response.headers.get("X-Days-Without-Photo");
+                const failed=response.headers.get("X-Missing-Selection");
+                setMessage([failed&&"Fotografias escolhidas indisponíveis · "+failed.split(",").map(n=>n==="0"?"capa":"dia "+n).join(", ")+". Escolhe outra opção.",
+                    omitted?"Dias sem fotografia · "+omitted.split(",").join(", ")+". Podes escolher imagens no editor de cada dia.":""
+                ].filter(Boolean).join(" "));
                 const blob = await response.blob();
                 const url = URL.createObjectURL(blob);
                 if (operation === "preview") setPreview({url,blob,title:draft?.itinerary.title || title});
@@ -217,10 +223,25 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         update({ ...draft, itinerary: { ...draft.itinerary,
             days: draft.itinerary.days.map((item, i) => i === index ? { ...item, ...patch } : item) } });
     };
-    const updatePhoto = (index: number, value: string) => {
+    const slot=day?index+1:0;
+    const updatePhoto = (slot: number, value: string,pin="") => {
         if (!draft) return;
-        update({ ...draft, photoQueries: draft.photoQueries.map((query, i) => i === index ? value : query) });
+        const photoPins=draft.photoQueries.map((_,i)=>i===slot?pin:draft.photoPins?.[i]??"");
+        update({ ...draft, photoPins,photoQueries: draft.photoQueries.map((query, i) => i === slot ? value : query) });
+        setGallery(null);
     };
+    async function findPhotos(){
+        if(!draft||locked)return;
+        setBusy("photos");setMessage("");setGallery(null);
+        try{
+            const response=await studioFetch(client,"/api/generate-itinerary",{method:"POST",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({operation:"photo-options",query:draft.photoQueries[slot],cover:slot===0})});
+            const data=await response.json();
+            if(!response.ok)throw new Error(data.error||"Pesquisa indisponível.");
+            setGallery(data.options);
+        }catch(error){setMessage(error instanceof Error?error.message:"Pesquisa indisponível.");}
+        finally{setBusy("");}
+    }
     const lines = (value: string) => value.split("\n");
     const safeName = (draft?.itinerary.title || title).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80);
 
@@ -244,7 +265,8 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         finally{setBusy("");}
     }
     function selectSection(key: string) {
-        if(suggestion||busy==="revise")return;
+        if(suggestion||busy==="revise"||busy==="photos")return;
+        setGallery(null);
         setRequestText("");
         setSection(key);
         editorTop.current?.scrollIntoView?.({block:"nearest"});
@@ -423,7 +445,28 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                     </details>)}
                 <Field label="Pesquisa da fotografia do dia (local público em inglês)" value={draft.photoQueries[index + 1]} onChange={value => updatePhoto(index + 1, value)} />
             </>}
-            {(day || section === "cover") && <p className="text-sm">Deixa a pesquisa do dia em branco para omitir a fotografia. Para a capa, usa o nome de uma paisagem ou de um miradouro. A capa e cada dia podem ter uma fotografia diferente, conforme a licença, disponibilidade e tamanho.</p>}
+            {(day || section === "cover") && <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                    <button className={buttonClass} type="button" disabled={!draft.photoQueries[slot]?.trim()} onClick={()=>gallery?setGallery(null):void findPhotos()}>
+                        {busy==="photos"?"A procurar fotografias…":gallery?"Fechar fotografias":"Escolher fotografia"}
+                    </button>
+                    {draft.photoPins?.[slot]?<>
+                        <a className="text-sm underline" target="_blank" rel="noreferrer" href={draft.photoPins[slot]}>Ver fotografia escolhida</a>
+                        <button className={buttonClass} type="button" onClick={()=>updatePhoto(slot,draft.photoQueries[slot])}>Voltar à escolha automática</button>
+                    </>:<span className="text-sm opacity-80">{day&&!draft.photoQueries[slot]?"Sem fotografia":"Escolha automática"}</span>}
+                </div>
+                {gallery?.length===0&&<p>Não encontrei fotografias para esta pesquisa. Experimenta o nome do monumento e da cidade.</p>}
+                {gallery&&<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {gallery.map(item=><div key={item.source} className="space-y-1">
+                        <button type="button" className="w-full overflow-hidden rounded-lg border border-slate-400/40 hover:border-orange-500" onClick={()=>updatePhoto(slot,draft.photoQueries[slot],item.source)}>
+                            <span role="img" aria-label={item.location} className="block aspect-[420/265] bg-cover bg-center" style={{backgroundImage:"url("+item.thumbnail+")"}}/>
+                            <span className="block p-2 text-sm">{draft.photoPins?.[slot]===item.source?"Selecionada":"Usar esta fotografia"}</span>
+                        </button>
+                        <a className="block text-xs underline" href={item.source} target="_blank" rel="noreferrer">{item.author} · {item.license}</a>
+                    </div>)}
+                </div>}
+                <p className="text-sm opacity-75">Pesquisa só locais públicos. Deixa a pesquisa do dia vazia para omitir a imagem. Guarda o rascunho para manter a tua escolha.</p>
+            </div>}
                 </fieldset>
             </div>
         </div>}

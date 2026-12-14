@@ -47,6 +47,10 @@ for(const [a,b] of [["Lisboa","Porto"],["Tokyo","Kyoto"],["Toronto","Ottawa"]]){
   const days=[a,b,a].map((base,i)=>({base,title:base,date:date(7+i)}));
   assert.deepEqual(guide.routeLegs({route:[a,b],days},[]).map(l=>l.label),[a,b,a]);
 }
+const pinned=Array(16).fill("");
+pinned[1]="https://www.pexels.com/photo/skyline-at-sunset-123/";
+assert.deepEqual(parseItineraryDraft({...draft,photoPins:pinned}).photoPins,pinned);
+assert.throws(()=>parseItineraryDraft({...draft,photoPins:["https://example.com/image.jpg",...pinned.slice(1)]}),/origem/);
 const other=structuredClone(draft);
 other.itinerary.days[0].tickets="javascript:alert(1)";
 assert.throws(()=>parseItineraryDraft(other),/HTTPS/);

@@ -4,7 +4,7 @@ const ts = require("typescript");
 
 function load(file, mocks = {}, env = {}, network = fetch) {
     const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop:true },
     });
     const module = { exports: {} };
     const imports = name => name in mocks ? mocks[name] : require(name);
@@ -82,7 +82,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
         "./itinerary-basemap": load("src/lib/itinerary-basemap.ts", {
             "./itinerary-basemap-data": load("src/lib/itinerary-basemap-data.ts"),
         }),
-    }), pdfkit: { default: require("pdfkit") } });
+    }), pdfkit: require("pdfkit") });
     let itineraryForWord;
     let savedDraft;
     const newItineraryRoute = () => load("src/app/api/generate-itinerary/route.ts", {
@@ -199,7 +199,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
         assert.match(options.headers["User-Agent"], /TravelFrontiersItinerary/);
         if (String(url).startsWith("https://thumb.wikimedia.org/")) {
             photoRequests++;
-            return new Response(new Uint8Array([255, 216, 255, 0]), { headers: { "Content-Type": "image/jpeg" } });
+            return new Response(fs.readFileSync("public/itinerary-covers/yangshuo-li-river.jpg"), { headers: { "Content-Type": "image/jpeg" } });
         }
         assert.ok(String(url).startsWith("https://commons.wikimedia.org/"));
         return Response.json({ query: { pages: [{ index: 1, imageinfo: [{
