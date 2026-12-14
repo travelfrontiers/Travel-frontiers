@@ -19,3 +19,4 @@ await Promise.all([
     return copyFile(join(folder,"4.0.0_best_int",lang+".traineddata.gz"),join(output,"lang",lang+".traineddata.gz"));
   }),
 ]);
+await import("./preview-itinerary.cjs");
