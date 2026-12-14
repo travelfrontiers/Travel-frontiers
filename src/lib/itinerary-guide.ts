@@ -72,6 +72,8 @@ export function mode(value:string):Mode {
 export const norm=(value:string)=>value.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^\p{L}\d]+/gu," ").trim();
 const synonyms=[
     ["Ilha de Lantau","Lantau","Lantau Island","Lantau (Hong Kong)","Ilha de Lantau (Hong Kong)","Lantau Island (Hong Kong)"],
+    ["Shenzhen","Shenzen","Shen Zhen","深圳","Shenzhen (China)","Shenzen (China)"],
+    ["Wan Chai","Wanchai","Wan Chai (Hong Kong)"],
     ["Cantão","Guangzhou","Canton","Canton (Guangzhou)"],["Macau","Macao"],["Tóquio","Tokyo"],["Quioto","Kyoto"],
     ["Lisboa","Lisbon"],["Roma","Rome"],["Londres","London"],["Singapura","Singapore"]
 ];
@@ -120,7 +122,7 @@ export function schedule(dates:string[],facts:ItineraryFacts) {
 type Leg={label:string;mode:Mode;excursion:boolean;date:string;duration?:string};
 // Match only known labels in physical travel order. A hotel stay anchors day trips.
 export function routeLegs(plan:Itinerary,stays:Stay[]):Leg[] {
-    const labels=[...new Set(guideRoute(plan.route))];
+    const labels=[...new Set(guideRoute([...plan.route,...plan.days.flatMap(d=>d.excursions??[])]))];
     const names=labels.map(label=>({label,terms:[...new Set(searchNames(label).map(n=>norm(n)).filter(Boolean))]}));
     const matches=(value:string)=>{
         const s=" "+norm(value)+" ";
@@ -136,13 +138,16 @@ export function routeLegs(plan:Itinerary,stays:Stay[]):Leg[] {
     for(const day of plan.days) {
         const stay=stays.find(h=>h.entrada<=day.date&&day.date<h.saida);
         const visit=Boolean(stay&&day.date>stay.entrada);
-        const home=visit?legs.at(-1)?.label:undefined;
         const segments=day.transports??[];
         const base=matches(day.base);
+        const explicit=day.excursions?.filter(s=>s.trim()&&!base.includes(s));
+        const home=(visit?legs.at(-1)?.label:undefined)??(explicit?.length&&base.length===1?base[0]:undefined);
+        if(home&&explicit?.length&&legs.at(-1)?.label!==home)append(home,day.date);
         const bySegment=segments.flatMap(t=>matches(t.route));
         // The transfer sequence captures intermediate stations, even when the base names only the overnight city.
         const path=bySegment.length ? [...bySegment,...base.filter(b=>!bySegment.includes(b)&&b!==legs.at(-1)?.label)] : base;
         if(visit)for(const label of matches(day.title))if(!path.includes(label)&&label!==home)path.push(label);
+        for(const label of day.excursions??[])if(label.trim()&&!path.includes(label)&&label!==home)path.push(label);
         if(!path.length)path.push(...matches(day.title));
         for(const label of path) {
             const t=segments.find(v=>matches(v.route).at(-1)===label);
@@ -156,13 +161,106 @@ export function routeLegs(plan:Itinerary,stays:Stay[]):Leg[] {
     for(const label of labels) if(!seen.has(label))legs.push({label,mode:"other",excursion:false,date:""});
     return legs;
 }
+// Preserve each dated movement for drawing connections. Group subareas and assign
+// a single marker to each destination only after reconstructing the route.
+export type MapLeg=Leg & {areas?:string[];origin?:string;day?:number;pending?:boolean};
+const areasByCity:Record<string,string>={
+    "Ilha de Lantau":"Hong Kong","Wan Chai":"Hong Kong","Hong Kong Island":"Hong Kong",
+    "Kowloon":"Hong Kong","Tsim Sha Tsui":"Hong Kong","Futian":"Shenzhen",
+};
+export function mapPlace(value:string) {
+    const place=value.trim().replace(/\s+/g," ");
+    const city=displayPlace(place);
+    if(city==="Shenzhen"||city==="Wan Chai"||city==="Ilha de Lantau")return city;
+    const district=Object.keys(areasByCity).find(name=>[name,name+", "+areasByCity[name],areasByCity[name]+", "+name,name+" ("+areasByCity[name]+")"].some(s=>norm(s)===norm(place)));
+    return district??place;
+}
+export function mapLegs(plan:Itinerary,stays:Stay[]):MapLeg[] {
+    const areaParents=new Map(Object.entries(areasByCity));
+    const overrides=(plan.mapVisits??[]).filter(v=>v.base.trim()&&v.place.trim());
+    for(const v of overrides) {
+        if(v.kind==="local")areaParents.set(mapPlace(v.place),mapPlace(v.base));
+        else areaParents.delete(mapPlace(v.place));
+    }
+    const canonical=new Map<string,string>();
+    function place(value:string){
+        const label=mapPlace(value);
+        const key=norm(displayPlace(label)??label);
+        if(!canonical.has(key))canonical.set(key,label);
+        return canonical.get(key)!;
+    }
+    const route=plan.route.map(place).filter(Boolean);
+    const inRegion=route.some(v=>["Hong Kong","Cantão","Shenzhen","Macau"].includes(displayPlace(v)??v));
+    const days=plan.days.map(d=>{
+        const activities=dayActivities(d).map(placeName);
+        const names=[d.base,d.title,...(d.transports??[]).map(t=>t.route),...activities];
+        const detected=new Set((d.excursions??[]).map(place).filter(Boolean));
+        for(const line of names){
+            const text=norm(line);
+            if(/^(?:sem|nao|opcional|alternativa|cancelad[ao])\b/.test(text))continue;
+            if(/\bshen ?zhen\b|\bshenzen\b|深圳/.test(text)||(inRegion&&/\bfutian\b/.test(text))) {
+                if(!route.includes("Shenzhen"))route.push("Shenzhen");
+                if(activities.includes(line)||line===d.title&&/excursao|day trip|ida e volta/.test(text))detected.add("Shenzhen");
+            }
+            if(inRegion&&/\blantau\b/.test(text)&&!route.includes("Ilha de Lantau"))route.push("Ilha de Lantau");
+            const excursion=/^(?:excursão|excursao|day trip|visita de um dia|passeio de um dia)\s+(?:a|à|ao|até|para|to)\s+([\p{L}][\p{L} '-]{1,60})$/iu.exec(line.trim());
+            if(excursion)detected.add(place(excursion[1]));
+        }
+        const base=place(d.base);
+        return {...d,base,excursions:[...detected]};
+    });
+    const namesByCity=new Map<string,Set<string>>();
+    function city(label:string){
+        const name=place(label),parent=areaParents.get(name);
+        if(!parent)return name;
+        const key=place(parent);
+        const names=namesByCity.get(key)??new Set<string>();
+        names.add(name);namesByCity.set(key,names);
+        return key;
+    }
+    for(const d of days)if(d.excursions.length&&d.base&&!route.includes(d.base)&&!/ → | a | para | via /i.test(d.base))route.push(d.base);
+    const raw=routeLegs({...plan,route,days},stays);
+    const legs:MapLeg[]=[];
+    const dayNumbers=new Map(days.map(d=>[d.date,d.number]));
+    for(const leg of raw){
+        const name=city(leg.label);
+        const previous=legs.at(-1);
+        if(previous?.label===name||(!leg.date&&legs.some(l=>l.label===name)))continue;
+        const excursion=Boolean(leg.excursion&&previous);
+        legs.push({...leg,label:name,day:dayNumbers.get(leg.date),excursion,origin:excursion?previous?.origin??previous?.label:undefined});
+    }
+    // A documented return within one day is enough even without a hotel reservation.
+    for(let i=1;i<legs.length-1;i++){
+        const [before,current,after]=legs.slice(i-1,i+2);
+        if(current.date&&current.date===after.date&&before.label===after.label&&!before.excursion&&!after.excursion){
+            current.excursion=true;current.origin=before.label;
+        }
+    }
+    for(const v of overrides){
+        const name=city(v.place),base=city(v.base);
+        if(!legs.some(l=>l.label===base))legs.push({label:base,date:"",mode:"other",excursion:false});
+        if(v.kind!=="excursion"||name===base)continue;
+        const existing=legs.filter(l=>l.label===name);
+        if(existing.length){
+            for(const l of existing){l.excursion=true;l.origin=base;l.pending=!l.date;}
+        }else legs.push({label:name,date:"",mode:"other",excursion:true,origin:base,pending:true});
+    }
+    for(const l of legs)l.areas=[...namesByCity.get(l.label)??[]];
+    return legs;
+}
 export function routeSummary(plan:Itinerary,stays:Stay[],separator=" · ") {
-    const legs=routeLegs(plan,stays);
-    const dated=legs.filter(l=>l.date);
-    const extra=legs.filter(l=>!l.date);
-    if(!dated.length)return extra.map(l=>l.label).join(separator);
-    const course=dated.map(l=>l.label).join(separator);
-    return extra.length ? course+" · Outros locais a confirmar · "+extra.map(l=>l.label).join(", "):course;
+    const legs=mapLegs(plan,stays);
+    const shown=new Set<string>();
+    const course=legs.map(leg=>{
+        if(shown.has(leg.label))return leg.label;
+        shown.add(leg.label);
+        return leg.label+(leg.areas?.length?" ("+leg.areas.join(", ")+")":"");
+    });
+    const dated=legs.some(l=>l.date);
+    const main=course.filter((_,i)=>!legs[i].excursion&&(!dated||legs[i].date)&&(!legs[i-1]?.excursion||legs[i-1].origin!==legs[i].label));
+    const extras=legs.filter(l=>!l.date&&!l.excursion&&dated);
+    const visits=legs.filter(l=>l.excursion).map(l=>l.label+" (de "+l.origin+(l.pending?", data a definir":"")+")");
+    return [main.join(separator),visits.length?"Excursões · "+[...new Set(visits)].join(", "):"",extras.length?"Locais a confirmar · "+extras.map(l=>l.label).join(", "):""].filter(Boolean).join("   /   ");
 }
 
 export function review(draft:ItineraryDraft,facts?:ItineraryFacts|null) {
@@ -174,9 +272,9 @@ export function review(draft:ItineraryDraft,facts?:ItineraryFacts|null) {
     const range=facts&&(flightRange(facts)??facts);
     if(range?.partida&&range.regresso&&(range.partida!==first||range.regresso!==last))
         warn("cover","Datas diferentes das da viagem ("+range.partida+" a "+range.regresso+"). Confirma ida e regresso.");
-    const all=norm(days.map(day=>[day.base,day.title,...dayActivities(day),...day.transports?.map(t=>t.route)??[]].join(" ")).join(" "));
+    const all=norm(days.map(day=>[day.base,day.title,...day.excursions??[],...dayActivities(day),...day.transports?.map(t=>t.route)??[]].join(" ")).join(" "));
     for(const item of facts?.obrigatorios?.split("\n").filter(x=>x.trim())??[])
-        if(!all.includes(norm(item)))warn("cover","Não encontrei no programa o pedido «"+item+"».");
+        if(!searchNames(item.trim()).some(n=>all.includes(norm(n))))warn("cover","Não encontrei no programa o pedido «"+item+"».");
     for(const line of facts?.resumo.split("\n")??[]) {
         const flight=line.match(/N.º voo:\s*([A-Z0-9 -]+)/i)?.[1]?.trim();
         if(flight&&!all.replaceAll(" ","").includes(norm(flight).replaceAll(" ","")))warn("cover","Confirma o voo "+flight+" que não encontrei nos dias.");
@@ -186,7 +284,9 @@ export function review(draft:ItineraryDraft,facts?:ItineraryFacts|null) {
     for (const stay of facts?.alojamentos??[]) if(!draft.stays.some(s=>s.entrada===stay.entrada&&s.saida===stay.saida&&norm(s.nome)===norm(stay.nome)))warn("stays","Revê o alojamento de "+stay.entrada+" a "+stay.saida+".");
     for (const h of draft.stays)if(h.entrada<first||h.saida>last||h.saida<=h.entrada)warn("stays","Revê as datas de "+h.nome+".");
     if(uniqueTips(plan.tips).length<plan.tips.length)warn("cover","Há dicas repetidas. Revê a lista antes de exportar.");
-    const unplaced=routeLegs(plan,draft.stays).filter(l=>!l.date);
+    const mapped=mapLegs(plan,draft.stays);
+    for(const l of mapped)if(l.pending)warn("cover","Excursão a "+l.label+" no mapa, ainda sem dia no programa.");
+    const unplaced=mapped.filter(l=>!l.date&&!l.pending);
     if(unplaced.length)warn("cover","Confirma a ordem dos destinos sem dia associado · "+unplaced.map(l=>l.label).join(", "));
     if(!plan.route.some(Boolean))warn("cover","Adiciona destinos ao mapa.");
     if(!plan.support)warn("cover","Confirma se deves incluir contactos de apoio e assistência.");

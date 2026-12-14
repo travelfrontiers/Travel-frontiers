@@ -9,12 +9,14 @@ import { genericMeal, routeSummary, guideSections, transportDetails, type Stay }
 type Meal = { nome: string; porque: string; morada: string; preco: string; maps: string };
 export type Transport = { status?: "confirmed"|"planned"|"suggested"; duration?:string; price?:string; bookingUrl?:string; route: string; departure: string; arrival: string; tips: string };
 type Day = {
+    excursions?:string[];
     locked?:boolean; overview?:string; tickets?:string;
     number: number; date: string; title: string; base: string; highlight: string; logistics: string;
     transports?: Transport[];
     morning: string[]; afternoon: string[]; evening: string[]; alternatives: string[]; lunch: Meal | null; dinner: Meal | null;
 };
-export type Itinerary = { support?:string; title: string; introduction: string; route: string[]; tips: string[]; days: Day[] };
+export type MapVisit = {place:string;base:string;kind:"excursion"|"local"};
+export type Itinerary = { mapVisits?: MapVisit[]; support?:string; title: string; introduction: string; route: string[]; tips: string[]; days: Day[] };
 
 const ink = "0D2334";
 const muted = "456071";

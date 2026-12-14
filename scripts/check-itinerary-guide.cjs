@@ -42,7 +42,33 @@ assert.equal(legs.at(-1).date,"");
 assert.equal(legs.find(l=>l.label==="Macau").mode,"boat");
 assert.ok(legs.find(l=>l.label==="Ilha de Lantau").excursion);
 const issues=guide.review(draft,legacy).map(i=>i.message).join("\n");
-for(const v of ["2027-04-06","2027-04-22","Shenzhen","Café Central","Wan Chai","XY6","dicas repetidas"]) assert.ok(issues.includes(v),v);
+for(const v of ["2027-04-06","2027-04-22","Shenzhen","Café Central","XY6","dicas repetidas"]) assert.ok(issues.includes(v),v);
+assert.doesNotMatch(issues,/Wan Chai/);
+const mapped=guide.mapLegs(draft.itinerary,stays);
+assert.deepEqual(mapped[0].areas,["Ilha de Lantau","Wan Chai"]);
+assert.ok(!mapped.some(s=>s.label==="Shenzhen"||s.label==="Wan Chai"||s.label==="Ilha de Lantau"));
+assert.equal(mapped.find(s=>s.label==="Macau").origin,"Hong Kong");
+for (const name of ["Shenzen","Shenzhen","Futian","深圳"]) {
+  const test=structuredClone(draft);
+  test.itinerary.days[2].morning=[name+" — visita a pé"];
+  const excursion=guide.mapLegs(test.itinerary,stays).find(s=>s.label==="Shenzhen");
+  assert.equal(excursion?.origin,"Cantão",name);
+  assert.equal(excursion.day,3);
+  assert.ok(excursion.excursion);
+}
+const custom=structuredClone(draft);
+custom.itinerary.mapVisits=[{kind:"excursion",base:"Cantão",place:"Shenzen"}];
+const onMap=guide.mapLegs(parseItineraryDraft(custom).itinerary,stays);
+assert.equal(onMap.at(-1).label,"Shenzhen");
+assert.ok(onMap.at(-1).pending&&!onMap.at(-1).date);
+assert.match(guide.routeSummary(custom.itinerary,stays),/Shenzhen.*data a definir/);
+assert.deepEqual(custom.itinerary.days,draft.itinerary.days);
+const dayTrip={route:["Lisboa","Alfama"],days:[{...days[0],base:"Lisboa",title:"Lisboa",transports:[],excursions:["Sintra"]}],
+    mapVisits:[{kind:"local",base:"Lisboa",place:"Alfama"}]};
+const local=guide.mapLegs(dayTrip,[]);
+assert.deepEqual(local.map(l=>l.label),["Lisboa","Sintra","Lisboa"]);
+assert.deepEqual(local[0].areas,["Alfama"]);
+assert.equal(local[1].origin,"Lisboa");
 for(const [a,b] of [["Lisboa","Porto"],["Tokyo","Kyoto"],["Toronto","Ottawa"]]){
   const days=[a,b,a].map((base,i)=>({base,title:base,date:date(7+i)}));
   assert.deepEqual(guide.routeLegs({route:[a,b],days},[]).map(l=>l.label),[a,b,a]);

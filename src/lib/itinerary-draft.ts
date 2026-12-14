@@ -79,6 +79,7 @@ export function parseItineraryDraft(value: unknown): ItineraryDraft {
         const day = record(item);
         const activity = (value: unknown) => list(value, 12, entry => field(entry, 800)).filter(Boolean);
         return {
+            ...(day.excursions===undefined?{}:{excursions:list(day.excursions,8,v=>field(v,80)).filter(Boolean)}),
             ...(day.locked===true?{locked:true}:{}),
             ...(day.overview?{overview:field(day.overview,280)}:{}),
             ...(day.tickets?{tickets:publicLink(day.tickets)}:{}),
@@ -100,6 +101,13 @@ export function parseItineraryDraft(value: unknown): ItineraryDraft {
         if (!nome || saida < entrada) throw new TypeError("Revê o nome e as datas dos alojamentos.");
         return { nome, entrada, saida };
     });
+    const mapVisits=itinerary.mapVisits===undefined?undefined:list(itinerary.mapVisits,48,value=>{
+        const item=record(value);
+        const place=field(item.place,80),base=field(item.base,80);
+        if(!place||!base||place.toLowerCase()===base.toLowerCase()||!["local","excursion"].includes(String(item.kind)))
+            throw new TypeError("Indica um local e uma base diferentes no mapa.");
+        return {place,base,kind:item.kind as "excursion"|"local"};
+    });
     const photoQueries = list(input.photoQueries, 25, item => field(item, 150));
     const photoPins=input.photoPins===undefined?undefined:list(input.photoPins,25,item=>{
         const url=field(item,800);
@@ -110,7 +118,7 @@ export function parseItineraryDraft(value: unknown): ItineraryDraft {
     if(photoPins&&photoPins.length!==photoQueries.length)throw new TypeError("Confirma as fotografias de cada dia.");
     if (photoQueries.length !== days.length + 1) throw new TypeError("Revê as fotografias do roteiro.");
     return {
-        itinerary: { title, days, ...(itinerary.support?{support:field(itinerary.support,1200)}:{}), introduction: field(itinerary.introduction, 1200),
+        itinerary: { title, days,...(mapVisits?{mapVisits}:{}), ...(itinerary.support?{support:field(itinerary.support,1200)}:{}), introduction: field(itinerary.introduction, 1200),
             route: list(itinerary.route, 48, item => field(item, 80)).filter(Boolean),
             tips: list(itinerary.tips, 20, item => field(item, 800)).filter(Boolean) },
         ...(input.mapCoordinates !== undefined ? { mapCoordinates: field(input.mapCoordinates, 1600) } : {}),

@@ -18,7 +18,7 @@ const map = load("src/lib/itinerary-route-map.ts", {
             "./itinerary-basemap-data": load("src/lib/itinerary-basemap-data.ts"),
         }),
     });
-const {createItineraryPdf}=load("src/lib/itinerary-pdf.ts",{
+const {createItineraryPdf}=load("src/lib/itinerary-pdf.ts",{"./itinerary-cartography":{cartography:async()=>null},
     "./itinerary-destinations":destinations,"./itinerary-guide":guide,"./itinerary-route-map":map,
 });
 const cities=["Cantão","Shenzhen","Yangshuo","Guilin","Zhangjiajie","Hong Kong","Macau"];
@@ -77,6 +77,24 @@ async function textFrom(buffer, expectCoverPhoto) {
     assert.ok(pdf.length<4*1024*1024);
     if(photo) assert.match(all,/Paisagem representativa · Ver fotografia/);
     if(process.env.FIXTURE_OUT) fs.writeFileSync(process.env.FIXTURE_OUT,pdf);
+    const tavira={...plan,title:"Tavira",route:Array(4).fill("Tavira"),days:days.slice(0,4).map((d,i)=>({
+        ...d,base:"Tavira",title:"Centro histórico",morning:["Ponte Romana"],afternoon:["Castelo de Tavira"],evening:[],transports:[],
+        excursions:i===1?["Tavira"]:[]
+    }))};
+    const single=await textFrom(await createItineraryPdf(tavira,[],logo,[],[]));
+    assert.match(single[1],/Abrir no Google Maps/);
+    assert.match(single[1],/Ponte Romana/);
+    assert.equal((single[1].match(/Ponte Romana/g)||[]).length,1);
+    assert.doesNotMatch(single[1],/Mapa do circuito|Comboio|Natural Earth|Voo|Barco/);
+    const duplicate=["Tavira","TAVIRA","Tavira centro","Tavira"].map((label,i)=>({label,geo:{lat:37.127,lon:-7.649},excursion:i===2}));
+    assert.equal(map.mapMarkers(duplicate).length,1);
+    assert.equal(map.mapMarkers(duplicate)[0].edges.length,0);
+    const points=[{name:"Praça",day:1},{name:"Museu",day:2}];
+    const sample={metresPerPoint:4,labels:[{name:"Praça",kind:"poi:bus",x:20,y:90},{name:"Praça",kind:"transportation_name",x:34,y:40},
+        {name:"Museu",kind:"poi:museum",x:130,y:60},{name:"Museu",kind:"poi:museum",x:190,y:60}]};
+    const locations=map.localVisits("Tavira",points,sample);
+    assert.equal(locations[0].point.x,34);
+    assert.equal(locations[1].point,undefined);
     const synonyms=["Lantau","Ilha de Lantau","Lantau Island"];
     for(const name of synonyms) {
         const [stop]=destinations.resolveItineraryStops([name]);
@@ -99,6 +117,21 @@ async function textFrom(buffer, expectCoverPhoto) {
     assert.deepEqual(guide.guideRoute(["Hong Kong","Lantau, Hong Kong","Hong Kong"]),["Hong Kong","Ilha de Lantau","Hong Kong"]);
     assert.deepEqual(destinations.resolveItineraryStops(["Ilha de Lantau"],"Lantau Island | 22.25, 113.91")[0].geo,{lat:22.25,lon:113.91});
     console.log("Lantau aliases, PDF cover and map, existing manual pins, Word and unchanged draft passed.");
+    const trip={...plan,route:["Hong Kong","Wan Chai","Lantau","Cantão","Macau"],
+      mapVisits:[{kind:"excursion",base:"Cantão",place:"Shenzen"}],
+      days:["Cantão","Hong Kong","Ilha de Lantau","Macau","Hong Kong"].map((base,i)=>({
+        ...days[i],title:"Visita a "+base,base,transports:[[],[{route:"Comboio Cantão para Hong Kong",departure:"",arrival:"",tips:""}],[],
+          ["Hong Kong para Macau","Macau para Hong Kong"].map(v=>({route:"Ferry "+v,departure:"",arrival:"",tips:""})),[]][i]}))};
+    const lodgings=[{nome:"Hotel",entrada:trip.days[1].date,saida:trip.days[4].date}];
+    const movements=guide.mapLegs(trip,lodgings);
+    const markers=map.mapMarkers(destinations.resolveItineraryStops(movements.map(m=>m.label)).map((stop,i)=>({...stop,...movements[i]})));
+    assert.deepEqual(markers.map(m=>[m.label,m.code]),[["Cantão","1"],["Hong Kong","2"],["Macau","A"],["Shenzhen","B"]]);
+    assert.deepEqual(markers[1].areas,["Ilha de Lantau","Wan Chai"]);
+    assert.ok(markers[1].edges.every(e=>!e.excursion));
+    for(const m of markers.slice(2))assert.ok(m.edges.length===1&&m.edges[0].excursion);
+    assert.deepEqual(destinations.resolveItineraryStops(["Shenzen"])[0].geo,destinations.resolveItineraryStops(["Shenzhen"])[0].geo);
+    const overview=(await textFrom(await createItineraryPdf(trip,[],logo,lodgings,[])))[1];
+    for(const text of ["Shenzhen","Ilha de Lantau","Wan Chai","Macau","Excursão","Comboio","Data a definir"])assert.ok(overview.includes(text),text);
     const japanRoute=["Osaka","Nara","Hiroshima","Miyajima","Kyoto","Uji","Tokyo","Kamakura"];
     const japan = await createItineraryPdf({...plan,route:japanRoute},[],logo,[],[],[]);
     const mapped=await textFrom(japan);
