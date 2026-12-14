@@ -25,13 +25,14 @@ const fieldClass = "w-full rounded-lg border border-slate-400/45 bg-transparent 
 const buttonClass = "min-h-10 rounded-lg border border-slate-400/45 px-3 py-2 text-sm font-medium hover:border-orange-500 disabled:opacity-50";
 const emptyMeal = { nome: "", porque: "", morada: "", preco: "", maps: "" };
 
-function Field({ label, value, onChange, multiline = false, type = "text" }: {
+function Field({ label, value, onChange, multiline = false, type = "text", areaRef }: {
+    areaRef?: React.Ref<HTMLTextAreaElement>;
     label: string; value: string; onChange: (value: string) => void; multiline?: boolean; type?: string;
 }) {
     return <label className="block space-y-1 text-sm">
         <span>{label}</span>
         {multiline
-            ? <textarea className={fieldClass} value={value} rows={4} onChange={event => onChange(event.target.value)} />
+            ? <textarea ref={areaRef} className={fieldClass} value={value} rows={4} onChange={event => onChange(event.target.value)} />
             : <input className={fieldClass} type={type} value={value} onChange={event => onChange(event.target.value)} />}
     </label>;
 }
@@ -55,6 +56,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [archivedPreview, setArchivedPreview] = useState<Blob | null>(null);
     const [pendingArchive, setPendingArchive] = useState<ItineraryPdfPending | null>(null);
     const editorTop = useRef<HTMLDivElement>(null);
+    const destinations = useRef<HTMLTextAreaElement>(null);
     const deleting = useRef(false);
     const previewUrl = preview?.url;
     useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
@@ -242,6 +244,16 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 </label> : <button type="button" className={buttonClass} disabled={locked} onClick={()=>void loadArchiveChoices()}>Escolher viagem para guardar no NAS</button>}
             </div>}
             {message && <p role="status">{message}</p>}
+            {draft && message.includes("→ Destinos") && <button type="button" className={buttonClass} disabled={locked}
+                onClick={()=>{
+                    selectSection("cover");
+                    requestAnimationFrame(()=>{
+                        const field = destinations.current;
+                        if (!field) return;
+                        field.focus({preventScroll:true});
+                        field.scrollIntoView({block:"center"});
+                    });
+                }}>Ver destinos na capa</button>}
             {busy && <p role="status">A preparar a operação…</p>}
         </header>
         {!loaded && (message ? <button className={buttonClass} onClick={() => {setMessage("");setLoadAttempt(v=>v+1);}}>Tentar abrir novamente</button> : <p role="status">A carregar rascunho…</p>)}
@@ -269,7 +281,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             {section === "cover" && <>
                 <Field label="Título" value={draft.itinerary.title} onChange={title => update({ ...draft, itinerary: { ...draft.itinerary, title } })} />
                 <Field label="Introdução" multiline value={draft.itinerary.introduction} onChange={introduction => update({ ...draft, itinerary: { ...draft.itinerary, introduction } })} />
-                <Field label="Destinos (um por linha)" multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
+                <Field label="Destinos (um por linha)" areaRef={destinations} multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
                 <details className="rounded-lg border border-slate-400/40 p-3">
                     <summary className="cursor-pointer font-medium">Coordenadas do mapa</summary>
                     <Field label="Só quando um destino não for reconhecido: Destino | latitude, longitude (ponto decimal)" multiline
