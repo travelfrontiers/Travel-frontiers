@@ -15,13 +15,16 @@ const {outputText,diagnostics} = ts.transpileModule(readFileSync(path.join(__dir
     reportDiagnostics:true,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 });
 assert.deepEqual(diagnostics,[]);
-const facts = {partida:"2027-06-15",regresso:"2027-07-02",resumo:"Dados de exemplo",dias_transito:[],alojamentos:[]};
-let calls = 0, pending, finish;
+const facts = {partida:"2027-06-15",regresso:"2027-07-01",resumo:"Dados de exemplo",dias_transito:[],alojamentos:[]};
+let calls = 0, pending, finish, initial=12, drafts=0;
+const checkpoint = savedDays => ({savedDays,cursor:"after-"+savedDays});
+const success = count => Response.json({dayProgress:checkpoint(count),...(count===17 && {draft:{itinerary:{days:Array(17).fill({})}}})});
 const payloads=[],sequence=[];
 const request = async (_client,url,options) => {
     assert.equal(url,"/api/generate-itinerary");
     const {operation} = JSON.parse(options.body);
-    if (operation === "load-facts") return Response.json({facts,progress:{done:1,total:3}});
+    assert.equal(JSON.parse(options.body).continuous,true);
+    if (operation === "load-facts") return Response.json({facts,dayProgress:checkpoint(initial)});
     assert.equal(operation,"render-draft");
     assert.ok(options.signal);
     payloads.push(JSON.parse(options.body));
@@ -34,18 +37,28 @@ const mocks = {sanity:{useClient:()=>client},"@/sanity/studio-fetch":{studioFetc
 const mod = {exports:{}};
 new Function("exports","require","module",outputText)(mod.exports,key=>mocks[key]??require(key),mod);
 const root = createRoot(document.querySelector("main"));
-const button = () => [...document.querySelectorAll("button")].find(b=>/Gerar bloco seguinte|A gerar…/.test(b.textContent));
-
+const button = name => [...document.querySelectorAll("button")].find(b=>b.textContent===name);
+const click = name => act(async () => {
+    const target=button(name);
+    assert.ok(target && !target.matches(":disabled"),name);
+    target.click();
+});
+const open = async id => act(async () => root.render(React.createElement(mod.exports.ItineraryGenerationSteps,{
+    key:id,id,title:"Japão de exemplo",notes:"",allowGeneration:true,hasDraft:false,outerBusy:false,
+    onDraft:d=>{assert.equal(d.itinerary.days.length,17);drafts++},onFactsDirty:()=>{},onBusy:()=>{},
+})));
+const bar = () => document.querySelector("progress");
+const alert = () => document.querySelector('[role="alert"]');
 (async () => {
-    await act(async () => root.render(React.createElement(mod.exports.ItineraryGenerationSteps,{
-        id:"test",title:"Japão de exemplo",notes:"",allowGeneration:true,hasDraft:false,outerBusy:false,
-        onDraft:()=>assert.fail("não deve substituir o rascunho"),onFactsDirty:()=>{},onBusy:()=>{},
-    })));
+    await open("existing");
+    assert.equal(bar().value,12);
+    assert.equal(bar().max,17);
+    assert.doesNotMatch(document.body.textContent,/bloco/i);
     const cases = [
-        [resolve=>resolve(Response.json({code:"provider_unavailable",error:"O Gemini está temporariamente indisponível."},{status:503})),/Bloco 2 de 3: O Gemini está temporariamente indisponível\. \(HTTP 503\)/],
-        [resolve=>resolve(Response.json({error:"O Gemini não respondeu a tempo."},{status:504})),/Bloco 2 de 3: O Gemini não respondeu a tempo\. \(HTTP 504\)/],
-        [resolve=>resolve(new Response("<html>Gateway Time-out</html>",{status:504})),/Bloco 2 de 3: O serviço excedeu o tempo de espera \(HTTP 504\)/],
-        [resolve=>resolve(Response.json({code:"provider_quota"},{status:429})),/Bloco 2 de 3: O modelo atingiu um limite \(429\)/],
+        [resolve=>resolve(Response.json({code:"provider_unavailable",error:"O Gemini está temporariamente indisponível."},{status:503})),/O Gemini está temporariamente indisponível\. \(HTTP 503\)/],
+        [resolve=>resolve(Response.json({error:"O Gemini não respondeu a tempo."},{status:504})),/O Gemini não respondeu a tempo\. \(HTTP 504\)/],
+        [resolve=>resolve(new Response("<html>Gateway Time-out</html>",{status:504})),/O serviço excedeu o tempo de espera \(HTTP 504\)/],
+        [resolve=>resolve(Response.json({code:"provider_quota"},{status:429})),/O Gemini atingiu um limite de utilização \(429\)/],
         [resolve=>resolve(new Response("<html>Bad gateway</html>",{status:502})),/HTTP 502/],
         [resolve=>resolve(new Response("<html>Iniciar sessão</html>",{status:200})),/resposta inválida/],
         [(_resolve,reject)=>reject(new TypeError("Failed to fetch")),/Verifica a ligação/],
@@ -53,34 +66,61 @@ const button = () => [...document.querySelectorAll("button")].find(b=>/Gerar blo
     ];
     for (const [outcome,message] of cases) {
         pending = new Promise((resolve,reject)=>{finish=()=>outcome(resolve,reject);});
-        assert.equal(button().textContent,"Gerar bloco seguinte");
-        await act(async () => button().click());
-        assert.ok(button().matches(":disabled"));
-        assert.ok([...button().parentElement.querySelectorAll('[role="status"]')].some(element=>/A gerar o bloco 2 de 3/.test(element.textContent)));
+        await click("Retomar geração");
+        assert.ok(button("A gerar…").matches(":disabled"));
+        assert.match(document.body.textContent,/A gerar o dia 13 de 17/);
+        assert.equal(payloads.at(-1).continuation,"after-12");
         await act(async () => finish());
-        const alert = button().parentElement.querySelector('[role="alert"]');
-        assert.ok(alert,"erro junto ao botão");
-        assert.match(alert.textContent,message);
-        assert.equal(button().matches(":disabled"),false);
-        assert.match(button().parentElement.textContent,/1\/3 guardados/);
+        assert.match(alert().textContent,message);
+        assert.ok(!button("Retomar geração").matches(":disabled"));
+        assert.equal(bar().value,12);
+        assert.equal(drafts,0);
     }
-    assert.equal(calls,cases.length,"não existe nova tentativa automática");
-    sequence.push(Response.json({progress:{done:1,total:3,partialDays:1},continuation:"next-day"}),
-                  Response.json({code:"plan_timeout",error:"O Gemini não respondeu a tempo."},{status:504}));
-    await act(async()=>button().click());
+    assert.equal(calls,cases.length,"no frontend retries on errors");
+    sequence.push(success(13),Response.json({code:"provider_quota"},{status:429}));
+    await click("Retomar geração");
     assert.equal(payloads.at(-2).batchDays,1);
-    assert.equal(payloads.at(-1).continuation,"next-day");
-    const resume=[...document.querySelectorAll("button")].find(b=>b.textContent==="Retomar bloco");
-    assert.ok(resume && !resume.matches(":disabled"));
-    assert.match(resume.parentElement.textContent,/7 de 18 dias guardados/);
-    const previous=calls;
-    sequence.push(Response.json({progress:{done:1,total:3,partialDays:2},continuation:"next"}),
-                  Response.json({progress:{done:2,total:3}}));
-    await act(async()=>resume.click());
-    assert.equal(calls,previous+2);
-    assert.match(button().parentElement.textContent,/2\/3 guardados/);
-    assert.equal(button().textContent,"Gerar bloco seguinte");
-    assert.equal(button().parentElement.querySelector('[role="alert"]'),null);
+    assert.equal(payloads.at(-1).continuation,"after-13");
+    assert.equal(bar().value,13);
+    assert.match(alert().textContent,/429/);
+    assert.equal(calls,cases.length+2);
+    // Stop safely even when the editor fields are disabled.
+    pending = new Promise(resolve=>{finish=()=>resolve(success(14))});
+    await click("Retomar geração");
+    await click("Parar geração");
+    assert.ok(button("A parar…").matches(":disabled"));
+    await act(async()=>finish());
+    assert.equal(calls,cases.length+3);
+    assert.equal(bar().value,14);
+    assert.match(document.body.textContent,/interrompida/);
+    assert.equal(drafts,0);
+    sequence.push(success(15),success(16),success(17));
+    await click("Retomar geração");
+    assert.equal(bar().value,17);
+    assert.equal(drafts,1);
+    assert.ok(button("Abrir roteiro gerado"));
+    assert.equal(alert(),null);
+    // A single click traverses both six-day boundaries.
+    initial=0;
+    await open("fresh");
+    const start=calls;
+    sequence.push(...[3,6,9,12,15,17].map(success));
+    await click("Gerar roteiro");
+    assert.equal(calls,start+6);
+    assert.deepEqual(payloads.slice(start).map(p=>p.continuation),[0,3,6,9,12,15].map(n=>"after-"+n));
+    assert.equal(drafts,2);
+    assert.equal(bar().value,17);
+    window.confirm=()=>true;
+    sequence.push(success(3),success(6),Response.json({code:"provider_quota"},{status:429}));
+    await click("Começar nova geração");
+    assert.deepEqual(payloads.slice(-3).map(p=>p.restart),[true,false,false]);
+    assert.equal(bar().value,6);
+    assert.equal(drafts,2);
+    sequence.push(success(6));
+    await click("Retomar geração");
+    assert.match(alert().textContent,/progresso mudou/);
+    assert.equal(bar().value,6);
+    assert.equal(drafts,2);
     await act(async () => root.unmount());
     dom.window.close();
     console.log("OK: erros visíveis junto ao botão, progresso mantido e geração desbloqueada.");

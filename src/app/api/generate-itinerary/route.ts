@@ -233,6 +233,12 @@ function planProgress(run:PlanRun, total:number) {
     return {done:run.parts.length,total,...(run.pending ? {partialDays:run.pending.dias.length} : {})};
 }
 
+// Keep the stored six-day parts and their keys compatible with existing itineraries.
+function dayProgress(run:PlanRun) {
+    const savedDays = run.parts.reduce((count,part)=>count+part.dias.length, run.pending?.dias.length ?? 0);
+    return {savedDays, cursor:cursor(run)};
+}
+
 function cursor(run:PlanRun) {
     return `${run.key}:${run.parts.length}:${run.pending?.dias.length ?? 0}`;
 }
@@ -277,6 +283,7 @@ export async function POST(request: Request) {
     const { operation, draftId } = input;
     // Older clients expect a full block in a single response.
     const shortRequests = input.batchDays===batchDays || input.batchDays===1;
+    const continuous = shortRequests && input.continuous===true;
     const editFacts = operation === "load-facts" || operation === "save-facts";
     const extractFacts = operation === "extract-facts";
     const renderDraft = operation === "render-draft";
@@ -293,9 +300,10 @@ export async function POST(request: Request) {
                 const stored = await privateItineraryFacts(stagedId);
                 const facts = stored === null ? null : parseStagedFacts(stored);
                 const dates = facts ? tripDates(facts.partida,facts.regresso) ?? [] : [];
-                if (facts && dates.length > (shortRequests ? batchDays : blockDays)) {
+                if (facts && dates.length > (continuous ? 0 : shortRequests ? batchDays : blockDays)) {
                     const run = matchingRun(await privateItineraryRun(stagedId),blockKey(facts,title,notes),dates);
-                    return NextResponse.json({facts,progress:planProgress(run,Math.ceil(dates.length/blockDays))}, { headers: privateHeaders });
+                    return NextResponse.json({facts,progress:planProgress(run,Math.ceil(dates.length/blockDays)),
+                        ...(continuous && {dayProgress:dayProgress(run)})}, { headers: privateHeaders });
                 }
                 return NextResponse.json({ facts }, { headers: privateHeaders });
             }
@@ -395,7 +403,7 @@ ${extractedText.substring(0, 30000)}
         const fullDates = dates.slice(1, -1).filter(date => !transitDates.includes(date));
 
         const total = renderDraft && stagedId ? Math.ceil(dates.length / blockDays) : 0;
-        const split = (total > 1 || (total===1 && shortRequests && dates.length>batchDays)) && stagedId;
+        const split = (total > 1 || (total===1 && shortRequests && (continuous || dates.length>batchDays))) && stagedId;
         const runKey = split ? blockKey(facts,itineraryTitle,notes) : "";
         const startOver = input.restart === true;
         const run:PlanRun = split && !startOver ? matchingRun(await privateItineraryRun(split),runKey,dates) : {key:runKey,parts:[]};
@@ -414,7 +422,8 @@ ${extractedText.substring(0, 30000)}
             return {itinerary,stays,transitDates,photoQueries};
         }
         if (split && blockIndex === total) {
-            return NextResponse.json({draft:finalDraft(assembleParts(run.parts)),progress:{done:total,total}}, {headers:privateHeaders});
+            return NextResponse.json({draft:finalDraft(assembleParts(run.parts)),progress:{done:total,total},
+                ...(continuous && {dayProgress:dayProgress(run)})}, {headers:privateHeaders});
         }
 
         stage = "plan";
@@ -501,7 +510,8 @@ ${notes || "Nenhuma"}
                 : {key:runKey,parts:run.parts,pending:part};
             await privateItineraryRun(split,JSON.stringify(next));
             const progress = planProgress(next,total);
-            return NextResponse.json({progress,...(next.pending ? {continuation:cursor(next)} : {}),
+            return NextResponse.json({progress,...(continuous && {dayProgress:dayProgress(next)}),
+                ...(next.pending ? {continuation:cursor(next)} : {}),
                 ...(progress.done===total ? {draft:finalDraft(assembleParts(next.parts))} : {})}, {headers:privateHeaders});
         }
         stage = "export";
@@ -542,7 +552,7 @@ ${notes || "Nenhuma"}
         if (timedOut && stage==="plan" && renderDraft && shortRequests) return NextResponse.json({
             code:"plan_timeout",error:"O Gemini não respondeu a tempo. Os dados e o progresso guardados mantêm-se. Clica para retomar a partir do próximo dia em falta."},
             {status:504,headers:privateHeaders});
-        if (timedOut) return NextResponse.json({ error: renderDraft ? "O Gemini não respondeu a tempo. Os dados revistos continuam guardados. Podes retomar a geração sem repetir os blocos guardados." : "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." },
+        if (timedOut) return NextResponse.json({ error: renderDraft ? "O Gemini não respondeu a tempo. Os dados revistos continuam guardados. Podes retomar a geração sem repetir os dias guardados." : "O gerador excedeu o tempo de espera. Podes tentar novamente com o mesmo ficheiro." },
             { status: 504, headers: privateHeaders });
         if (Number(providerStatus) === 429 && (stage === "facts" || stage === "plan")) {
             return NextResponse.json({
@@ -553,7 +563,7 @@ ${notes || "Nenhuma"}
         if (Number(providerStatus) === 503 && (stage === "facts" || stage === "plan")) {
             return NextResponse.json({
                 error: "O Gemini está temporariamente indisponível. " + (renderDraft
-                    ? "Os dados revistos e os blocos já guardados não foram apagados. Tenta novamente mais tarde."
+                    ? "Os dados revistos e os dias já gerados continuam guardados. Tenta novamente mais tarde."
                     : "Tenta novamente mais tarde."),
                 code: "provider_unavailable", stage,
             }, { status: 503, headers: privateHeaders });
