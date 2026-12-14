@@ -1,4 +1,4 @@
-import { review, states, uniqueTips, routeSummary } from "@/lib/itinerary-guide";
+import { review, states, uniqueTips, routeSummary, mapPlace, mapLegs, norm } from "@/lib/itinerary-guide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "sanity";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
@@ -45,6 +45,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [crm,setCrm]=useState<ItineraryFacts|null>(null);
     const [showIssues,setShowIssues]=useState(false);
     const [gallery,setGallery]=useState<{source:string;thumbnail:string;author:string;license:string;location:string}[]|null>(null);
+    const [place,setPlace]=useState("");
+    const [base,setBase]=useState("");
+    const [kind,setKind]=useState<"local"|"excursion">("excursion");
     const [scope,setScope]=useState("day");
     const [requestText,setRequestText]=useState("");
     const [suggestion,setSuggestion]=useState<ItineraryDraft["itinerary"]["days"][number]|null>(null);
@@ -216,6 +219,13 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         setEdited(previous => previous.includes(section) ? previous : [...previous,section]);
     }
 
+    const bases=useMemo(()=>draft?[...new Set(mapLegs(draft.itinerary,draft.stays).filter(l=>!l.excursion).map(l=>l.label))]:[],[draft]);
+    const visits=draft?.itinerary.mapVisits??[];
+    const requests=(reviewed?.obrigatorios??"").split("\n").map(mapPlace).filter(p=>p&&p.length<=80&&
+        !bases.some(b=>norm(b)===norm(p))&&!visits.some(v=>norm(v.place)===norm(p)));
+    const setVisits=(mapVisits:typeof visits)=>{
+        if(draft)update({...draft,itinerary:{...draft.itinerary,mapVisits}});
+    };
     const index = Number(section);
     const day = draft?.itinerary.days[index];
     const updateDay = (patch: Partial<NonNullable<typeof day>>) => {
@@ -374,6 +384,28 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 <Field label="Título" value={draft.itinerary.title} onChange={title => update({ ...draft, itinerary: { ...draft.itinerary, title } })} />
                 <Field label="Introdução" multiline value={draft.itinerary.introduction} onChange={introduction => update({ ...draft, itinerary: { ...draft.itinerary, introduction } })} />
                 <Field label="Destinos (um por linha)" areaRef={destinations} multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
+                <div className="space-y-2 rounded-lg border border-slate-400/40 p-3">
+                    <h3 className="font-semibold">Excursões e zonas da cidade</h3>
+                    <p className="text-sm opacity-80">O mapa lê o programa de cada dia. Aqui podes acrescentar uma excursão sem data ou agrupar um bairro na cidade. O programa mantém-se.</p>
+                    {requests.length>0&&<div className="flex flex-wrap items-center gap-2 text-sm">Usar um pedido da viagem
+                        {[...new Set(requests)].map(p=><button type="button" className={buttonClass} key={p} onClick={()=>setPlace(p)}>{p}</button>)}
+                    </div>}
+                    {visits.map((v,i)=><div key={i} className="flex items-center justify-between gap-2 text-sm">
+                        <span>{v.kind==="local"?"Zona de ":"Excursão a partir de "}{v.base} · {v.place}</span>
+                        <button className={buttonClass} type="button" onClick={()=>setVisits(visits.filter((_,j)=>i!==j))}>Retirar</button>
+                    </div>)}
+                    <div className="grid items-end gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]">
+                        <label className="text-sm">Tipo<select className={fieldClass} value={kind} onChange={e=>setKind(e.target.value==="local"?"local":"excursion")}>
+                            <option value="excursion">Excursão</option><option value="local">Zona da cidade</option>
+                        </select></label>
+                        <label className="text-sm">Base<select className={fieldClass} value={base} onChange={e=>setBase(e.target.value)}>
+                            <option value="">Escolher cidade</option>{bases.map(b=><option key={b} value={b}>{b}</option>)}
+                        </select></label>
+                        <label className="text-sm">Local<input className={fieldClass} value={place} maxLength={80} onChange={e=>setPlace(e.target.value)}/></label>
+                        <button className={buttonClass} type="button" disabled={!bases.includes(base)||!place.trim()||norm(mapPlace(place))===norm(base)||visits.length>=48}
+                            onClick={()=>{setVisits([...visits.filter(v=>norm(mapPlace(v.place))!==norm(mapPlace(place))),{kind,base,place:mapPlace(place)}]);setPlace("");}}>Adicionar</button>
+                    </div>
+                </div>
                 <details className="rounded-lg border border-slate-400/40 p-3">
                     <summary className="cursor-pointer font-medium">Coordenadas do mapa</summary>
                     <Field label="Só quando um destino não for reconhecido: Destino | latitude, longitude (ponto decimal)" multiline
@@ -402,6 +434,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                     <Field label="Título do dia" value={day.title} onChange={title => updateDay({ title })} />
                     <Field label="Base ou percurso" value={day.base} onChange={base => updateDay({ base })} />
                 </div>
+                <Field label="Excursões com regresso à base (uma cidade por linha)" multiline value={(day.excursions??[]).join("\n")} onChange={value=>updateDay({excursions:lines(value)})}/>
                 <Field label="Saída, esforço e regresso estimados" value={day.overview??""} onChange={overview=>updateDay({overview})}/>
                 <Field label="Link de bilhetes do dia (HTTPS)" value={day.tickets??""} onChange={tickets=>updateDay({tickets})}/>
                 <Field label="Destaque" multiline value={day.highlight} onChange={highlight => updateDay({ highlight })} />

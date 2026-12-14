@@ -1,12 +1,13 @@
+import { cartography } from "./itinerary-cartography";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import type { ItineraryPhoto } from "./itinerary-images";
 import type { Itinerary } from "./itinerary-word";
 
-import { categories, datePT, genericMeal, mapLink, usefulPin, placeName, routeLegs, states, topic, guideSections, transportDetails, type Stay } from "./itinerary-guide";
+import { dayActivities, categories, datePT, genericMeal, mapLink, usefulPin, placeName, mapLegs, states, topic, guideSections, transportDetails, type Stay } from "./itinerary-guide";
 import { resolveItineraryStops } from "./itinerary-destinations";
-import { drawItineraryRouteMap, itineraryRouteMapHeight } from "./itinerary-route-map";
+import { drawCityMap, drawItineraryRouteMap, itineraryRouteMapHeight, mapMarkers } from "./itinerary-route-map";
 
 const navy = "#102E32";
 const gold = "#F5C475";
@@ -28,14 +29,14 @@ export async function createItineraryPdf(
     itinerary: Itinerary, images: (ItineraryPhoto | null)[], logo: Buffer,
     stays: Stay[], transitDates: string[], _photoQueries?: string[], mapCoordinates?: string,
 ) {
-    const routePlan=routeLegs(itinerary,stays);
+    const routePlan=mapLegs(itinerary,stays);
     const missing:string[]=[];
     const resolved=resolveItineraryStops(routePlan.map(l=>l.label),mapCoordinates,missing);
     const located=routePlan.filter(leg=>!missing.includes(leg.label));
     const dated=routePlan.some(leg=>leg.date);
-    const mapStops=resolved.map((stop,i)=>({
+    const mapStops=mapMarkers(resolved.map((stop,i)=>({
         ...stop,...located[i],gap:stop.gap||(dated&&!located[i]?.date)
-    }));
+    })));
     const pdf = new PDFDocument({ size: "A4", margin: 0, autoFirstPage: false,
         info: { Title: itinerary.title, Author: "Travel Frontiers" } });
     const cjk=/[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/u;
@@ -217,7 +218,7 @@ export async function createItineraryPdf(
     write("GUIA DE VIAGEM     /     "+itinerary.days.length+(itinerary.days.length===1?" DIA":" DIAS"),margin,titleTop-25,{size:10,bold:true,color:gold});
     write(title,margin,titleTop,{size:titleSize,serif:true,color:"#FFFFFF"});
     y=write(range,margin,574,{size:13,bold:true,color:gold})+12;
-    const route=[...new Set(routePlan.map(stop=>stop.label))].join("  ·  ");
+    const route=[...new Map(routePlan.map(stop=>[stop.label,stop.label+(stop.areas?.length?" ("+stop.areas.join(", ")+")":"")])).values()].join("  ·  ");
     const compact=measure(route,10,width)<=62;
     if(compact)y=write(route,margin,y,{size:10,color:"#ECF3EF"})+12;
     const intro=itinerary.introduction;
@@ -229,19 +230,28 @@ export async function createItineraryPdf(
     write("O Mundo, as tuas fronteiras.",margin,799,{size:10,color:"#C8DEDB"});
     addPage("PERCURSO");
     pdf.addNamedDestination("mapa","Fit");
-    pdf.outline.addItem("Mapa do circuito");
-    heading("A viagem num relance");
+    const local=mapStops.length===1;
+    pdf.outline.addItem(local?"Mapa local":"Mapa do circuito");
+    if(!local)heading("A viagem num relance");
     const { hotels, transfers } = guideSections(itinerary, stays, transitDates);
-    if(mapStops.length) {
+    if(local){
+        const stop=mapStops[0];
+        const visits=itinerary.days.filter(d=>!missing.length||d.base===stop.label).flatMap(d=>
+            dayActivities(d).map(placeName).filter(name=>name&&usefulPin(name)).map(name=>({
+                name,day:d.number,link:mapLink(name,stop.label)
+            })));
+        drawCityMap(pdf,stop,visits,await cartography([stop.geo],width,366),{x:margin,y,width});
+        addPage("PROGRAMA");
+    }else if(mapStops.length) {
         fit(itineraryRouteMapHeight);
-        y+=drawItineraryRouteMap(pdf,mapStops,{x:margin,y,width});
+        y+=drawItineraryRouteMap(pdf,mapStops,{x:margin,y,width},await cartography(mapStops.map(m=>m.geo),width-26,339));
         // Repeat only a geographically dense part of a larger route at a useful scale.
-        const cluster=mapStops.map(s=>mapStops.filter(t=>Math.abs(s.geo.lat-t.geo.lat)<0.85&&Math.abs(s.geo.lon-t.geo.lon)<0.85))
+        const cluster=mapStops.map(s=>mapStops.filter(t=>Math.abs(s.geo.lat-t.geo.lat)<1.25&&Math.abs(s.geo.lon-t.geo.lon)<1.25))
             .sort((a,b)=>b.length-a.length)[0];
         if(new Set(cluster.map(p=>p.label)).size>=3&&cluster.length<mapStops.length&&mapStops.length>=5&&mapStops.some(m=>Math.abs(m.geo.lon-cluster[0].geo.lon)>2.5||Math.abs(m.geo.lat-cluster[0].geo.lat)>2.5)){
             addPage("CIRCUITO");
             heading("Em detalhe · "+cluster[0].label.slice(0,32));
-            drawItineraryRouteMap(pdf,cluster.map((s,i)=>({...s,gap:Boolean(s.gap||i&&mapStops.indexOf(s)!==mapStops.indexOf(cluster[i-1])+1)})),{x:margin,y,width});
+            drawItineraryRouteMap(pdf,cluster,{x:margin,y,width},await cartography(cluster.map(m=>m.geo),width-26,339));
         }
         addPage("CIRCUITO");
     }
@@ -255,11 +265,11 @@ export async function createItineraryPdf(
     pdf.outline.addItem("Etapas da viagem");
     heading("Etapas da viagem","Toca numa etapa para a abrir. Usa o botão Dias no rodapé para voltar.");
     if(mapStops.length>12){
-        for(const [i,stop] of mapStops.slice(12).entries()){
-            fit(20);y=write((13+i)+". "+stop.label,margin,y,{size:10})+4;
+        for(const stop of mapStops.slice(12)){
+            fit(20);y=write(stop.code+". "+stop.label+(stop.excursion?" · Excursão de "+stop.origin:""),margin,y,{size:10})+4;
         }
     }
-    if(routePlan.some(l=>!l.date))y=write("Locais sem etapa associada · "+routePlan.filter(l=>!l.date).map(l=>l.label).join(" · "),margin,y,{size:10,color:muted})+8;
+    if(routePlan.some(l=>!l.date&&!l.pending))y=write("Locais sem etapa associada · "+routePlan.filter(l=>!l.date&&!l.pending).map(l=>l.label).join(" · "),margin,y,{size:10,color:muted})+8;
     if(missing.length) y=write("Sem posição confirmada no mapa · "+[...new Set(missing)].join(" · "),margin,y,{color:orange})+12;
     if(!mapStops.length)y=write("Consulta as ligações em cada dia para localizar as visitas.",margin,y)+10;
     const tileWidth=(width-12)/2;

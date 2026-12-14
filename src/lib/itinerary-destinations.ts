@@ -4,12 +4,12 @@ import { gunzipSync } from "node:zlib";
 
 export type Geo = { lat: number; lon: number };
 type Candidate = Geo & { country?: string };
-export type LocatedStop = { label: string; geo: Geo; mode?: string; excursion?: boolean; duration?:string; gap?:boolean };
+export type LocatedStop = { areas?:string[];origin?:string;day?:number;pending?:boolean;date?:string;label: string; geo: Geo; mode?: string; excursion?: boolean; duration?:string; gap?:boolean };
 
 // Approximate WGS84 city centres, intentionally not transport stations.
 const knownCities: ReadonlyArray<readonly [number, number, ...string[]]> = [
     [23.129, 113.264, "Guangzhou", "Cantão", "Canton"],
-    [22.543, 114.057, "Shenzhen"],
+    [22.543, 114.057, "Shenzhen", "Shenzen", "Shen Zhen", "深圳"],
     [24.778, 110.494, "Yangshuo"],
     [25.274, 110.290, "Guilin"],
     [29.117, 110.479, "Zhangjiajie"],
@@ -117,6 +117,7 @@ function overridesFrom(input: string) {
     // A previous draft may have a manual pin under the English or short name.
     const pin = byName.get("lantau") ?? byName.get("lantau island");
     if (pin && !byName.has("ilha de lantau")) byName.set("ilha de lantau",pin);
+    if(byName.has("shenzen")&&!byName.has("shenzhen"))byName.set("shenzhen",byName.get("shenzen")!);
     return byName;
 }
 
