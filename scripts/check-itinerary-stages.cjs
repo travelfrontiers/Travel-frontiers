@@ -18,6 +18,7 @@ const blankMeal={nome:"",porque:"",morada:"",localidade:"",preco:""};
 const plan={introducao:"Introdução de teste",capa_nome_ingles:"",percurso:["Hong Kong"],dicas:[],
   dias:["2027-04-19","2027-04-20"].map(data=>({data,tipo:"transito",titulo_dia:"Hong Kong",local:"Hong Kong",destaque:"",logistica:"Deslocação",manha:[],tarde:[],noite:[],alternativas:[],sugestao_almoco:blankMeal,sugestao_jantar:blankMeal,imagem_nome_ingles:"",transportes:[]}))};
 const saved=new Map(),runs=new Map(),calls=[]; let reads=0,draftWrites=0,mode="",pdf=0,word=0;
+const failures=[];
 const quota=()=>Object.assign(new Error("quota"),{status:429});
 const route=load("src/app/api/generate-itinerary/route.ts",{
   "next/server":{NextResponse:Response}, "@google/genai":{ThinkingLevel:{LOW:"LOW"}},
@@ -29,6 +30,12 @@ const route=load("src/app/api/generate-itinerary/route.ts",{
     privateItineraryRun:async(id,run)=>run?(runs.set(id,JSON.parse(run)),null):runs.get(id)??null},
   "@/lib/gemini":{generateText:async(prompt,options)=>{
     const extract=prompt.startsWith("Extrai"); calls.push({extract,options,prompt});
+    if (!extract && failures.length) {
+      const failure=failures.shift();
+      if(failure==="invalid")return JSON.stringify({...plan,dias:[]});
+      if(failure==="abort")throw new DOMException("Test deadline","AbortError");
+      throw Object.assign(new Error("provider failure"),{status:failure});
+    }
     if ((extract&&mode==="extraction quota")||(!extract&&mode==="writing quota")) throw quota();
     if (!extract && mode==="writing unavailable") throw Object.assign(new Error("provider unavailable"),{status:503});
     if (!extract && mode==="writing timeout") throw Object.assign(new Error("provider deadline"),{status:504});
@@ -126,7 +133,9 @@ async function call(operation,body,expected=200,authorized=true){
   mode="writing quota";
   const blockedWrite=await call("render-draft",{title:"Teste",facts:extracted},429);
   assert.equal(blockedWrite.code,"provider_quota"); assert.equal(blockedWrite.stage,"plan");
-  assert.equal(calls[2].options.model,"gemini-4-hydrogen"); assert.equal(calls[2].options.thinkingLevel,"LOW"); assert.equal(calls[2].options.timeoutMs,125_000);
+  assert.equal(calls.length,3,"do not retry quota errors");
+  assert.equal(calls[2].options.model,"gemini-3.5-flash"); assert.equal(calls[2].options.thinkingLevel,undefined);
+  assert.equal(calls[2].options.timeoutMs,55_000);
   assert.match(calls[2].prompt,/Dia 19 Lantau/); assert.deepEqual(saved.get("fixture-document"),amended);
   mode="writing timeout";
   const timedOut=await call("render-draft",{title:"Teste"},504);
@@ -135,10 +144,10 @@ async function call(operation,body,expected=200,authorized=true){
   assert.equal(draftWrites,0);
   mode="";
   const {draft}=await call("render-draft",{title:"Teste"});
-  assert.equal(draft.itinerary.days[1].date,"2027-04-20"); assert.equal(calls.length,5);
+  assert.equal(draft.itinerary.days[1].date,"2027-04-20"); assert.equal(calls.length,7);
   assert.equal(reads,2); assert.equal(draftWrites,0); assert.equal(pdf+word,0);
   await call("preview",{draft}); await call("word",{draft});
-  assert.equal(calls.length,5); assert.equal(pdf,1); assert.equal(word,1);
+  assert.equal(calls.length,7); assert.equal(pdf,1); assert.equal(word,1);
   const long={...amended,partida:"2027-06-15",regresso:"2027-07-02"};
   await call("save-facts",{facts:long});
   assert.deepEqual((await call("load-facts",{title:"Japão"})).progress,{done:0,total:3});
@@ -197,6 +206,32 @@ async function call(operation,body,expected=200,authorized=true){
   const completedCalls=calls.length;
   assert.deepEqual(await call("render-draft",options),result);
   assert.equal(calls.length,completedCalls);
+  // A transient failure must be handled within the same request, before saving anything.
+  for(const [index,failuresToInject] of [[503],[504],["abort"],["invalid"],[503,504]].entries()) {
+    const title="Recovery "+index;
+    const before=calls.length;
+    failures.push(...failuresToInject);
+    const recovered=await call("render-draft",{...options,title});
+    assert.deepEqual(recovered.progress,{done:0,total:3,partialDays:1});
+    const attempts=calls.slice(before);
+    assert.deepEqual(attempts.map(c=>c.options.model),
+      ["gemini-3.5-flash","gemini-3.1-flash-lite","gemini-3.5-flash-lite"].slice(0,failuresToInject.length+1));
+    assert.ok(attempts.reduce((sum,c)=>sum+c.options.timeoutMs,0)<120_000);
+    assert.match(attempts[0].prompt,/2027-04-06, 2027-04-07, 2027-04-08/);
+    assert.match(attempts.at(-1).prompt,/Usa exatamente estas datas, na mesma ordem: 2027-04-06\./);
+    const continued=await call("render-draft",{...options,title,continuation:recovered.continuation});
+    assert.equal(continued.progress.partialDays,4);
+    assert.match(calls.at(-1).prompt,/Usa exatamente estas datas, na mesma ordem: 2027-04-07, 2027-04-08, 2027-04-09/);
+    const checkpoint=structuredClone(runs.get("fixture-document"));
+    const previousCount=calls.length;
+    failures.push(403);
+    await call("render-draft",{...options,title,continuation:continued.continuation},502);
+    assert.equal(calls.length,previousCount+1);
+    assert.deepEqual(runs.get("fixture-document"),checkpoint);
+    assert.deepEqual(saved.get("fixture-document"),journey);
+    assert.equal(draftWrites,0);
+  }
+  console.log("503/504, abort and malformed plan failover, continuation and permission checks passed.");
   console.log("17 consecutive days, legacy checkpoints, 504 recovery, stale continuation and reopening passed.");
   console.log("Itinerary stages: persistence, quota, Japan 18-day block planning, timeout recovery and export checks passed.");
 })().catch(error=>{console.error(error);process.exitCode=1;});

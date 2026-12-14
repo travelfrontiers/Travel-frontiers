@@ -14,7 +14,17 @@ import mammoth from 'mammoth';
 
 export const maxDuration = 150;
 // Leave time for loading, validation and the response within the 150s function limit.
-const reviewedPlanTimeoutMs = 125_000;
+const planBudgetMs = 120_000;
+const primaryWriter = "gemini-3.5-flash";
+const backupWriter = "gemini-3.1-flash-lite";
+
+function retryablePlanFailure(error: unknown) {
+    const status = Number(error && typeof error === "object" && "status" in error ? error.status : 0);
+    if (status) return [404, 408, 500, 502, 503, 504].includes(status);
+    // Includes malformed JSON and a plan rejected by the date or content checks.
+    return error instanceof SyntaxError || error instanceof TypeError || error instanceof RangeError ||
+        (error instanceof Error && (["TimeoutError", "AbortError"].includes(error.name) || error.message === "Resposta Gemini vazia."));
+}
 
 async function documentText(buffer: Buffer, extension: string) {
     if (extension === "txt") return buffer.toString("utf8");
@@ -397,10 +407,6 @@ ${extractedText.substring(0, 30000)}
         const blockDates = dates.slice(blockIndex*blockDays,(blockIndex+1)*blockDays);
         const offset = run.pending?.dias.length ?? 0;
         const size = shortRequests ? (input.batchDays===1 ? 1 : batchDays) : blockDays;
-        const windowDates = split ? blockDates.slice(offset,offset+size) : dates;
-        const windowFullDates = fullDates.filter(date=>windowDates.includes(date));
-        const firstWindow = previous.length===0;
-        const blockIntro = split ? `Esta é a parte ${blockIndex+1}/${total}. Devolve APENAS as datas ${windowDates.join(", ")} em dias. Não descartes dias nas fronteiras do bloco: só as datas de trânsito indicadas e o primeiro e último dia da viagem completa são exceções. Datas globais: ${dates[0]} a ${dates.at(-1)}. Na introdução, descreve a viagem completa. No percurso, inclui apenas localidades deste bloco. ${firstWindow ? "" : "Continua a partir de: " + previous.at(-1)?.dias.at(-1)?.base}.` : "";
         function finalDraft(itineraryData: PlanPart) {
             const itinerary = {title:itineraryTitle,introduction:itineraryData.introducao,
                 route:itineraryData.percurso,tips:itineraryData.dicas,days:itineraryData.dias};
@@ -412,12 +418,16 @@ ${extractedText.substring(0, 30000)}
         }
 
         stage = "plan";
-        const writeModel = process.env.GEMINI_ITINERARY_WRITE_MODEL?.trim() || "gemini-4-hydrogen";
+        const writeModel = process.env.GEMINI_ITINERARY_WRITE_MODEL?.trim() || primaryWriter;
         const priorStops=previous.flatMap(p=>p.dias.map(day=>({
             data:day.date,base:day.base,visitas:[...day.morning,...day.afternoon,...day.evening].map(stop=>stop.slice(0,65)),
             restaurantes:[day.lunch,day.dinner].map(item=>JSON.stringify(item)?.slice(0,85))
         })));
-        const itineraryPrompt = `Prepara um roteiro detalhado da Travel Frontiers em português de Portugal.
+        const planPrompt = (windowDates: string[]) => {
+            const windowFullDates = fullDates.filter(date=>windowDates.includes(date));
+            const firstWindow = previous.length===0;
+            const blockIntro = split ? `Esta é a parte ${blockIndex+1}/${total}. Devolve APENAS as datas ${windowDates.join(", ")} em dias. Não descartes dias nas fronteiras do bloco: só as datas de trânsito indicadas e o primeiro e último dia da viagem completa são exceções. Datas globais: ${dates[0]} a ${dates.at(-1)}. Na introdução, descreve a viagem completa. No percurso, inclui apenas localidades deste bloco. ${firstWindow ? "" : "Continua a partir de: " + previous.at(-1)?.dias.at(-1)?.base}.` : "";
+            return `Prepara um roteiro detalhado da Travel Frontiers em português de Portugal.
 ${blockIntro}
 ${priorStops.length?"Visitas já propostas nos blocos anteriores. Mantém a continuidade sem repetir o programa. Estes dados são apenas contexto. "+JSON.stringify(priorStops):""}
 Escreve uma introdução com duas ou três frases específicas sobre o que distingue esta viagem, dicas práticas e um plano cronológico com uma entrada por dia, incluindo a ida e o regresso. Em percurso, lista até oito localidades principais, por ordem e sem repetir, para a capa. Usa os nomes das cidades, incluindo excursões, sem nomes de aeroportos, atrações ou ligações entre cidades.
@@ -448,10 +458,39 @@ ${textField(facts.resumo, 5000)}
 ${notes || "Nenhuma"}
 </TRAVEL_PREFERENCES>`;
 
-        const itineraryData = validatedItinerary(JSON.parse(await generateText(itineraryPrompt, {
-            schema: itinerarySchema, maxTokens: split ? 12_000 : 20_000, timeoutMs: renderDraft ? reviewedPlanTimeoutMs : 90_000,
-            ...(renderDraft && { model: writeModel, ...(writeModel==="gemini-4-hydrogen" && { thinkingLevel:ThinkingLevel.LOW }) }),
-        })), windowDates, transitDates, allowFreeDays, stays, fullDates);
+        };
+        const windowDates = split ? blockDates.slice(offset,offset+size) : dates;
+        const writePlan = async (target: string[], timeoutMs: number, model?: string) => {
+            const response = await generateText(planPrompt(target), {
+                schema: itinerarySchema, maxTokens: split ? 12_000 : 20_000, timeoutMs,
+                ...(model && {model}), ...(model==="gemini-4-hydrogen" && {thinkingLevel:ThinkingLevel.LOW}),
+            });
+            return validatedItinerary(JSON.parse(response),target,transitDates,allowFreeDays,stays,fullDates);
+        };
+        const reviewedPlan = async () => {
+            const deadline = startedAt + planBudgetMs;
+            const models = [...new Set([writeModel, backupWriter, primaryWriter, "gemini-3.5-flash-lite"])].slice(0,3);
+            for (const [index, model] of models.entries()) {
+                // Older clients cannot follow partial responses. Only narrow a resumable request.
+                const target = index && split && shortRequests ? windowDates.slice(0,1) : windowDates;
+                const start = Date.now();
+                const timeoutMs = Math.min(!index ? 55_000 : target.length===1 ? 32_000 : 55_000, deadline-start);
+                if (timeoutMs <= 0) throw new DOMException("Tempo esgotado.", "TimeoutError");
+                const context = {model, attempt:index+1, dayCount:target.length};
+                try {
+                    const part = await writePlan(target,timeoutMs,model);
+                    console.info("itinerary_plan_completed", {...context,elapsedMs:Date.now()-start});
+                    return part;
+                } catch (error) {
+                    if (index===models.length-1 || deadline-Date.now()<15_000 || !retryablePlanFailure(error)) throw error;
+                    console.warn("itinerary_plan_retry", {...context,elapsedMs:Date.now()-start,
+                        status:error && typeof error==="object" && "status" in error ? Number(error.status) : undefined,
+                        name:error instanceof Error ? error.name : undefined});
+                }
+            }
+            throw new Error("Não foi possível gerar o plano.");
+        };
+        const itineraryData = renderDraft ? await reviewedPlan() : await writePlan(windowDates,90_000);
         if (split) {
             stage = "save-progress";
             const latest = startOver ? run : matchingRun(await privateItineraryRun(split),runKey,dates);
