@@ -46,10 +46,22 @@ function meal(value: unknown) {
     return { nome, maps, porque: field(data.porque, 600), morada: field(data.morada, 250), preco: field(data.preco, 60) };
 }
 
+function publicLink(value:unknown){
+    if (!value) return undefined;
+    const url=URL.parse(field(value,1400));
+    if(!url||url.protocol!=="https:"||url.username||url.password)throw new TypeError("Usa um link HTTPS válido para os bilhetes.");
+    return url.href;
+}
+
 export function parseTransportSegments(value: unknown) {
     return list(value ?? [], 12, item => {
         const segment = record(item);
+        const status=segment.status;
         return {
+            ...(status==="confirmed"||status==="planned"||status==="suggested"?{status:status as "confirmed"|"planned"|"suggested"}:{}),
+            ...(segment.price?{price:field(segment.price,120)}:{}),
+            ...(segment.duration?{duration:field(segment.duration,100)}:{}),
+            ...(segment.bookingUrl?{bookingUrl:publicLink(segment.bookingUrl)}:{}),
             route: field(segment.route, 220),
             departure: field(segment.departure, 100),
             arrival: field(segment.arrival, 100),
@@ -66,6 +78,9 @@ export function parseItineraryDraft(value: unknown): ItineraryDraft {
         const day = record(item);
         const activity = (value: unknown) => list(value, 12, entry => field(entry, 800)).filter(Boolean);
         return {
+            ...(day.locked===true?{locked:true}:{}),
+            ...(day.overview?{overview:field(day.overview,280)}:{}),
+            ...(day.tickets?{tickets:publicLink(day.tickets)}:{}),
             date: date(day.date), title: field(day.title, 180), base: field(day.base, 90),
             highlight: field(day.highlight, 900), logistics: field(day.logistics, 1200),
             morning: activity(day.morning), afternoon: activity(day.afternoon),
@@ -87,8 +102,8 @@ export function parseItineraryDraft(value: unknown): ItineraryDraft {
     const photoQueries = list(input.photoQueries, 25, item => field(item, 150));
     if (photoQueries.length !== days.length + 1) throw new TypeError("Revê as fotografias do roteiro.");
     return {
-        itinerary: { title, days, introduction: field(itinerary.introduction, 1200),
-            route: list(itinerary.route, 10, item => field(item, 80)).filter(Boolean),
+        itinerary: { title, days, ...(itinerary.support?{support:field(itinerary.support,1200)}:{}), introduction: field(itinerary.introduction, 1200),
+            route: list(itinerary.route, 48, item => field(item, 80)).filter(Boolean),
             tips: list(itinerary.tips, 20, item => field(item, 800)).filter(Boolean) },
         ...(input.mapCoordinates !== undefined ? { mapCoordinates: field(input.mapCoordinates, 1600) } : {}),
         stays, photoQueries, transitDates: list(input.transitDates, 24, date),

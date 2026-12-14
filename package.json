@@ -11,6 +11,7 @@
     "predev": "node scripts/prepare-ocr-assets.mjs"
   },
   "dependencies": {
+    "@docx-editor.dev/fonts-cjk": "2.45.1",
     "@google/genai": "3.1.0",
     "@portabletext/react": "8.0.1",
     "@sanity/image-url": "2.1.1",

@@ -13,10 +13,11 @@ const h = itineraryRouteMapHeight;
 
 export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: LocatedStop[], box: Box): number {
     const { x, y, width: w } = box;
+    const palette:Record<string,string>={flight:"#6C4588",train:"#A64513",road:"#0C6958",boat:"#145B9C",other:"#667682"};
     const original = { x: pdf.x, y: pdf.y };
 
     const text = (value: string, tx: number, ty: number, size: number, color: string, width: number, bold = false) => {
-        pdf.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(size).fillColor(color);
+        pdf.font(/[\u3000-\u9fff\uac00-\ud7af]/u.test(value)?"CJK":bold ? "Helvetica-Bold" : "Helvetica").fontSize(size).fillColor(color);
         let short = value;
         if (pdf.widthOfString(short) > width) {
             short = Array.from(value).slice(0, 100).join("");
@@ -31,7 +32,7 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: LocatedSto
         text("Mapa do circuito", x + 12, y + 13, 16, navy, w - 24, true);
         text("Localizações aproximadas · linhas diretas, não trajetos reais", x + 12, y + 34, 10, muted, w - 24);
 
-        const plot = { x: x + 13, y: y + 57, w: w - 26, h: 430 };
+        const plot = { x: x + 13, y: y + 57, w: w - 26, h: 400 };
         pdf.roundedRect(plot.x, plot.y, plot.w, plot.h, 6).fill("#D5EAF1");
 
         const points: Point[] = [];
@@ -86,10 +87,17 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: LocatedSto
             pdf.strokeColor(navy).lineWidth(0.8).moveTo(plot.x + plot.w - 16, plot.y + 20).lineTo(plot.x + plot.w - 16, plot.y + 35).stroke();
         }
 
-        pdf.strokeColor(accent).lineWidth(2.2).dash(6, { space: 4 });
-        points.forEach((p, i) => { if (!i) pdf.moveTo(p.x, p.y); else pdf.lineTo(p.x, p.y); });
-        pdf.stroke().undash();
-
+        points.forEach((p,i)=>{
+            if (!i||stops[i].gap)return;
+            const prev=points[i-1];
+            pdf.strokeColor(palette[stops[i].mode??"other"]??palette.other).lineWidth(2.1).dash(5,{space:3})
+                .moveTo(prev.x,prev.y).lineTo(p.x,p.y).stroke().undash();
+        });
+        ["Voo","Comboio","Estrada","Barco","Outras"].forEach((name,i)=>{
+            const left=x+17+92*i;
+            pdf.rect(left,y+467,9,9).fill(Object.values(palette)[i]);
+            text(name,left+13,y+467,8.5,navy,74,true);
+        });
         const dots: Point[] = [];
         points.forEach((p, i) => {
             let at = p;
@@ -108,7 +116,7 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: LocatedSto
                 }
             }
             dots.push(at);
-            pdf.circle(at.x, at.y, 10).fillAndStroke(navy, "#FFFFFF");
+            pdf.circle(at.x, at.y, 10).fillAndStroke(stops[i].excursion?accent:navy, "#FFFFFF");
             const number = String(i + 1);
             pdf.font("Helvetica-Bold").fontSize(10);
             text(number, at.x - pdf.widthOfString(number) / 2, at.y - 5.7, 10, "#FFFFFF", 16, true);
@@ -134,16 +142,16 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: LocatedSto
         }
 
         const cols = 2, cell = (w - 28) / cols;
-        stops.forEach((stop, i) => {
+        stops.slice(0,12).forEach((stop, i) => {
             const km = i ? Math.round(distance(stops[i - 1].geo, stop.geo)) : 0;
             const tx = x + 14 + cell * (i % cols), ty = y + 502 + 17 * Math.floor(i / cols);
-            const suffix = km ? `~${km} km` : "";
+            const suffix = stop.gap?"":stop.duration&&stop.duration.length<=13?stop.duration:km ? `~${km} km` : "";
             pdf.font("Helvetica-Bold").fontSize(10);
             const suffixWidth = suffix ? pdf.widthOfString(suffix) + 10 : 0;
             text(`${i + 1}. ${stop.label}`, tx, ty, 11, navy, cell - suffixWidth - 14, true);
             if (suffix) text(suffix, tx + cell - suffixWidth - 12, ty, 10, muted, suffixWidth);
         });
-        text("Distância em linha reta desde a paragem anterior; não corresponde ao percurso nem à duração.",
+        text("Laranja · excursão. Distâncias em linha reta. Durações indicativas quando disponíveis.",
             x + 14, y + 614, 9, muted, w - 28);
         text("Base: Natural Earth · Localizações: GeoNames (CC BY 4.0) e coordenadas do roteiro",
             x + 14, y + 627, 8, muted, w - 28);

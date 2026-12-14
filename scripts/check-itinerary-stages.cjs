@@ -20,7 +20,8 @@ const plan={introducao:"Introdução de teste",capa_nome_ingles:"",percurso:["Ho
 const saved=new Map(),runs=new Map(),calls=[]; let reads=0,draftWrites=0,mode="",pdf=0,word=0;
 const failures=[];
 const quota=()=>Object.assign(new Error("quota"),{status:429});
-const route=load("src/app/api/generate-itinerary/route.ts",{
+const route=load("src/app/api/generate-itinerary/route.ts", {
+  "@/lib/itinerary-guide":load("src/lib/itinerary-guide.ts"),"@/lib/itinerary-revise":{},"@/lib/itinerary-mobile":{},
   "next/server":{NextResponse:Response}, "@google/genai":{ThinkingLevel:{LOW:"LOW"}},
   "@/lib/studio-request":{studioJson:req=>req.json(),authorizeTool:async req=>req.headers.has("authorized")?null:Response.json({}, {status:401})},
   "@/lib/itinerary-source":{sourceExtension:key=>typeof key==="string"&&key.endsWith(".txt")?"txt":null,
@@ -42,7 +43,7 @@ const route=load("src/app/api/generate-itinerary/route.ts",{
     if (mode==="blocks"||mode==="short") {
       const dates=prompt.match(/Usa exatamente estas datas, na mesma ordem: ([^.]*)/)[1].split(", ");
       if(mode==="blocks") assert.equal(dates.length,6); else assert.ok(dates.length>0&&dates.length<=3);
-      return JSON.stringify({...plan,percurso:[dates[0]],dias:dates.map(data=>({...plan.dias[0],data,tipo:"visita",
+      return JSON.stringify({...plan,...(options.schema.properties.plano?{plano:["Esboço global de teste"]}:{}),percurso:[dates[0]],dias:dates.map(data=>({...plan.dias[0],data,tipo:"visita",
         manha:["Museu","Jardim"],tarde:["Palácio","Rua antiga"],noite:["Passeio"]}))});
     }
     return JSON.stringify(extract?first:plan);
@@ -265,6 +266,10 @@ async function call(operation,body,expected=200,authorized=true){
     for(let i=0;i<duration && !current.draft;i+=3) {
       current=await call("render-draft",{...auto,continuation:current.dayProgress.cursor});
       assert.equal(current.dayProgress.savedDays,Math.min(i+3,duration));
+      if(duration>6) {
+        if(i===0) assert.ok(calls.at(-1).options.schema.properties.plano);
+        else assert.match(calls.at(-1).prompt,/Segue este plano global.*Esboço global de teste/);
+      }
     }
     assert.equal(current.draft.itinerary.days.length,duration);
     const count=calls.length;

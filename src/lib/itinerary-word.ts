@@ -4,16 +4,17 @@ import {
 } from "docx";
 import type { ItineraryPhoto } from "./itinerary-images";
 
-import { guideSections, transportDetails, type Stay } from "./itinerary-guide";
+import { genericMeal, routeSummary, guideSections, transportDetails, type Stay } from "./itinerary-guide";
 
 type Meal = { nome: string; porque: string; morada: string; preco: string; maps: string };
-export type Transport = { route: string; departure: string; arrival: string; tips: string };
+export type Transport = { status?: "confirmed"|"planned"|"suggested"; duration?:string; price?:string; bookingUrl?:string; route: string; departure: string; arrival: string; tips: string };
 type Day = {
+    locked?:boolean; overview?:string; tickets?:string;
     number: number; date: string; title: string; base: string; highlight: string; logistics: string;
     transports?: Transport[];
     morning: string[]; afternoon: string[]; evening: string[]; alternatives: string[]; lunch: Meal | null; dinner: Meal | null;
 };
-export type Itinerary = { title: string; introduction: string; route: string[]; tips: string[]; days: Day[] };
+export type Itinerary = { support?:string; title: string; introduction: string; route: string[]; tips: string[]; days: Day[] };
 
 const ink = "0D2334";
 const muted = "456071";
@@ -64,7 +65,7 @@ function meal(caption: string, value: Meal | null) {
         text(caption + " · ", { bold: true, color: accent, size: 20 }),
         text(value.nome, { bold: true, size: 20 }),
         ...(details.length ? [text("  " + details.join(" · "), { size: 20 })] : []),
-        ...(value.maps ? [text("  "), link("Abrir no Google Maps", value.maps)] : []),
+        ...(value.maps && !genericMeal(value.nome) ? [text("  "), link("Abrir no Google Maps", value.maps)] : []),
     ] })];
 }
 
@@ -133,7 +134,7 @@ export async function createItineraryWord(itinerary: Itinerary, images: (Itinera
         coverLine("TRAVEL FRONTIERS", 26, "FFFFFF", true), coverLine("GUIA DE VIAGEM", 20, "F4D191", true),
         coverLine(itinerary.title.toLocaleUpperCase("pt-PT"), 54, "FFFFFF", true),
         ...(cover ? photo(cover, 320).slice(0, 1) : []), coverLine(dates, 30),
-        coverLine(itinerary.days.length + " dias", 22, "F4D191"), coverLine(itinerary.route.join("  ·  "), 22),
+        coverLine(itinerary.days.length + " dias", 22, "F4D191"), coverLine(routeSummary(itinerary,stays,"  ·  "), 22),
         coverLine(itinerary.introduction, 22),
     ]], ink), heading("A viagem num relance")];
     for (const group of groups) {
@@ -153,14 +154,19 @@ export async function createItineraryWord(itinerary: Itinerary, images: (Itinera
     for (const [index, day] of itinerary.days.entries()) {
         children.push(heading(["Dia " + day.number, formatDate(day.date), day.base].filter(Boolean).join(" · ")),
             new Paragraph({ keepNext: true, spacing: { after: 100 }, children: [text(day.title, { size: 30, bold: true })] }));
-        const image = images[index + 1] ?? images.slice(1, index + 2).findLast((item, i) => item && itinerary.days[i].base === day.base);
+        const image = images[index + 1];
         if (image) children.push(...photo(image, 100));
         if (day.highlight) children.push(new Paragraph({ children: [text(day.highlight, { color: muted })] }));
+        if(day.overview) children.push(bullet(day.overview));
+        if(day.tickets) children.push(new Paragraph({children:[link("Bilhetes e reservas",day.tickets)]}));
         children.push(...period("Manhã", day.morning), ...period("Tarde", day.afternoon),
             ...period("Noite", day.evening), ...period("Alternativas", day.alternatives));
         const meals = [meal("Almoço", day.lunch), meal("Jantar", day.dinner)].filter(items => items.length);
         if (meals.length) children.push(panel(meals, "F8F5ED"));
-        for (const segment of day.transports ?? []) children.push(...card("Transporte", segment.route, transportDetails(segment)));
+        for (const segment of day.transports ?? []) {
+            children.push(...card("Transporte", segment.route, transportDetails(segment)));
+            if(segment.bookingUrl)children.push(new Paragraph({children:[link("Consultar operador",segment.bookingUrl)]}));
+        }
         if (day.logistics) children.push(panel([[label("Logística", 40),
             new Paragraph({ children: [text(day.logistics)] })]], "E5F1EF"));
     }
@@ -169,6 +175,7 @@ export async function createItineraryWord(itinerary: Itinerary, images: (Itinera
             children: [text("Antes de partir", { size: 38, bold: true })] }),
         ...itinerary.tips.map(bullet),
     );
+    if(itinerary.support) children.push(label("Apoio em viagem"),bullet(itinerary.support));
     children.push(...photoCredits(images));
     const document = new Document({
         title: itinerary.title, creator: "Travel Frontiers",

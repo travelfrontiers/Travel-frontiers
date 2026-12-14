@@ -2,6 +2,25 @@ import type { Itinerary, Transport } from "./itinerary-word";
 
 export type Stay = { nome: string; entrada: string; saida: string };
 
+// Independent generation requests can return different labels for the same excursion.
+// Keep the original day text and draft intact. Only consolidate the exported overview.
+export function guideRoute(route: string[]) {
+    const found=new Map<string,string>();
+    const result:string[]=[];
+    for(const entry of route) {
+        const label=entry.trim().replace(/\s+/g," ");
+        if(!label)continue;
+        const names=label.split(/\s*[/,]\s*/);
+        const first=displayPlace(names[0]);
+        const canonical=first&&names.every(s=>displayPlace(s)===first||/^(hk|hong kong)$/i.test(s)&&first==="Ilha de Lantau")?first:displayPlace(label)||label;
+        const key=norm(canonical);
+        if(found.has(key)&&found.get(key)!==label)continue;
+        found.set(key,label);
+        result.push(canonical==="Ilha de Lantau"||names.length>1?canonical:label);
+    }
+    return result;
+}
+
 export function guideSections(itinerary: Itinerary, stays: Stay[], transitDates: string[]) {
     const groups: { base: string; from: string; to: string; days: string[] }[] = [];
     for (const day of itinerary.days) {
@@ -28,8 +47,163 @@ export function guideSections(itinerary: Itinerary, stays: Stay[], transitDates:
 
 export function transportDetails(segment: Transport) {
     return [
+        states[segment.status??"suggested"],
+        segment.duration && "Duração · "+segment.duration, segment.price && "Preço · "+segment.price,
         segment.departure && "Partida: " + segment.departure,
         segment.arrival ? "Chegada: " + segment.arrival : "Chegada: a confirmar",
         segment.tips && "Dica: " + segment.tips,
     ].filter(Boolean).join("\n");
+}
+
+import type { ItineraryDraft } from "./itinerary-draft";
+import type { ItineraryFacts } from "./crm-itinerary-facts";
+export const periods = ["morning","afternoon","evening","alternatives"] as const;
+export const periodNames = ["Manhã","Tarde","Noite","Alternativas"];
+export const states = {confirmed:"Confirmado",planned:"Por confirmar",suggested:"Sugestão"};
+export const modes = {flight:"Voo",train:"Comboio",boat:"Barco",road:"Estrada",other:"Ligação"};
+export type Mode = keyof typeof modes;
+export function mode(value:string):Mode {
+    if (/\b(voo|flight|avião|aviao)\b/i.test(value)) return "flight";
+    if (/\b(comboio|train|rail|tgv|ferroviári[oa]|shinkansen)\b/i.test(value)) return "train";
+    if (/\b(barco|ferry|navio|lancha|balsa)\b/i.test(value)) return "boat";
+    if (/\b(autocarro|bus|transfer|carro|táxi|taxi|rodoviári[oa])\b/i.test(value)) return "road";
+    return "other";
+}
+export const norm=(value:string)=>value.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^\p{L}\d]+/gu," ").trim();
+const synonyms=[
+    ["Ilha de Lantau","Lantau","Lantau Island","Lantau (Hong Kong)","Ilha de Lantau (Hong Kong)","Lantau Island (Hong Kong)"],
+    ["Cantão","Guangzhou","Canton","Canton (Guangzhou)"],["Macau","Macao"],["Tóquio","Tokyo"],["Quioto","Kyoto"],
+    ["Lisboa","Lisbon"],["Roma","Rome"],["Londres","London"],["Singapura","Singapore"]
+];
+function displayPlace(label:string){return synonyms.find(names=>names.some(n=>norm(n)===norm(label)))?.[0];}
+function searchNames(label:string){
+    const city=label.split(/[,（(]/)[0].trim();
+    return [label,city,...(synonyms.find(names=>names.some(n=>norm(n)===norm(label)||norm(n)===norm(city)))??[])];
+}
+export const usefulPin=(label:string)=>!genericMeal(label)&&! /^(?:regresso|check in|check out|embarque|deslocacao|transfer|viagem de|tempo livre|descanso|chegada|preparacao|saida|recolha|passeio livre|compras de ultima hora)\b/.test(norm(label));
+export const placeName=(line:string)=>line.split(/\s+[—–]\s+/)[0].replace(/^\s*\d{1,2}[:h]\d{2}\s*[-–·]?\s*/,"").trim();
+export const mapLink=(place:string,base="",directions=false)=>"https://www.google.com/maps/"+(directions?"dir/?api=1&destination=":"search/?api=1&query=")+encodeURIComponent([place,base].filter(Boolean).join(", "));
+export const genericMeal=(value:string)=>/^(?:refeicao\b|almoco\b|jantar\b|comida a bordo|restaurante (?:na|no|nas|nos|do hotel|proximo|perto|local|da zona|a bordo)\b|a bordo|zona de restauracao|restaurante$|food court$|restaurant near\b)/i.test(norm(value));
+export const datePT=(d:string)=>new Date(d+"T12:00:00Z").toLocaleDateString("pt-PT",{weekday:"long",day:"numeric",month:"short",timeZone:"UTC"});
+export const dayActivities=(day:Itinerary["days"][number])=>[...day.morning,...day.afternoon,...day.evening];
+export const categories=["Documentos","Dinheiro","Internet e aplicações","Transportes","Clima e bagagem","Saúde e assistência","Outras dicas"];
+export function topic(text:string) {
+    const s=norm(text);
+    return [/vist[oas]|passaporte|document|entrada no|fronteira/,/dinheiro|cartao|moeda|pagamento|numerario|cambio|alipay/,/internet|aplica|esim|traducao|offline|sim local/,/comboio|voo|transporte|aeroporto|bilhete|metro|estacao/,/clima|mala|bagagem|roupa|calcado|chuva|vestuario/,/seguro|saude|emergencia|hospital|assistencia|farmacia/].findIndex(re=>re.test(s));
+}
+export function uniqueTips(tips:string[]) {
+    const seen=new Set<string>();
+    return tips.filter(tip=>{
+        const text=norm(tip);
+        const key=text.split(" ").filter(word=>!["a","o","e","de","as","os","da","do","para","um","uma","ou","que","utiliza","instala","verifica","confirma","verifique","confirme","instale"].includes(word)).join(" ");
+        if(!text||seen.has(key))return false;
+        seen.add(key);return true;
+    });
+}
+// Older reviewed summaries may use hotel dates even when flights cross midnight.
+export function flightRange(facts:ItineraryFacts) {
+    const dates=Array.from(facts.resumo.matchAll(/(?:Partida|Chegada) local:\s*(\d{4}-\d\d-\d\d)\b/gi),m=>m[1])
+        .filter(d=>Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d).sort();
+    if(!dates.length)return null;
+    const partida=facts.partida&&facts.partida<dates[0]?facts.partida:dates[0];
+    const regresso=facts.regresso&&facts.regresso>dates.at(-1)!?facts.regresso:dates.at(-1)!;
+    if(partida===facts.partida&&regresso===facts.regresso)return null;
+    return {partida,regresso,dias_transito:[...new Set([...facts.dias_transito,...dates])].sort()};
+}
+
+export function schedule(dates:string[],facts:ItineraryFacts) {
+    const services=facts.resumo.split("\n");
+    return dates.map(date=>({date,noite:facts.alojamentos.find(h=>h.entrada<=date&&date<h.saida)?.nome,
+        transito:facts.dias_transito.includes(date),servicos:services.filter(s=>s.includes(date)).map(s=>s.slice(0,200))}));
+}
+
+type Leg={label:string;mode:Mode;excursion:boolean;date:string;duration?:string};
+// Match only known labels in physical travel order. A hotel stay anchors day trips.
+export function routeLegs(plan:Itinerary,stays:Stay[]):Leg[] {
+    const labels=[...new Set(guideRoute(plan.route))];
+    const names=labels.map(label=>({label,terms:[...new Set(searchNames(label).map(n=>norm(n)).filter(Boolean))]}));
+    const matches=(value:string)=>{
+        const s=" "+norm(value)+" ";
+        return names.map(({label,terms})=>({label,index:Math.min(...terms.map(n=>s.indexOf(" "+n+" ")).filter(v=>v>=0))})).filter(a=>Number.isFinite(a.index)).sort((a,b)=>a.index-b.index||b.label.length-a.label.length)
+            .filter((a,i,all)=>!i||all[i-1].index!==a.index).map(a=>a.label);
+    };
+    const seen=new Set<string>();
+    const legs:Leg[]=[];
+    const append=(label:string,date:string,excursion=false,how:Mode="other",duration?:string)=>{
+        if (legs.at(-1)?.label===label) return;
+        seen.add(label);legs.push({label,date,excursion,mode:how,duration});
+    };
+    for(const day of plan.days) {
+        const stay=stays.find(h=>h.entrada<=day.date&&day.date<h.saida);
+        const visit=Boolean(stay&&day.date>stay.entrada);
+        const home=visit?legs.at(-1)?.label:undefined;
+        const segments=day.transports??[];
+        const base=matches(day.base);
+        const bySegment=segments.flatMap(t=>matches(t.route));
+        // The transfer sequence captures intermediate stations, even when the base names only the overnight city.
+        const path=bySegment.length ? [...bySegment,...base.filter(b=>!bySegment.includes(b)&&b!==legs.at(-1)?.label)] : base;
+        if(visit)for(const label of matches(day.title))if(!path.includes(label)&&label!==home)path.push(label);
+        if(!path.length)path.push(...matches(day.title));
+        for(const label of path) {
+            const t=segments.find(v=>matches(v.route).at(-1)===label);
+            if(!t&&label===home&&path.length>1)continue;
+            append(label,day.date,Boolean(home&&home!==label),mode(t?.route??""),t?.duration);
+        }
+        if(home&&path.length&&legs.at(-1)?.label!==home)append(home,day.date,false,mode(segments.at(-1)?.route??""));
+    }
+    // Never discard an explicit destination or silently relocate unplaced stops.
+    if(!legs.length)return guideRoute(plan.route).map(label=>({label,mode:"other",excursion:false,date:""}));
+    for(const label of labels) if(!seen.has(label))legs.push({label,mode:"other",excursion:false,date:""});
+    return legs;
+}
+export function routeSummary(plan:Itinerary,stays:Stay[],separator=" · ") {
+    const legs=routeLegs(plan,stays);
+    const dated=legs.filter(l=>l.date);
+    const extra=legs.filter(l=>!l.date);
+    if(!dated.length)return extra.map(l=>l.label).join(separator);
+    const course=dated.map(l=>l.label).join(separator);
+    return extra.length ? course+" · Outros locais a confirmar · "+extra.map(l=>l.label).join(", "):course;
+}
+
+export function review(draft:ItineraryDraft,facts?:ItineraryFacts|null) {
+    const issues:{section:string;message:string}[]=[];
+    const warn=(section:string,message:string)=>issues.push({section,message});
+    const {itinerary:plan}=draft;
+    const days=plan.days;
+    const first=days[0]?.date,last=days.at(-1)?.date??"";
+    const range=facts&&(flightRange(facts)??facts);
+    if(range?.partida&&range.regresso&&(range.partida!==first||range.regresso!==last))
+        warn("cover","Datas diferentes das da viagem ("+range.partida+" a "+range.regresso+"). Confirma ida e regresso.");
+    const all=norm(days.map(day=>[day.base,day.title,...dayActivities(day),...day.transports?.map(t=>t.route)??[]].join(" ")).join(" "));
+    for(const item of facts?.obrigatorios?.split("\n").filter(x=>x.trim())??[])
+        if(!all.includes(norm(item)))warn("cover","Não encontrei no programa o pedido «"+item+"».");
+    for(const line of facts?.resumo.split("\n")??[]) {
+        const flight=line.match(/N.º voo:\s*([A-Z0-9 -]+)/i)?.[1]?.trim();
+        if(flight&&!all.replaceAll(" ","").includes(norm(flight).replaceAll(" ","")))warn("cover","Confirma o voo "+flight+" que não encontrei nos dias.");
+        const activity=line.match(/^Atividade:\s*([^·]+)/)?.[1]?.trim();
+        if(activity&&!all.includes(norm(activity)))warn("cover","Confirma a atividade reservada «"+activity+"».");
+    }
+    for (const stay of facts?.alojamentos??[]) if(!draft.stays.some(s=>s.entrada===stay.entrada&&s.saida===stay.saida&&norm(s.nome)===norm(stay.nome)))warn("stays","Revê o alojamento de "+stay.entrada+" a "+stay.saida+".");
+    for (const h of draft.stays)if(h.entrada<first||h.saida>last||h.saida<=h.entrada)warn("stays","Revê as datas de "+h.nome+".");
+    if(uniqueTips(plan.tips).length<plan.tips.length)warn("cover","Há dicas repetidas. Revê a lista antes de exportar.");
+    const unplaced=routeLegs(plan,draft.stays).filter(l=>!l.date);
+    if(unplaced.length)warn("cover","Confirma a ordem dos destinos sem dia associado · "+unplaced.map(l=>l.label).join(", "));
+    if(!plan.route.some(Boolean))warn("cover","Adiciona destinos ao mapa.");
+    if(!plan.support)warn("cover","Confirma se deves incluir contactos de apoio e assistência.");
+    const seen=new Map<string,number>();
+    days.forEach((day,i)=>{
+        const note=(text:string)=>warn(String(i),"Dia "+(i+1)+" · "+text);
+        if(i&&Date.parse(day.date)-Date.parse(days[i-1].date)!==86400000)note("Há um intervalo entre datas.");
+        if(!dayActivities(day).length&&!day.transports?.length)note("Falta o programa ou um transporte.");
+        for(const value of [...dayActivities(day).map(placeName),day.lunch?.nome,day.dinner?.nome]) {
+            if(!value)continue;
+            const key=norm(value);
+            if(key.length<4)continue;
+            if(seen.has(key))note(value+" também aparece no dia "+seen.get(key)+".");
+            else seen.set(key,i+1);
+        }
+        if([day.lunch,day.dinner].some(m=>m&&genericMeal(m.nome)))note("Sugestão genérica de refeição. Escolhe um local ou deixa apenas a zona.");
+        for(const t of day.transports??[])if(!t.departure.match(/\d{1,2}[:h]\d{2}/)||!t.arrival.match(/\d{1,2}[:h]\d{2}/))note("Confirma os horários de "+t.route+".");
+    });
+    return issues;
 }

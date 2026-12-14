@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useClient } from "sanity";
 import { studioFetch } from "@/sanity/studio-fetch";
+import { flightRange } from "@/lib/itinerary-guide";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
 
 import type { ItineraryFacts as Facts } from "@/lib/crm-itinerary-facts";
@@ -41,8 +42,9 @@ function StageAlert({children}:{children:string}) {
     return <p role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-3 font-semibold">{children}</p>;
 }
 
-export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,outerBusy,onDraft,onFactsDirty,onBusy}:{
+export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,protectedDraft,onReviewedFacts,outerBusy,onDraft,onFactsDirty,onBusy}:{
     id:string; title:string; source?:string; notes:string; importCrmFacts?:()=>Promise<Facts>; noSourceMessage?:string;
+    protectedDraft?:boolean; onReviewedFacts?:(value:Facts|null)=>void;
     allowGeneration:boolean; hasDraft:boolean; outerBusy:boolean; onDraft:(draft:ItineraryDraft)=>void; onFactsDirty:(dirty:boolean)=>void; onBusy:(busy:boolean)=>void;
 }) {
     const client = useClient({apiVersion:"2024-01-18"});
@@ -76,6 +78,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 const result = await readStage(response,"load-facts");
                 if (!controller.signal.aborted) {
                     setFacts(result.facts??null);
+                    onReviewedFacts?.(result.facts??null);
                     setSaved(Boolean(result.facts));
                     setProgress(result.dayProgress??null);
                     setDayByDay(false);
@@ -87,7 +90,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
         };
         void open();
         return () => {controller.abort();generation.current?.abort();};
-    }, [client,id,title,notes,attempt]);
+    }, [client,id,title,notes,attempt,onReviewedFacts]);
 
     function setFactsEdits(next:Facts) {
         setDayByDay(false);
@@ -119,7 +122,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
         setError("");
         try {
             if (operation === "import-crm" && importCrmFacts) {
-                setFactsEdits(await importCrmFacts());
+                setFactsEdits({...facts,...await importCrmFacts()});
                 setStatus("Dados importados do CRM. Revê e guarda antes de gerar. Não foi usado o Gemini.");
                 return;
             }
@@ -163,6 +166,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             if (!generating) {
                 if (!result.facts) throw new Error("Não foi possível obter os dados guardados.");
                 setFacts(result.facts);
+                onReviewedFacts?.(result.facts);
                 setProgress(null);
                 setSaved(true);
                 setChanged(false);
@@ -191,11 +195,12 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
     }
 
     const days = facts?.partida && facts.regresso ? Math.round((Date.parse(facts.regresso)-Date.parse(facts.partida))/86_400_000)+1 : 0;
+    const flightDates=facts&&flightRange(facts);
     const generating = busy==="render-draft";
     const savedDays = progress?.savedDays ?? 0;
     const complete = days>0 && savedDays===days;
     const shownDays = activeDay===null ? savedDays : activeDay-1;
-    const canGenerate = allowGeneration && saved && !changed && !locked;
+    const canGenerate = !protectedDraft && allowGeneration && saved && !changed && !locked;
     return <details className="space-y-4 rounded-xl border border-slate-400/30 p-4" open={hasDraft ? undefined : true}>
         <summary className="cursor-pointer font-semibold">Preparar e gerar roteiro</summary>
         <p className="text-sm opacity-80">Revê os dados antes de gerar. Podes guardar e voltar mais tarde. A pré-visualização e a exportação do rascunho não usam o Gemini.</p>
@@ -224,6 +229,23 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                         <label className="space-y-1 text-sm"><span>Partida</span><input type="date" className={input} value={facts.partida} onChange={event=>setFactsEdits({...facts,partida:event.target.value})}/></label>
                         <label className="space-y-1 text-sm"><span>Regresso</span><input type="date" className={input} value={facts.regresso} onChange={event=>setFactsEdits({...facts,regresso:event.target.value})}/></label>
                     </div>
+                    {flightDates&&<div role="status" className="space-y-2 rounded-lg border border-amber-500 p-3 text-sm">
+                        <p>Há voos fora destas datas. A viagem completa vai de {flightDates.partida} a {flightDates.regresso}.</p>
+                        <button type="button" className={button} onClick={()=>setFactsEdits({...facts,...flightDates})}>Incluir os dias de voo</button>
+                    </div>}
+                    <div className="grid gap-3 md:grid-cols-[12rem_1fr]">
+                        <label className="space-y-1 text-sm"><span>Ritmo da viagem</span>
+                            <select className={input} value={facts.ritmo||"Intensivo"} onChange={event=>setFactsEdits({...facts,ritmo:event.target.value})}>
+                                {["Relaxado","Equilibrado","Intensivo","Exploração máxima"].map(p=><option key={p}>{p}</option>)}
+                            </select>
+                        </label>
+                        <label className="space-y-1 text-sm"><span>Visitas obrigatórias · um nome por linha</span>
+                            <textarea className={input} rows={2} maxLength={1200} value={facts.obrigatorios??""} onChange={event=>setFactsEdits({...facts,obrigatorios:event.target.value})}/>
+                        </label>
+                    </div>
+                    <label className="block space-y-1 text-sm"><span>Apoio em viagem · contactos e assistência do seguro para o cliente</span>
+                        <textarea className={input} rows={2} maxLength={1200} value={facts.apoio??""} onChange={event=>setFactsEdits({...facts,apoio:event.target.value})}/>
+                    </label>
                     <label className="block space-y-1 text-sm"><span>Transportes, actividades escolhidas e outros dados da viagem</span>
                         <textarea rows={9} className={input} maxLength={5000} value={facts.resumo} onChange={event=>setFactsEdits({...facts,resumo:event.target.value})}/>
                     </label>
@@ -248,6 +270,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             </fieldset>
             <div className="space-y-3 border-t border-slate-400/30 pt-3">
                 <h2 className="text-lg font-bold">2. Gerar roteiro</h2>
+                {protectedDraft && <p>Há dias protegidos. Podes rever os restantes no editor. Desbloqueia os dias para substituir o roteiro inteiro.</p>}
                 {!saved || changed ? <p className="text-sm opacity-80">Guarda primeiro os dados que queres usar.</p> :
                     <div className="space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-sm" role="status">
@@ -264,7 +287,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                 <div className="flex flex-wrap gap-2">
                     <button type="button" className={button+" border-orange-700 bg-orange-700 text-white"} disabled={!canGenerate}
                         onClick={()=>{
-                            if (hasDraft && !savedDays && !window.confirm("Gerar outro roteiro a partir dos dados guardados? O rascunho anterior só será substituído se guardares o novo resultado.")) return;
+                            if (hasDraft && !window.confirm("Gerar outro roteiro a partir dos dados guardados? O rascunho anterior só será substituído se guardares o novo resultado.")) return;
                             void run("render-draft");
                         }}>{generating ? activeDay===null ? "A abrir…" : "A gerar…" : changed ? "Gerar roteiro" : complete ? "Abrir roteiro gerado" : savedDays ? "Retomar geração" : "Gerar roteiro"}</button>
                     {activeDay!==null && <button type="button" className={button} disabled={stopping} onClick={()=>{

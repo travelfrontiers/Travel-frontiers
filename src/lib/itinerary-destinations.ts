@@ -4,7 +4,7 @@ import { gunzipSync } from "node:zlib";
 
 export type Geo = { lat: number; lon: number };
 type Candidate = Geo & { country?: string };
-export type LocatedStop = { label: string; geo: Geo };
+export type LocatedStop = { label: string; geo: Geo; mode?: string; excursion?: boolean; duration?:string; gap?:boolean };
 
 // Approximate WGS84 city centres, intentionally not transport stations.
 const knownCities: ReadonlyArray<readonly [number, number, ...string[]]> = [
@@ -14,6 +14,8 @@ const knownCities: ReadonlyArray<readonly [number, number, ...string[]]> = [
     [25.274, 110.290, "Guilin"],
     [29.117, 110.479, "Zhangjiajie"],
     [22.320, 114.169, "Hong Kong", "Hong-Kong"],
+    // GeoNames 1818609 is an island, not a city in the bundled cities15000 index.
+    [22.26137, 113.94072, "Ilha de Lantau", "Lantau", "Lantau Island"],
     [22.198, 113.543, "Macau", "Macao"],
     [38.722, -9.139, "Lisboa", "Lisbon"],
     [41.149, -8.611, "Porto", "Oporto"],
@@ -80,9 +82,11 @@ function candidates(label: string): Candidate[] {
     const qualified = /^(.+?)[,(]\s*([^,)]+)\)?$/.exec(label);
     if (qualified) {
         const [name, region] = qualified.slice(1);
+        const first=aliases.get(normalize(name)),second=aliases.get(normalize(region));
+        if(first&&second&&first.lat===second.lat&&first.lon===second.lon)return [first];
         return (index().get(normalize(name)) ?? []).filter(candidate => matchesRegion(candidate, region));
     }
-    const names = label.split("/").map(normalize).filter(Boolean);
+    const names = label.replace(/\s*\(([^)]+)\)$/,"/$1").split("/").map(normalize).filter(Boolean);
     if (names.length > 1) {
         const shared = names.map(name => aliases.get(name));
         return shared[0] && shared.every(place => place === shared[0] ||
@@ -110,17 +114,20 @@ function overridesFrom(input: string) {
         if (byName.has(key)) throw new TypeError("Indica apenas um par de coordenadas por destino.");
         byName.set(key, {lat, lon});
     }
+    // A previous draft may have a manual pin under the English or short name.
+    const pin = byName.get("lantau") ?? byName.get("lantau island");
+    if (pin && !byName.has("ilha de lantau")) byName.set("ilha de lantau",pin);
     return byName;
 }
 
-export function resolveItineraryStops(route: string[], overrides = ""): LocatedStop[] {
+export function resolveItineraryStops(route: string[], overrides = "", unplaced?:string[]): LocatedStop[] {
     const override = overridesFrom(overrides);
     const resolved = route.map(label => label.replace(/\s+/g," ").trim()).filter(Boolean).map(label => {
         const saved = override.get(normalize(label));
         const options = saved ? [saved] : candidates(label);
         return { label, options, geo: options.length === 1 ? options[0] : undefined };
     });
-    if (!resolved.length) throw new TypeError("Adiciona os destinos do circuito em Capa e informações → Destinos para criar o mapa.");
+    if (!resolved.length && !unplaced) throw new TypeError("Adiciona os destinos do circuito em Capa e informações → Destinos para criar o mapa.");
     // Disambiguate by genuinely located neighbours, but only with a clear, nearby match.
     for (const [i, stop] of resolved.entries()) {
         if (stop.geo || stop.options.length < 2) continue;
@@ -133,9 +140,10 @@ export function resolveItineraryStops(route: string[], overrides = ""): LocatedS
         if (rank[0].km <= 525 && rank[1].km > rank[0].km + 170) stop.geo = rank[0].geo;
     }
     const missing = resolved.filter(stop => !stop.geo).map(stop => stop.label);
-    if (missing.length) {
+    if(unplaced) unplaced.push(...missing);
+    if (missing.length && !unplaced) {
         throw new TypeError("Faltam coordenadas confirmadas para: " + missing.join(", ") +
             ". Em Capa e informações → Destinos, acrescenta o país ou preenche Coordenadas do mapa.");
     }
-    return resolved.map(({label,geo}) => ({label,geo:geo!}));
+    return resolved.flatMap(({label,geo},i) => geo?[{label,geo,...(i>0&&!resolved[i-1].geo?{gap:true}:{})}]:[]);
 }

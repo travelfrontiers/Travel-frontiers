@@ -9,6 +9,8 @@ function load(path, mocks = {}) {
     new Function("exports","require","module",outputText)(mod.exports,key=>mocks[key]??require(key),mod);
     return mod.exports;
 }
+const guide=load("src/lib/itinerary-guide.ts");
+const {createItineraryWord}=load("src/lib/itinerary-word.ts",{"./itinerary-guide":guide});
 const destinations=load("src/lib/itinerary-destinations.ts");
 const map = load("src/lib/itinerary-route-map.ts", {
         "./itinerary-destinations": destinations,
@@ -17,7 +19,7 @@ const map = load("src/lib/itinerary-route-map.ts", {
         }),
     });
 const {createItineraryPdf}=load("src/lib/itinerary-pdf.ts",{
-    "./itinerary-destinations":destinations,"./itinerary-guide":load("src/lib/itinerary-guide.ts"),"./itinerary-route-map":map,
+    "./itinerary-destinations":destinations,"./itinerary-guide":guide,"./itinerary-route-map":map,
 });
 const cities=["Cantão","Shenzhen","Yangshuo","Guilin","Zhangjiajie","Hong Kong","Macau"];
 const days=Array.from({length:15},(_,i)=>({
@@ -58,7 +60,7 @@ async function textFrom(buffer, expectCoverPhoto) {
     assert.match(pages[1],/Mapa do circuito/);
     assert.match(pages[1],/Natural Earth/);
     assert.match(pages[1],/em linha reta|em linha recta/);
-    assert.match(pages[2],/Etapas da viagem/);
+    assert.ok(pages.slice(2,4).some(page=>page.includes("Etapas da viagem")));
     if (!photo) assert.match(all,/Rio Li, Yangshuo/);
     assert.match(all,/VOO\s+Voo Lisboa.*Hong Kong/);
     assert.match(all,/HOTEL · CHECK-IN\s+Hotel de Teste em Cantão/);
@@ -67,6 +69,28 @@ async function textFrom(buffer, expectCoverPhoto) {
     assert.ok(pdf.length<4*1024*1024);
     if(photo) assert.match(all,/Paisagem representativa · Ver fotografia/);
     if(process.env.FIXTURE_OUT) fs.writeFileSync(process.env.FIXTURE_OUT,pdf);
+    const synonyms=["Lantau","Ilha de Lantau","Lantau Island"];
+    for(const name of synonyms) {
+        const [stop]=destinations.resolveItineraryStops([name]);
+        assert.deepEqual(stop.geo,{lat:22.26137,lon:113.94072});
+    }
+    const islandPlan={...plan,route:[...cities.slice(0,-1),...synonyms,"Macau"]};
+    const original=structuredClone(islandPlan);
+    for(const pins of ["","Ilha de Lantau | 22.26137, 113.94072"]) {
+        const islandPages=await textFrom(await createItineraryPdf(islandPlan,[],logo,stays,[],[],pins));
+        assert.match(islandPages[1],/Mapa do circuito/);
+        assert.equal((islandPages[0].match(/Lantau/g)||[]).length,1);
+        assert.match(islandPages[1],/Ilha de Lantau/);
+        assert.doesNotMatch(islandPages.join(" "),/Lantau Island/);
+    }
+    const doc=await createItineraryWord(islandPlan,[],logo,stays,[]);
+    const {value}=await require("mammoth").extractRawText({buffer:doc});
+    assert.equal((value.match(/Ilha de Lantau/g)||[]).length,1);
+    assert.deepEqual(islandPlan,original);
+    assert.deepEqual(guide.guideRoute(["Lantau, Lantau Island","Macau","Lantau (Hong Kong)"]),["Ilha de Lantau","Macau"]);
+    assert.deepEqual(guide.guideRoute(["Hong Kong","Lantau, Hong Kong","Hong Kong"]),["Hong Kong","Ilha de Lantau","Hong Kong"]);
+    assert.deepEqual(destinations.resolveItineraryStops(["Ilha de Lantau"],"Lantau Island | 22.25, 113.91")[0].geo,{lat:22.25,lon:113.91});
+    console.log("Lantau aliases, PDF cover and map, existing manual pins, Word and unchanged draft passed.");
     const japanRoute=["Osaka","Nara","Hiroshima","Miyajima","Kyoto","Uji","Tokyo","Kamakura"];
     const japan = await createItineraryPdf({...plan,route:japanRoute},[],logo,[],[],[]);
     const mapped=await textFrom(japan);
@@ -75,7 +99,10 @@ async function textFrom(buffer, expectCoverPhoto) {
     assert.doesNotMatch(mapped[1],/Esquema do circuito/);
     for(const place of japanRoute) assert.ok(mapped[1].includes(place),place);
     if(process.env.JAPAN_MAP_OUT) fs.writeFileSync(process.env.JAPAN_MAP_OUT,japan);
-    await assert.rejects(createItineraryPdf({...plan,route:["Cantão","Aldeia sem coordenadas"]},[],logo,[],[],[]),/Aldeia sem coordenadas/);
+    const missing=await textFrom(await createItineraryPdf({...plan,route:["Cantão","Aldeia sem coordenadas"]},[],logo,[],[],[]));
+    assert.match(missing.join(" "),/Sem posição confirmada no mapa.*Aldeia sem coordenadas/);
+    const cjk=await textFrom(await createItineraryPdf({...plan,title:"東京 · 香港 · 서울",days:[{...days[0],morning:["天安门 — Praça", "京都 — Templo"],dinner:{nome:"炳胜品味",porque:"Jantar",morada:"广州",preco:"",maps:""}}]},[],logo,[],[],[]));
+    for(const word of ["東京","香港","서울","天安门","京都","炳胜品味"])assert.ok(cjk.join(" ").includes(word),word);
     const manual=await createItineraryPdf({...plan,route:["Osaka","Aldeia sem coordenadas"]},[],logo,[],[],[],"Aldeia sem coordenadas | 34.1, 135.2");
     assert.match((await textFrom(manual))[1],/Mapa do circuito/);
     const global = await textFrom(await createItineraryPdf({...plan,route:["Lisboa","Tóquio"]},[],logo,[],[],[]));
