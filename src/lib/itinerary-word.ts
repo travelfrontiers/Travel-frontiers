@@ -4,7 +4,7 @@ import {
 } from "docx";
 import type { ItineraryPhoto } from "./itinerary-images";
 
-import { guideSections, transportDetails, type Stay } from "./itinerary-guide";
+import { guideRoute, guideSections, transportDetails, type Stay } from "./itinerary-guide";
 
 type Meal = { nome: string; porque: string; morada: string; preco: string; maps: string };
 export type Transport = { route: string; departure: string; arrival: string; tips: string };
@@ -133,7 +133,7 @@ export async function createItineraryWord(itinerary: Itinerary, images: (Itinera
         coverLine("TRAVEL FRONTIERS", 26, "FFFFFF", true), coverLine("GUIA DE VIAGEM", 20, "F4D191", true),
         coverLine(itinerary.title.toLocaleUpperCase("pt-PT"), 54, "FFFFFF", true),
         ...(cover ? photo(cover, 320).slice(0, 1) : []), coverLine(dates, 30),
-        coverLine(itinerary.days.length + " dias", 22, "F4D191"), coverLine(itinerary.route.join("  ·  "), 22),
+        coverLine(itinerary.days.length + " dias", 22, "F4D191"), coverLine(guideRoute(itinerary.route).join("  ·  "), 22),
         coverLine(itinerary.introduction, 22),
     ]], ink), heading("A viagem num relance")];
     for (const group of groups) {

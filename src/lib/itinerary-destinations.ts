@@ -14,6 +14,8 @@ const knownCities: ReadonlyArray<readonly [number, number, ...string[]]> = [
     [25.274, 110.290, "Guilin"],
     [29.117, 110.479, "Zhangjiajie"],
     [22.320, 114.169, "Hong Kong", "Hong-Kong"],
+    // GeoNames 1818609 is an island, not a city in the bundled cities15000 index.
+    [22.26137, 113.94072, "Ilha de Lantau", "Lantau", "Lantau Island"],
     [22.198, 113.543, "Macau", "Macao"],
     [38.722, -9.139, "Lisboa", "Lisbon"],
     [41.149, -8.611, "Porto", "Oporto"],
@@ -110,6 +112,9 @@ function overridesFrom(input: string) {
         if (byName.has(key)) throw new TypeError("Indica apenas um par de coordenadas por destino.");
         byName.set(key, {lat, lon});
     }
+    // A previous draft may have a manual pin under the English or short name.
+    const pin = byName.get("lantau") ?? byName.get("lantau island");
+    if (pin && !byName.has("ilha de lantau")) byName.set("ilha de lantau",pin);
     return byName;
 }
 

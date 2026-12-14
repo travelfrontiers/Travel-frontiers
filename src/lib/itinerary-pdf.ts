@@ -4,7 +4,7 @@ import PDFDocument from "pdfkit";
 import type { ItineraryPhoto } from "./itinerary-images";
 import type { Itinerary } from "./itinerary-word";
 
-import { guideSections, transportDetails, type Stay } from "./itinerary-guide";
+import { guideRoute, guideSections, transportDetails, type Stay } from "./itinerary-guide";
 import { resolveItineraryStops } from "./itinerary-destinations";
 import { drawItineraryRouteMap, itineraryRouteMapHeight } from "./itinerary-route-map";
 
@@ -27,7 +27,7 @@ export async function createItineraryPdf(
     itinerary: Itinerary, images: (ItineraryPhoto | null)[], logo: Buffer,
     stays: Stay[], transitDates: string[], photoQueries?: string[], mapCoordinates?: string,
 ) {
-    const mapStops = resolveItineraryStops(itinerary.route, mapCoordinates);
+    const mapStops = resolveItineraryStops(guideRoute(itinerary.route), mapCoordinates);
     const pdf = new PDFDocument({ size: "A4", margin: 0, autoFirstPage: false,
         info: { Title: itinerary.title, Author: "Travel Frontiers" } });
     const chunks: Buffer[] = [];
@@ -174,7 +174,7 @@ export async function createItineraryPdf(
     pdf.rect(margin, titleEnd + 10, 78, 3).fill("#F4C05D");
     const datesEnd = write(range, margin, titleEnd + 24, { size: 13, bold: true, color: "#FFFFFF" });
     const durationEnd = write(itinerary.days.length + " dias", margin, datesEnd + 6, { color: "#F4D191", bold: true });
-    const route = itinerary.route.map(place => place.trim()).filter(Boolean).join("  ·  ");
+    const route = mapStops.map(stop => stop.label).join("  ·  ");
     const routeOnCover = Boolean(route && durationEnd + 12 + measure(route,11,width) <= bottom);
     const routeEnd = routeOnCover ? write(route, margin, durationEnd + 12, { size: 11, color: "#FFFFFF" }) : durationEnd;
     const introTop = routeEnd + 13;
