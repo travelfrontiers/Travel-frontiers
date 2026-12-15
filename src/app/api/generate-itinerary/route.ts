@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 
 import { NextResponse } from 'next/server';
 import { authorizeTool, studioJson } from "@/lib/studio-request";
-import { loadPrivateSource, privateItineraryDraft, privateItineraryFacts, privateItineraryRun, sourceExtension } from "@/lib/itinerary-source";
+import { loadPrivateSource, privateReview, privateItineraryDraft, privateItineraryFacts, privateItineraryRun, sourceExtension } from "@/lib/itinerary-source";
 import { aiStatus, modelsFor, generateText } from "@/lib/gemini";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -298,7 +298,7 @@ export async function POST(request: Request) {
     const extractFacts = operation === "extract-facts";
     const renderDraft = operation === "render-draft";
     const stagedId = typeof draftId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(draftId) ? draftId : null;
-    const isReview = operation==="translate-guide" || operation==="inspect-language" || operation==="ai-status" || operation==="check-excursion" || operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
+    const isReview = operation==="accept-review" || operation==="translate-guide" || operation==="inspect-language" || operation==="ai-status" || operation==="check-excursion" || operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
     const denied = await authorizeTool(request, isReview ? "itinerary-review" : "itinerary");
     if (denied) return denied;
     if(operation==="ai-status")return NextResponse.json(aiStatus(),{headers:privateHeaders});
@@ -366,7 +366,15 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Roteiro inválido." }, { status: 400 });
         }
         try {
-            if (operation === "load") return NextResponse.json({ draft: await privateItineraryDraft(draftId) }, { headers: { "Cache-Control": "private, no-store" } });
+            if(operation==="load"){
+                const [draft,receipt]=await Promise.all([privateItineraryDraft(draftId),privateReview(draftId).catch(()=>null)]);
+                return NextResponse.json({draft,accepted:receipt?.signature},{headers:privateHeaders});
+            }
+            if(operation==="accept-review"){
+                if(typeof input.signature!=="string"||!/^[a-f0-9]{64}$/.test(input.signature))throw new TypeError("Validação inválida.");
+                await privateReview(draftId,input.signature);
+                return NextResponse.json({accepted:input.signature},{headers:privateHeaders});
+            }
             const draft = parseItineraryDraft(input.draft);
             if (operation === "save") {
                 await privateItineraryDraft(draftId, JSON.stringify(draft));
