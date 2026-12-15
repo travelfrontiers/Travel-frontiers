@@ -243,7 +243,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const bases=useMemo(()=>draft?[...new Set(mapLegs(draft.itinerary,draft.stays).filter(l=>!l.excursion).map(l=>l.label))]:[],[draft]);
     const visits=draft?.itinerary.mapVisits??[];
     const requests=(reviewed?.obrigatorios??"").split("\n").map(mapPlace).filter(p=>p&&p.length<=80&&
-        !bases.some(b=>norm(b)===norm(p))&&!visits.some(v=>norm(v.place)===norm(p)));
+        !bases.some(b=>norm(b)===norm(p))&&!visits.some(v=>norm(mapPlace(v.place))===norm(p)));
     const setVisits=(mapVisits:typeof visits)=>{
         if(draft)update({...draft,itinerary:{...draft.itinerary,mapVisits}});
     };
@@ -458,9 +458,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                         {[...new Set(requests)].map(p=><button type="button" className={buttonClass} key={p} onClick={()=>{resetVisit();setPlace(p);setKind("excursion");}}>{p}</button>)}
                     </div>}
                     {visits.map((v,i)=><div key={i} className="flex items-center justify-between gap-2 text-sm">
-                        <span>{v.kind==="local"?"Zona de ":"Excursão a partir de "}{v.base} · {v.place}</span>
+                        <span>{v.kind==="local"?"Zona de ":"Excursão a partir de "}{v.base} · {mapPlace(v.place)}</span>
                         <div className="flex gap-2">
-                            <button type="button" className={buttonClass} onClick={()=>{setEditingVisit(i);setKind(v.kind);setBase(v.base);setPlace(v.place);setChosen("");}}>{v.kind==="local"?"Editar":"Planear"}</button>
+                            <button type="button" className={buttonClass} onClick={()=>{setEditingVisit(i);setKind(v.kind);setBase(v.base);setPlace(mapPlace(v.place));setChosen("");}}>{v.kind==="local"?"Editar":"Planear"}</button>
                             <button className={buttonClass} type="button" onClick={()=>{resetVisit();setVisits(visits.filter((_,j)=>i!==j));}}>Retirar</button>
                         </div>
                     </div>)}
@@ -473,7 +473,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                         </select></label>
                         <label className="text-sm">Local<input className={fieldClass} value={place} maxLength={80} onChange={e=>setPlace(e.target.value)}/></label>
                     </div>
-                    {editingVisit!==null&&<button type="button" className="text-sm underline" onClick={resetVisit}>Cancelar edição de {visits[editingVisit]?.place}</button>}
+                    {editingVisit!==null&&<button type="button" className="text-sm underline" onClick={resetVisit}>Cancelar edição de {mapPlace(visits[editingVisit]?.place??"")}</button>}
                     {kind==="excursion"&&target&&base&&<div className="space-y-2 text-sm" aria-live="polite">
                         {!checkPlace?"A verificar destino…":checkPlace.km?<p>{target} {checkPlace.country} · cerca de {checkPlace.km} km em linha reta desde {base}. {checkPlace.km>250?"Confirma se a ida e volta é viável num dia.":""}</p>:<p>{checkPlace.error||"Não foi possível confirmar o local."}</p>}
                         {checkPlace?.options?.map(name=><button key={name} type="button" className={buttonClass} onClick={()=>setPlace(name)}>Usar {name}</button>)}

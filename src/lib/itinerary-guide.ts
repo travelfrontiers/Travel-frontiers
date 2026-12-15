@@ -71,6 +71,7 @@ export function mode(value:string):Mode {
 }
 export const norm=(value:string)=>value.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^\p{L}\d]+/gu," ").trim();
 const synonyms=[
+    ["Nikko","Nikkō","Nykko"],
     ["Ilha de Lantau","Lantau","Lantau Island","Lantau (Hong Kong)","Ilha de Lantau (Hong Kong)","Lantau Island (Hong Kong)"],
     ["Shenzhen","Shenzen","Shen Zhen","深圳","Shenzhen (China)","Shenzen (China)"],
     ["Wan Chai","Wanchai","Wan Chai (Hong Kong)"],
@@ -171,7 +172,7 @@ const areasByCity:Record<string,string>={
 export function mapPlace(value:string) {
     const place=value.trim().replace(/\s+/g," ");
     const city=displayPlace(place);
-    if(city==="Shenzhen"||city==="Wan Chai"||city==="Ilha de Lantau")return city;
+    if(city==="Nikko"||city==="Shenzhen"||city==="Wan Chai"||city==="Ilha de Lantau")return city;
     const district=Object.keys(areasByCity).find(name=>[name,name+", "+areasByCity[name],areasByCity[name]+", "+name,name+" ("+areasByCity[name]+")"].some(s=>norm(s)===norm(place)));
     return district??place;
 }

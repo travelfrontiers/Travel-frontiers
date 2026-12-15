@@ -112,7 +112,13 @@ const {revise}=load("src/lib/itinerary-revise.ts",{"./itinerary-guide":guide,"./
   assert.match((await propose("lunch")).lunch.maps,/google.com\/maps/);
   assert.equal(JSON.stringify(draft),before);
   const geo=load("src/lib/itinerary-destinations.ts");
-  assert.ok(geo.checkExcursion("Tokyo","Nykko").options.includes("Nikko"));
+  const nikko=geo.checkExcursion("Tokyo","Nikko");
+  assert.ok(nikko.km>0);
+  for(const name of ["Nikko","Nikkō","Nykko","NIKKO","nikko","Nikko\u0304"]){
+    assert.equal(guide.mapPlace(name),"Nikko");
+    assert.deepEqual(geo.checkExcursion("Tokyo",name),nikko);
+  }
+  assert.ok(geo.checkExcursion("Tokyo","Nikxo").options.includes("Nikko"));
   assert.equal(geo.checkExcursion("Tokyo","Nikkō").country,"JP");
   assert.ok(geo.checkExcursion("Kyoto","Nara").km);
   assert.ok(geo.checkExcursion("Tokyo","Tóquio").error);
@@ -125,6 +131,9 @@ const {revise}=load("src/lib/itinerary-revise.ts",{"./itinerary-guide":guide,"./
   jp.itinerary.days[3].transports=[{route:"Reserva",status:"confirmed",tips:"",departure:"",arrival:""}];
   jp.transitDates=[date(12)];
   jp.photoPins=jp.photoQueries.map(()=>"https://commons.wikimedia.org/wiki/File:City.jpg");
+  const legacyTrip=guide.mapLegs(jp.itinerary,jp.stays).filter(l=>l.label==="Nikko");
+  assert.equal(legacyTrip.length,1);
+  assert.ok(legacyTrip[0].excursion);
   const original=structuredClone(jp);
   assert.deepEqual(guide.excursionDays(jp,"Tóquio").map(x=>x.index),[4,6]);
   const segment={mode:"Comboio",duration:"2 h",tips:"Confirmar horário"};
