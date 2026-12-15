@@ -77,6 +77,7 @@ function matchesRegion(candidate: Candidate, hint: string) {
         .some(value => value && normalize(value) === normalize(hint)));
 }
 function candidates(label: string): Candidate[] {
+    if(normalize(label)==="nykko")return candidates("Nikko");
     const exact = aliases.get(normalize(label));
     if (exact) return [exact];
     const qualified = /^(.+?)[,(]\s*([^,)]+)\)?$/.exec(label);
@@ -115,6 +116,7 @@ function overridesFrom(input: string) {
         byName.set(key, {lat, lon});
     }
     // A previous draft may have a manual pin under the English or short name.
+    if(byName.has("nykko")&&!byName.has("nikko"))byName.set("nikko",byName.get("nykko")!);
     const pin = byName.get("lantau") ?? byName.get("lantau island");
     if (pin && !byName.has("ilha de lantau")) byName.set("ilha de lantau",pin);
     if(byName.has("shenzen")&&!byName.has("shenzhen"))byName.set("shenzhen",byName.get("shenzen")!);
