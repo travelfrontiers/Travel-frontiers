@@ -1,3 +1,4 @@
+import { version } from "@/lib/itinerary-translation";
 import { checkExcursion } from "@/lib/itinerary-destinations";
 import { genericMeal, schedule, uniqueTips } from "@/lib/itinerary-guide";
 import { revise } from "@/lib/itinerary-revise";
@@ -297,7 +298,7 @@ export async function POST(request: Request) {
     const extractFacts = operation === "extract-facts";
     const renderDraft = operation === "render-draft";
     const stagedId = typeof draftId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(draftId) ? draftId : null;
-    const isReview = operation==="ai-status" || operation==="check-excursion" || operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
+    const isReview = operation==="translate-guide" || operation==="inspect-language" || operation==="ai-status" || operation==="check-excursion" || operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
     const denied = await authorizeTool(request, isReview ? "itinerary-review" : "itinerary");
     if (denied) return denied;
     if(operation==="ai-status")return NextResponse.json(aiStatus(),{headers:privateHeaders});
@@ -371,6 +372,14 @@ export async function POST(request: Request) {
                 await privateItineraryDraft(draftId, JSON.stringify(draft));
                 return NextResponse.json({ draft }, { headers: { "Cache-Control": "private, no-store" } });
             }
+            const lang=typeof input.language==="string"?input.language:"pt-PT";
+            if(operation==="translate-guide"||operation==="inspect-language"){
+                const {done,total}=await version(draftId,lang,draft,operation==="translate-guide"?"translate":"inspect");
+                return NextResponse.json({done,total},{headers:privateHeaders});
+            }
+            const translated=lang==="pt-PT"?null:await version(draftId,lang,draft,"export");
+            const output=translated?.draft??draft;
+            const T=translated?.T;
             const [cover, ...days] = draft.photoQueries;
             // Fallback queries are limited to public destinations. Never send titles, notes or bookings.
             const places=draft.itinerary.route;
@@ -378,17 +387,21 @@ export async function POST(request: Request) {
             const photos = await loadItineraryPhotos(cover, days,draft.photoPins,fallbacks);
             const missing=days.flatMap((_,i)=>photos[i+1]?[]:[i+1]).join(",");
             const coverage={"X-Days-Without-Photo":missing,"X-Missing-Selection":(draft.photoPins??[]).flatMap((pin,i)=>pin&&!photos[i]?[i]:[]).join(",")};
-            if (operation==="mobile") return new NextResponse(mobileGuide(draft,photos),{headers:{
+            if (operation==="mobile") return new NextResponse(mobileGuide(output,photos,lang,T,draft.itinerary),{headers:{
                 ...privateHeaders,...coverage,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=viagem.html",
                 "Content-Security-Policy":"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; sandbox"
             }});
             const logo = await readFile(join(process.cwd(), "public", "logo.png"));
             const file = operation === "word"
-                ? await createItineraryWord(draft.itinerary, photos, logo, draft.stays, draft.transitDates)
-                : await createItineraryPdf(draft.itinerary, photos, logo, draft.stays, draft.transitDates, draft.photoQueries, draft.mapCoordinates);
+                ? await createItineraryWord(output.itinerary, photos, logo, draft.stays, draft.transitDates,lang,T,draft.itinerary)
+                : await createItineraryPdf(output.itinerary, photos, logo, draft.stays, draft.transitDates, draft.photoQueries, draft.mapCoordinates,lang,T,draft.itinerary);
             return new NextResponse(new Uint8Array(file), { headers: { ...coverage,"Content-Type": operation === "word"
                 ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : "application/pdf", "Cache-Control": "private, no-store" } });
         } catch (error) {
+            if(operation==="translate-guide"&&!(error instanceof TypeError)){
+                const quota=Number((error as {status?:number})?.status)===429;
+                return NextResponse.json({error:(quota?"Limite do Gemini. ":"Tradução interrompida. ")+"Retoma mais tarde. Os textos já traduzidos foram mantidos."},{status:quota?429:502,headers:privateHeaders});
+            }
             return NextResponse.json({ error: error instanceof TypeError ? error.message : "Não foi possível preparar ou guardar a revisão do roteiro." },
                 { status: error instanceof TypeError ? 422 : 502 });
         }

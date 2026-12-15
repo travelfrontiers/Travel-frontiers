@@ -10,6 +10,8 @@ import type { ItineraryTarget } from "@/lib/itinerary-workspace";
 
 import type { ItineraryFacts } from "@/lib/crm-itinerary-facts";
 
+const languages:Record<string,string>={"pt-PT":"Português",en:"Inglês",fr:"Francês",es:"Espanhol",de:"Alemão",it:"Italiano",nl:"Neerlandês",sv:"Sueco",da:"Dinamarquês",no:"Norueguês",fi:"Finlandês",id:"Indonésio",ja:"Japonês",ko:"Coreano",zh:"Chinês"};
+
 type Props = {
     deletion?: { target: ItineraryTarget; onDeleted: () => void };
     id: string;
@@ -41,6 +43,12 @@ function Field({ label, value, onChange, multiline = false, type = "text", areaR
 export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, importCrmFacts, noSourceMessage, deletion }: Props) {
     const client = useClient({ apiVersion: "2024-01-18" });
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
+    const [language,setLanguage]=useState("pt-PT");
+    const [readyLang,setReadyLang]=useState("pt-PT");
+    const [progress,setProgress]=useState("");
+    const cancelTranslation=useRef(false);
+    useEffect(()=>()=>{cancelTranslation.current=true;},[id]);
+    const needsTranslation=language!=="pt-PT"&&readyLang!==language;
     const [reviewed,setReviewed]=useState<ItineraryFacts|null>(null);
     const [crm,setCrm]=useState<ItineraryFacts|null>(null);
     const [showIssues,setShowIssues]=useState(false);
@@ -154,6 +162,42 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         }
     }
 
+    async function translateGuide(source:ItineraryDraft,lang:string,inspect=false){
+        setBusy("translate");setMessage("");setPreview(null);
+        cancelTranslation.current=false;
+        try{
+            let last=-1;
+            for(;;){
+                const response=await studioFetch(client,"/api/generate-itinerary",{
+                    method:"POST",headers:{"Content-Type":"application/json"},
+                    body:JSON.stringify({operation:inspect?"inspect-language":"translate-guide",draftId:id,draft:source,language:lang})
+                });
+                const result=await response.json();
+                if(!response.ok||!Number.isInteger(result.done)||result.done<=last||result.done>result.total)
+                    throw new Error(result.error||"Não foi possível concluir a tradução.");
+                if(result.done===result.total){
+                    setReadyLang(lang);
+                    setProgress(languages[lang]+" · tradução guardada. O editor mantém o original em português.");
+                    return;
+                }
+                last=result.done;
+                setProgress(last+" de "+result.total+" textos guardados");
+                if(inspect||cancelTranslation.current)return;
+            }
+        }catch(e){setMessage(e instanceof Error?e.message:"Tradução interrompida. Podes retomar.");}
+        finally{setBusy("");}
+    }
+    function picker(initial:boolean){
+        return <label className="flex flex-wrap items-center gap-2 text-sm">{initial?"Idioma do novo guia":"Idioma de exportação"}
+            <select className={buttonClass} disabled={locked||Boolean(pendingArchive)} value={language} onChange={event=>{
+                const next=event.target.value;
+                setLanguage(next);setPreview(null);setProgress("");setMessage("");setReadyLang("pt-PT");
+                if(draft&&next!=="pt-PT"&&!initial)void translateGuide(draft,next,true);
+            }}>{Object.entries(languages).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select>
+            {initial&&language!=="pt-PT"&&<span>O original é gerado em português e a tradução começa no fim.</span>}
+        </label>;
+    }
+
     async function operate(operation: "save" | "preview" | "word" | "mobile") {
         if(operation!=="save"&&issues.length&&!showIssues){
             setShowIssues(true);
@@ -164,7 +208,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         try {
             const response = await studioFetch(client, "/api/generate-itinerary", {
                 method:"POST", headers:{"Content-Type":"application/json"},
-                body:JSON.stringify({operation,draftId:id,draft}),
+                body:JSON.stringify({operation,draftId:id,draft,language}),
             });
             if (!response.ok) {
                 const result = await response.json().catch(() => ({}));
@@ -178,7 +222,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 ].filter(Boolean).join(" "));
                 const blob = await response.blob();
                 const url = URL.createObjectURL(blob);
-                if (operation === "preview") setPreview({url,blob,title:draft?.itinerary.title || title});
+                if (operation === "preview") setPreview({url,blob,title:(draft?.itinerary.title || title)+suffix});
                 else {
                     const link = document.createElement("a");
                     link.href = url;
@@ -234,6 +278,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
 
     function update(value: ItineraryDraft) {
         setDraft(value);
+        setReadyLang("pt-PT");setProgress("");
         setPreview(null);
         setMessage("");
         setDirty(true);
@@ -280,7 +325,8 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         finally{setBusy("");}
     }
     const lines = (value: string) => value.split("\n");
-    const safeName = (draft?.itinerary.title || title).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80);
+    const suffix=language==="pt-PT"?"":"_"+language;
+    const safeName = (draft?.itinerary.title || title).replace(/[^\p{L}\p{N} _-]/gu, "").slice(0, 80)+suffix;
 
     const sections = useMemo(() => [
         {key:"cover",label:"Capa e informações",detail:"Introdução e dicas"},
@@ -333,11 +379,17 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 {draft && <p className="rounded-full border border-slate-400/40 px-3 py-1 text-xs font-medium">
                     {dirty ? "Alterações por guardar" : "Rascunho guardado"} · {draft.itinerary.days.length} dias</p>}
             </div>
+            {draft&&<div className="flex flex-wrap items-center gap-2 text-sm">
+                {picker(false)}
+                {needsTranslation&&<button type="button" className={buttonClass+" border-orange-500"} disabled={locked} onClick={()=>void translateGuide(draft,language)}>{busy==="translate"?"A preparar…":"Traduzir roteiro"}</button>}
+                {busy==="translate"&&<button type="button" className={buttonClass} onClick={()=>{cancelTranslation.current=true;setProgress("A concluir a parte em curso…");}}>Pausar</button>}
+                <span aria-live="polite">{progress}</span>
+            </div>}
             {draft && <div className="flex flex-wrap gap-2">
                 <button type="button" className={buttonClass+" border-orange-700 bg-orange-700 text-white"} disabled={locked || !dirty} onClick={() => void operate("save")}>Guardar rascunho</button>
-                <button type="button" className={buttonClass} disabled={locked} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
-                <button type="button" className={buttonClass} disabled={locked} onClick={() => void operate("word")}>Descarregar Word</button>
-                <button type="button" className={buttonClass} disabled={locked} onClick={()=>void operate("mobile")}>Guia móvel · HTML</button>
+                <button type="button" className={buttonClass} disabled={locked||needsTranslation} onClick={() => void operate("preview")}>Pré-visualizar PDF</button>
+                <button type="button" className={buttonClass} disabled={locked||needsTranslation} onClick={() => void operate("word")}>Descarregar Word</button>
+                <button type="button" className={buttonClass} disabled={locked||needsTranslation} onClick={()=>void operate("mobile")}>Guia móvel · HTML</button>
                 <button type="button" className={buttonClass} disabled={locked} onClick={()=>showIssues?setShowIssues(false):void check()}>{showIssues?"Fechar revisão":"Validar roteiro"}{issues.length?" · "+issues.length:""}</button>
                 {preview && <a className={buttonClass+" inline-flex items-center"} href={preview.url} download={`Roteiro_${safeName}.pdf`}>Descarregar PDF</a>}
                 {(pendingArchive || ((tripId || archiveTrip) && preview && archivedPreview !== preview.blob)) && <button type="button" className={buttonClass} disabled={locked} onClick={() => void archive()}>
@@ -373,9 +425,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             <div className="max-h-60 overflow-auto">{issues.map((issue,i)=><button type="button" disabled={locked} key={i} className="block w-full border-b border-slate-400/30 py-2 text-left text-sm underline" onClick={()=>selectSection(issue.section)}>{issue.message}</button>)}</div>
             {importCrmFacts&&<button type="button" className={buttonClass} disabled={locked} onClick={()=>void check()}>Comparar novamente com o CRM</button>}
         </div>}
-        {loaded && <ItineraryGenerationSteps onReviewedFacts={setReviewed} protectedDraft={draft?.itinerary.days.some(d=>d.locked)} id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
+        {loaded && <ItineraryGenerationSteps languagePicker={picker(true)} onReviewedFacts={setReviewed} protectedDraft={draft?.itinerary.days.some(d=>d.locked)} id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
             noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(importCrmFacts)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy||suggestion)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
-            onDraft={value=>{setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");}}/>}
+            onDraft={value=>{setReadyLang("pt-PT");setProgress("");if(language!=="pt-PT")void translateGuide(value,language);setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");}}/>}
         {draft && <div className="grid items-start gap-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]">
             <nav aria-label="Secções do roteiro" className="hidden max-h-[72vh] space-y-1 overflow-y-auto rounded-xl border border-slate-400/30 p-2 lg:block">
                 {sections.map(item => <button type="button" key={item.key}

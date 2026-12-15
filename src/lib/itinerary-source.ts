@@ -84,7 +84,14 @@ export async function privateItineraryRun(id: string, run?: string) {
     return privateItineraryJson(id, "runs", run);
 }
 
-async function privateItineraryJson(id: string, namespace: "drafts" | "facts" | "runs", draft?: string) {
+export const translationCodes=["en","fr","es","de","it","nl","sv","da","no","fi","id","ja","ko","zh"] as const;
+export async function privateTranslation(id:string,lang:string,data?:string){
+    const code=translationCodes.find(c=>c===lang);
+    if(!code)throw new TypeError("Idioma indisponível.");
+    return privateItineraryJson(id,"translations/"+code,data);
+}
+
+async function privateItineraryJson(id: string, namespace: string, draft?: string) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new TypeError("Roteiro inválido.");
     if (draft !== undefined && namespace === "facts") await ensureBucket();
     const { url, headers } = storage();
@@ -100,7 +107,7 @@ async function privateItineraryJson(id: string, namespace: "drafts" | "facts" | 
         if (String(error?.statusCode) === "404" || error?.error === "not_found") return null;
     }
     if (!response.ok) throw new Error("O armazenamento privado do roteiro está indisponível.");
-    return draft === undefined ? JSON.parse((await readBounded(response.body, 350_000)).toString("utf8")) : null;
+    return draft === undefined ? JSON.parse((await readBounded(response.body, namespace.startsWith("translations/")?2_000_000:350_000)).toString("utf8")) : null;
 }
 
 /** Delete only a single itinerary's generated draft and reviewed facts. */
@@ -109,7 +116,7 @@ export async function deletePrivateItinerary(id: string) {
     const { url, headers } = storage();
     const response = await fetch(`${url}/object/${bucket}`, {
         method: "DELETE", headers, cache: "no-store", signal: AbortSignal.timeout(15_000),
-        body: JSON.stringify({ prefixes: [`drafts/${id}.json`, `facts/${id}.json`, `runs/${id}.json`] }),
+        body: JSON.stringify({ prefixes: [`drafts/${id}.json`, `facts/${id}.json`, `runs/${id}.json`, ...translationCodes.map(code=>"translations/"+code+"/"+id+".json")] }),
     });
     if (response.ok) return;
     if (response.status === 404 || response.status === 400) {

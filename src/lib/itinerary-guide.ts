@@ -45,13 +45,13 @@ export function guideSections(itinerary: Itinerary, stays: Stay[], transitDates:
 }
 
 
-export function transportDetails(segment: Transport) {
+export function transportDetails(segment: Transport,T:(s:string)=>string=s=>s) {
     return [
-        states[segment.status??"suggested"],
-        segment.duration && "Duração · "+segment.duration, segment.price && "Preço · "+segment.price,
-        segment.departure && "Partida: " + segment.departure,
-        segment.arrival ? "Chegada: " + segment.arrival : "Chegada: a confirmar",
-        segment.tips && "Dica: " + segment.tips,
+        T(states[segment.status??"suggested"]),
+        segment.duration && T("Duração")+" · "+segment.duration, segment.price && T("Preço")+" · "+segment.price,
+        segment.departure && T("Partida")+": " + segment.departure,
+        segment.arrival ? T("Chegada")+": " + segment.arrival : T("Chegada")+": "+T("a confirmar"),
+        segment.tips && T("Dica")+": " + segment.tips,
     ].filter(Boolean).join("\n");
 }
 
@@ -87,7 +87,7 @@ export const usefulPin=(label:string)=>!genericMeal(label)&&! /^(?:regresso|chec
 export const placeName=(line:string)=>line.split(/\s+[—–]\s+/)[0].replace(/^\s*\d{1,2}[:h]\d{2}\s*[-–·]?\s*/,"").trim();
 export const mapLink=(place:string,base="",directions=false)=>"https://www.google.com/maps/"+(directions?"dir/?api=1&destination=":"search/?api=1&query=")+encodeURIComponent([place,base].filter(Boolean).join(", "));
 export const genericMeal=(value:string)=>/^(?:refeicao\b|almoco\b|jantar\b|comida a bordo|restaurante (?:na|no|nas|nos|do hotel|proximo|perto|local|da zona|a bordo)\b|a bordo|zona de restauracao|restaurante$|food court$|restaurant near\b)/i.test(norm(value));
-export const datePT=(d:string)=>new Date(d+"T12:00:00Z").toLocaleDateString("pt-PT",{weekday:"long",day:"numeric",month:"short",timeZone:"UTC"});
+export const datePT=(d:string,locale="pt-PT")=>new Date(d+"T12:00:00Z").toLocaleDateString(locale,{weekday:"long",day:"numeric",month:"short",timeZone:"UTC"});
 export const dayActivities=(day:Itinerary["days"][number])=>[...day.morning,...day.afternoon,...day.evening];
 export const categories=["Documentos","Dinheiro","Internet e aplicações","Transportes","Clima e bagagem","Saúde e assistência","Outras dicas"];
 export function topic(text:string) {
