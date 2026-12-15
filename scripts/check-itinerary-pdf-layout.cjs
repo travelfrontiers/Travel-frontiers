@@ -154,3 +154,56 @@ async function textFrom(buffer, expectCoverPhoto) {
     assert.equal(destinations.resolveItineraryStops(["Lisboa"]).length,1);
     console.log("PDF layout: cover, hotel/flight labels, mandatory geographic map, Japan and manual coordinates passed.");
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function testVersions(){
+    const saved=new Map(),requests=[];
+    const {version}=load("src/lib/itinerary-translation.ts",{
+        "./itinerary-source":{privateTranslation:async(id,lang,data)=>{
+            if(data)saved.set(id+lang,data);
+            return JSON.parse(saved.get(id+lang)??"null");
+        }},
+        "./gemini":{generateText:async prompt=>{
+            const texts=JSON.parse(prompt.split("\n").at(-1));
+            requests.push(Object.values(texts));
+            assert.doesNotMatch(prompt,/private\.invalid|09:29|Filipa e Francisco/);
+            const phrases={"GUIA DE VIAGEM":"TRAVEL GUIDE","Guia de viagem":"Travel guide","A viagem num relance":"Trip overview","Mapa do circuito":"Route map","Manhã":"Morning","MANHÃ":"MORNING","Dias":"Days","Etapas da viagem":"Travel stages","Dia":"Day","DIA":"DAY","DIAS":"DAYS","Antes de partir":"Before departure","Bilhetes e reservas":"Tickets"};
+            return JSON.stringify(Object.fromEntries(Object.entries(texts).map(([id,t])=>[id,phrases[t]??"EN "+t])));
+        }}
+    });
+    const data={itinerary:{...plan,title:"Viagem · Filipa e Francisco",days:days.slice(0,3)},photoQueries:["cover","A","B","C"],transitDates:[],stays:[]};
+    data.itinerary.days=structuredClone(data.itinerary.days);
+    data.itinerary.days[0].tickets="https://private.invalid/a";
+    data.itinerary.days[0].morning=["Museu — Abre às 09:29"];
+    const before=structuredClone(data);
+    let status=await version("id","en",data,"translate");
+    assert.ok(status.done<status.total);
+    await assert.rejects(version("id","en",data,"export"),/Atualiza/);
+    for(let i=0;i<5&&status.done<status.total;i++)status=await version("id","en",data,"translate");
+    const count=requests.length;
+    const {draft,T}=await version("id","en",data,"export");
+    assert.equal(requests.length,count);
+    assert.deepEqual(data,before);
+    assert.equal(draft.itinerary.days[0].morning[0],"EN Museu — Abre às 09:29");
+    assert.equal(draft.itinerary.days[0].tickets,data.itinerary.days[0].tickets);
+    assert.deepEqual(draft.photoQueries,before.photoQueries);
+    const logo=fs.readFileSync("public/logo.png");
+    const pdf=await createItineraryPdf(draft.itinerary,[],logo,[],[],[],undefined,"en",T,data.itinerary);
+    const pages=await textFrom(pdf);
+    assert.match(pages[0],/TRAVEL GUIDE/);
+    assert.match(pages[1],/Route map/);
+    assert.match(pages.join(" "),/MORNING/);
+    const word=await createItineraryWord(draft.itinerary,[],logo,[],[],"en",T,data.itinerary);
+    const {value}=await require("mammoth").extractRawText({buffer:word});
+    assert.match(value,/TRAVEL GUIDE/);assert.match(value,/Morning/);
+    const {mobileGuide}=load("src/lib/itinerary-mobile.ts",{"./itinerary-guide":guide});
+    const html=mobileGuide(draft,[],"en",T,data.itinerary);
+    assert.match(html,/lang="en"/);assert.match(html,/Travel guide/);
+    assert.ok(html.includes(guide.mapLink("Museu",days[0].base).replaceAll("&","&amp;")));
+    assert.equal(requests.length,count);
+    data.itinerary.days[0].title="Uma nova visita";
+    await version("id","en",data,"translate");
+    assert.deepEqual(requests.at(-1),["Uma nova visita"]);
+    assert.equal((await version("id","fr",data,"inspect")).done,0);
+    console.log("Language versions: resumed batches, no generation during export, original and links preserved, PDF/Word/HTML and targeted update passed.");
+}
+testVersions().catch(error=>{console.error(error);process.exitCode=1;});

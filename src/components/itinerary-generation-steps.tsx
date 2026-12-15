@@ -44,8 +44,9 @@ function StageAlert({children}:{children:string}) {
     return <p role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-3 font-semibold">{children}</p>;
 }
 
-export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,protectedDraft,onReviewedFacts,outerBusy,onDraft,onFactsDirty,onBusy}:{
+export function ItineraryGenerationSteps({languagePicker,id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,protectedDraft,onReviewedFacts,outerBusy,onDraft,onFactsDirty,onBusy}:{
     id:string; title:string; source?:string; notes:string; importCrmFacts?:()=>Promise<Facts>; noSourceMessage?:string;
+    languagePicker?:React.ReactNode;
     protectedDraft?:boolean; onReviewedFacts?:(value:Facts|null)=>void;
     allowGeneration:boolean; hasDraft:boolean; outerBusy:boolean; onDraft:(draft:ItineraryDraft)=>void; onFactsDirty:(dirty:boolean)=>void; onBusy:(busy:boolean)=>void;
 }) {
@@ -312,6 +313,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             </fieldset>
             <div className="space-y-3 border-t border-slate-400/30 pt-3">
                 <h2 className="text-lg font-bold">2. Gerar roteiro</h2>
+                {languagePicker}
                 {protectedDraft && <p>Há dias protegidos. Podes rever os restantes no editor. Desbloqueia os dias para substituir o roteiro inteiro.</p>}
                 {!saved || changed ? <p className="text-sm opacity-80">Guarda primeiro os dados que queres usar.</p> :
                     <div className="space-y-1">

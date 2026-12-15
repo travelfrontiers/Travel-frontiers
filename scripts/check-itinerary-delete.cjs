@@ -14,7 +14,7 @@ function load(path, mocks = {}, ambientFetch = fetch) {
 
 const operations = [];
 let rows = [], commitFails = false, storageResponse;
-const {deletePrivateItinerary} = load("src/lib/itinerary-source.ts", {
+const {deletePrivateItinerary,translationCodes} = load("src/lib/itinerary-source.ts", {
     "./crm-api": {supabaseAdminConfig:() => ({url:"https://test.invalid",headers:{}})},
     "./studio-request": {},
 }, async (url, opts) => {
@@ -23,6 +23,7 @@ const {deletePrivateItinerary} = load("src/lib/itinerary-source.ts", {
     operations.push(["storage", ...JSON.parse(opts.body).prefixes]);
     return storageResponse ?? Response.json([]);
 });
+const copies=id=>translationCodes.map(lang=>"translations/"+lang+"/"+id+".json");
 const client = { withConfig({token,perspective}) {
     assert.equal(token, "studio-session");
     assert.equal(perspective, "raw");
@@ -69,14 +70,14 @@ const request = (body, auth = true) => new Request("https://test.invalid/api/iti
     assert.deepEqual(operations.splice(0), [
         ["fetch","guide","drafts.guide"],["revision","guide","r"],["document","guide"],
         ["revision","drafts.guide","draft-r"],["document","drafts.guide"],["commit"],
-        ["storage","drafts/guide.json","facts/guide.json","runs/guide.json"],
+        ["storage","drafts/guide.json","facts/guide.json","runs/guide.json",...copies("guide")],
     ]);
     assert.equal((await POST(request({type:"trip",id:tripId,confirmed:true}))).status,200);
-    assert.deepEqual(operations.splice(0),[["storage",`drafts/crm-${tripId}.json`,`facts/crm-${tripId}.json`,`runs/crm-${tripId}.json`]]);
+    assert.deepEqual(operations.splice(0),[["storage",`drafts/crm-${tripId}.json`,`facts/crm-${tripId}.json`,`runs/crm-${tripId}.json`,...copies("crm-"+tripId)]]);
     storageResponse=Response.json({code:"NoSuchBucket"},{status:404});
     rows=[];
     assert.equal((await POST(request({type:"document",id:"empty",confirmed:true}))).status,200);
-    assert.deepEqual(operations.splice(0),[["fetch","empty","drafts.empty"],["storage","drafts/empty.json","facts/empty.json","runs/empty.json"]]);
+    assert.deepEqual(operations.splice(0),[["fetch","empty","drafts.empty"],["storage","drafts/empty.json","facts/empty.json","runs/empty.json",...copies("empty")]]);
     storageResponse=Response.json({code:"ServerError"},{status:502});
     rows=[{_id:"drafts.guide",_type:"roteiro",_rev:"draft-r"}];
     const failure=await POST(request({type:"document",id:"guide",confirmed:true}));

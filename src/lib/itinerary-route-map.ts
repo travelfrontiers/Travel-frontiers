@@ -53,7 +53,7 @@ const radians = Math.PI / 180;
 export const itineraryRouteMapHeight = 640;
 const h = itineraryRouteMapHeight;
 
-export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: Marker[], box: Box, panel?:Cartography|null): number {
+export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: Marker[], box: Box, panel:Cartography|null|undefined=undefined,T:(s:string)=>string=s=>s): number {
     const { x, y, width: w } = box;
     const index=new Map(stops.map((s,i)=>[s.label,i]));
     const hasTrips=stops.some(s=>s.excursion);
@@ -73,8 +73,8 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: Marker[], 
     pdf.save();
     try {
         pdf.roundedRect(x, y, w, h, 10).fill("#F4F8F7");
-        text("Mapa do circuito", x + 12, y + 13, 16, navy, w - 24, true);
-        text(stops.some(s=>s.day)?"Cada local tem um único marcador. Toca numa etapa para abrir o dia indicado.":"Cada local tem um único marcador. As linhas mostram as ligações entre cidades.", x + 12, y + 34, 9.5, muted, w - 24);
+        text(T("Mapa do circuito"), x + 12, y + 13, 16, navy, w - 24, true);
+        text(stops.some(s=>s.day)?T("Cada local tem um único marcador. Toca numa etapa para abrir o dia indicado."):T("Cada local tem um único marcador. As linhas mostram as ligações entre cidades."), x + 12, y + 34, 9.5, muted, w - 24);
 
         const plot = { x: x + 13, y: y + 57, w: w - 26, h: 339 };
         pdf.roundedRect(plot.x, plot.y, plot.w, plot.h, 6).fill("#D5EAF1");
@@ -166,13 +166,13 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: Marker[], 
         const labelsForKey=[...Object.keys(palette).filter(k=>usedModes.has(k)),...(hasTrips?["trip"]:[])];
         for(const key of labelsForKey){
             const color=key==="trip"?accent:palette[key];
-            const name=key==="trip"?"Excursão":modeLabel[key];
+            const name=key==="trip"?T("Excursão"):T(modeLabel[key]);
             const ty=y+412;
             line({x:left,y:ty},{x:left+15,y:ty},color,key==="trip");
             text(name,left+20,ty-4,9,navy,56,true);
             left+=Math.min(96,(w-32)/labelsForKey.length);
         }
-        if(!labelsForKey.length)text("Localizações aproximadas",left,y+408,9,muted,200);
+        if(!labelsForKey.length)text(T("Localizações aproximadas"),left,y+408,9,muted,200);
         const dots: Point[] = [];
         points.forEach((p, i) => {
             let at = p;
@@ -225,16 +225,16 @@ export function drawItineraryRouteMap(pdf: PDFKit.PDFDocument, stops: Marker[], 
             const edge=stop.edges[0];
             const from=edge&&index.get(edge.from);
             const km=from===undefined?0:Math.round(distance(stops[from].geo,stop.geo));
-            const origin=stop.excursion&&stop.origin?"De "+stop.origin:i>0&&edge?"De "+edge.from:"";
-            const ride=stop.excursion&&edge&&edge.mode!=="other"?modeLabel[edge.mode]:"";
+            const origin=stop.excursion&&stop.origin?T("De")+" "+stop.origin:i>0&&edge?T("De")+" "+edge.from:"";
+            const ride=stop.excursion&&edge&&edge.mode!=="other"?T(modeLabel[edge.mode]):"";
             const length=edge?.duration&&edge.duration.length<14?edge.duration:km?"~"+km+" km":"";
-            const details=[origin,ride,stop.pending?"Data a definir":stop.areas?.join(" · ")||length].filter(Boolean).join(" · ");
+            const details=[origin,ride,stop.pending?T("Data a definir"):stop.areas?.join(" · ")||length].filter(Boolean).join(" · ");
             text(stop.label,tx+25,ty+1,10.5,stop.excursion?accent:navy,cell-(stop.day?82:34),true);
-            if(stop.day)text("Dia "+stop.day,tx+cell-54,ty+2,9,muted,42,true);
+            if(stop.day)text(T("Dia")+" "+stop.day,tx+cell-54,ty+2,9,muted,42,true);
             if(details)text(details,tx+25,ty+14,8.9,muted,cell-34);
             if(stop.day)pdf.goTo(tx+21,ty,cell-27,26,"dia"+stop.day);
         }
-        text(hasTrips?"Círculo numerado · circuito     Losango com letra · excursão     Distâncias em linha reta":"Distâncias em linha reta · localizações aproximadas",
+        text(hasTrips?T("Círculo numerado · circuito     Losango com letra · excursão     Distâncias em linha reta"):T("Distâncias em linha reta · localizações aproximadas"),
             x+14,y+613,9,muted,w-28);
         text(panel?"OpenFreeMap © OpenMapTiles Data from OpenStreetMap · GeoNames (CC BY 4.0)":"Base: Natural Earth · Localizações: GeoNames (CC BY 4.0) e coordenadas do roteiro",
             x + 14, y + 627, 8, muted, w - 28);
@@ -277,7 +277,7 @@ export function localVisits(city:string,visits:Visit[],panel:Cartography|null){
     return selected.sort((a,b)=>Number(!!b.point)-Number(!!a.point)).slice(0,8).sort((a,b)=>a.index-b.index);
 }
 
-export function drawCityMap(pdf:PDFKit.PDFDocument,stop:Marker,visits:Visit[],panel:Cartography|null,box:Box){
+export function drawCityMap(pdf:PDFKit.PDFDocument,stop:Marker,visits:Visit[],panel:Cartography|null,box:Box,T:(s:string)=>string=s=>s){
     const {x,y,width:w}=box;
     const items=localVisits(stop.label,visits,panel);
     const text=(s:string,left:number,top:number,size:number,width:number,color=navy,font="Strong")=>{
@@ -290,7 +290,7 @@ export function drawCityMap(pdf:PDFKit.PDFDocument,stop:Marker,visits:Visit[],pa
     };
     const mapURL="https://www.google.com/maps/search/?api=1&query="+stop.geo.lat+","+stop.geo.lon;
     text(stop.label,x,y,23,w-147,navy,"Display");
-    pill("Abrir no Google Maps  ›",x+w-132,y+2,132,"#F5C475");
+    pill(T("Abrir no Google Maps")+"  ›",x+w-132,y+2,132,"#F5C475");
     pdf.link(x+w-132,y+2,132,27,mapURL);
     const top=y+44,height=366;
     const badges=new Map<number,number>();
@@ -346,10 +346,10 @@ export function drawCityMap(pdf:PDFKit.PDFDocument,stop:Marker,visits:Visit[],pa
         pdf.link(x,top+height+4,w,14,"https://www.openstreetmap.org/copyright");
     }
     const listTop=panel?top+height+30:top+10;
-    text(items.length?"Locais do roteiro":"Orientação",x,listTop,17,w,navy,"Display");
-    const note=!items.length?"Abre o mapa da cidade ou escolhe um dia para consultar o programa.":badges.size?
-        "Toca num número ou num nome para abrir o local."+(badges.size<items.length?" A lupa indica uma pesquisa por nome.":" Toca no dia para abrir o programa."):
-        "Toca num nome para procurar o local no Google Maps ou no dia para abrir o programa.";
+    text(items.length?T("Locais do roteiro"):T("Orientação"),x,listTop,17,w,navy,"Display");
+    const note=!items.length?T("Abre o mapa da cidade ou escolhe um dia para consultar o programa."):badges.size?
+        T("Toca num número ou num nome para abrir o local.")+(badges.size<items.length?" "+T("A lupa indica uma pesquisa por nome."):" "+T("Toca no dia para abrir o programa.")):
+        T("Toca num nome para procurar o local no Google Maps ou no dia para abrir o programa.");
     text(note,x,listTop+28,10,w,muted,"Body");
     const cell=(w-14)/2,step=panel?46:72;
     for(const [i,v] of items.entries()){
@@ -365,13 +365,13 @@ export function drawCityMap(pdf:PDFKit.PDFDocument,stop:Marker,visits:Visit[],pa
             pdf.moveTo(bx+2,by+2).lineTo(bx+6,by+6).stroke();
         }
         text(v.name,left+37,by-7,10.5,cell-93);
-        text("Dia "+v.day+"  ›",left+cell-47,by-6,9,46,"#146568");
+        text(T("Dia")+" "+v.day+"  ›",left+cell-47,by-6,9,46,"#146568");
         pdf.link(left,row,cell-50,step-6,v.link);
         pdf.goTo(left+cell-50,row,50,step-6,"dia"+v.day);
     }
     if(!panel||!items.length){
         const nav=listTop+64+step*Math.ceil(items.length/2);
-        pill("Ver todos os dias  ›",x,nav,118,"#DEF0E8");
+        pill(T("Ver todos os dias")+"  ›",x,nav,118,"#DEF0E8");
         pdf.goTo(x,nav,118,27,"indice");
     }
 }
