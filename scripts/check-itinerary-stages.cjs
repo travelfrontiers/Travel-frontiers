@@ -21,7 +21,7 @@ const saved=new Map(),runs=new Map(),calls=[]; let reads=0,draftWrites=0,mode=""
 const failures=[];
 const quota=()=>Object.assign(new Error("quota"),{status:429});
 const route=load("src/app/api/generate-itinerary/route.ts", {
-  "@/lib/itinerary-guide":load("src/lib/itinerary-guide.ts"),"@/lib/itinerary-revise":{},"@/lib/itinerary-mobile":{},
+  "@/lib/itinerary-guide":load("src/lib/itinerary-guide.ts"),"@/lib/itinerary-destinations":load("src/lib/itinerary-destinations.ts"),"@/lib/itinerary-revise":{},"@/lib/itinerary-mobile":{},
   "next/server":{NextResponse:Response}, "@google/genai":{ThinkingLevel:{LOW:"LOW"}},
   "@/lib/studio-request":{studioJson:req=>req.json(),authorizeTool:async req=>req.headers.has("authorized")?null:Response.json({}, {status:401})},
   "@/lib/itinerary-source":{sourceExtension:key=>typeof key==="string"&&key.endsWith(".txt")?"txt":null,

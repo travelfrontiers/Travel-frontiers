@@ -307,3 +307,28 @@ export function review(draft:ItineraryDraft,facts?:ItineraryFacts|null) {
     });
     return issues;
 }
+
+export function excursionDays(draft:ItineraryDraft,base:string){
+    const city=(v:string)=>norm(displayPlace(v)??v);
+    return draft.itinerary.days.flatMap((day,index)=>{
+        if(!base||city(day.base)!==city(base)||day.locked||day.tickets||day.excursions?.some(Boolean)||
+            draft.transitDates.includes(day.date)||draft.stays.some(h=>h.saida===day.date||h.entrada===day.date)||
+            (day.transports??[]).filter(t=>!t.status).length>10||day.transports?.some(t=>t.status==="confirmed"||t.status==="planned"||t.bookingUrl)||
+            /\b(chegada|partida|excursao|voo|check in|check out)\b/.test(norm(day.title))||
+            /\b(reserva confirmada|bilhetes comprados|voo|check in|check out)\b/.test(norm([day.logistics,...dayActivities(day)].join(" "))))return [];
+        const load=dayActivities(day).filter(Boolean).length+(day.transports?.length??0)*2;
+        const free=/\b(dia livre|tempo livre|sem programa)\b/.test(norm(day.title));
+        return [{index,day,score:load-(free?100:0),reason:free?"Dia livre":"Menos atividades a substituir"}];
+    }).sort((a,b)=>a.score-b.score);
+}
+
+export function applyExcursion(draft:ItineraryDraft,index:number,proposal:Itinerary["days"][number],editing:number|null){
+    const place=proposal.excursions?.[0];
+    const current=draft.itinerary.days[index];
+    if(!place||!current||proposal.date!==current.date||current.base!==proposal.base||
+        !excursionDays(draft,current.base).some(row=>row.index===index))return draft;
+    const mapVisits=draft.itinerary.mapVisits?.filter((v,i)=>i!==editing&&norm(mapPlace(v.place))!==norm(place));
+    return {...draft,itinerary:{...draft.itinerary,mapVisits,days:draft.itinerary.days.map((d,i)=>i===index?proposal:d)},
+        photoQueries:draft.photoQueries.map((q,i)=>i===index+1?place:q),
+        photoPins:draft.photoPins?.map((q,i)=>i===index+1?"":q)};
+}
