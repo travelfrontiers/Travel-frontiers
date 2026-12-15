@@ -229,10 +229,10 @@ export function ItineraryGenerationSteps({languagePicker,id,title,source,notes,i
     const complete = days>0 && savedDays===days;
     const shownDays = activeDay===null ? savedDays : activeDay-1;
     const canGenerate = !protectedDraft && allowGeneration && saved && !changed && !locked;
-    return <details className="space-y-4 rounded-xl border border-slate-400/30 p-4" open={hasDraft ? undefined : true}>
-        <summary className="cursor-pointer font-semibold">Preparar e gerar roteiro</summary>
+    return <details data-jump="preparation" className="space-y-4 rounded-xl border border-slate-400/30 p-4" open={hasDraft ? undefined : true}>
+        <summary className="cursor-pointer font-semibold">Dados de origem e opções de geração</summary>
         <p className="text-sm opacity-80">Revê os dados antes de gerar. Podes guardar e voltar mais tarde. A pré-visualização e a exportação do rascunho não usam o Gemini.</p>
-        <details className="space-y-2 rounded-lg border border-slate-400/40 p-3 text-sm" onToggle={e=>{if(e.currentTarget.open)void refreshHealth();}}>
+        <details data-jump="health" className="space-y-2 rounded-lg border border-slate-400/40 p-3 text-sm" onToggle={e=>{if(e.currentTarget.open)void refreshHealth();}}>
             <summary className="cursor-pointer font-semibold">Estado da IA · Gemini</summary>
             <p>Estimativas desta instância do servidor. Os contadores podem reiniciar e não incluem outros acessos ao projeto.</p>
             {health&&<>
@@ -253,7 +253,7 @@ export function ItineraryGenerationSteps({languagePicker,id,title,source,notes,i
         {status && <p role="status">{status}</p>}
         {ready && <>
             <fieldset className="min-w-0 space-y-3" disabled={locked}>
-                <h2 className="text-lg font-bold">1. Dados da viagem</h2>
+                <h2 data-jump="facts" className="text-lg font-bold">1. Dados da viagem</h2>
                 <div className="flex flex-wrap gap-2">
                     {importCrmFacts && <button type="button" className={button} onClick={()=>{
                         if (facts && !window.confirm("Importar novamente vai substituir os dados que estás a rever. Os dados guardados e o rascunho não mudam até guardares. Continuar?")) return;
@@ -292,7 +292,7 @@ export function ItineraryGenerationSteps({languagePicker,id,title,source,notes,i
                     <label className="block space-y-1 text-sm"><span>Transportes, actividades escolhidas e outros dados da viagem</span>
                         <textarea rows={9} className={input} maxLength={5000} value={facts.resumo} onChange={event=>setFactsEdits({...facts,resumo:event.target.value})}/>
                     </label>
-                    <details className="space-y-3 rounded-lg border border-slate-400/30 p-3">
+                    <details open className="space-y-3 rounded-lg border border-slate-400/30 p-3">
                         <summary className="cursor-pointer font-medium">Alojamentos e dias de trânsito</summary>
                         <label className="block space-y-1 text-sm"><span>Dias de trânsito (AAAA-MM-DD, uma data por linha)</span>
                             <textarea rows={3} className={input} value={facts.dias_transito.join("\n")} onChange={event=>setFactsEdits({...facts,dias_transito:event.target.value.split("\n")})}/>
@@ -312,7 +312,7 @@ export function ItineraryGenerationSteps({languagePicker,id,title,source,notes,i
                 </>}
             </fieldset>
             <div className="space-y-3 border-t border-slate-400/30 pt-3">
-                <h2 className="text-lg font-bold">2. Gerar roteiro</h2>
+                <h2 data-jump="generate" className="text-lg font-bold">2. Gerar roteiro</h2>
                 {languagePicker}
                 {protectedDraft && <p>Há dias protegidos. Podes rever os restantes no editor. Desbloqueia os dias para substituir o roteiro inteiro.</p>}
                 {!saved || changed ? <p className="text-sm opacity-80">Guarda primeiro os dados que queres usar.</p> :
