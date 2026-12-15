@@ -41,6 +41,12 @@ assert.deepEqual(legs.filter(l=>l.date).map(l=>l.label),["Hong Kong","Cantão","
 assert.equal(legs.at(-1).date,"");
 assert.equal(legs.find(l=>l.label==="Macau").mode,"boat");
 assert.ok(legs.find(l=>l.label==="Ilha de Lantau").excursion);
+const snapshot=guide.reviewSnapshot(draft,legacy);
+assert.equal(guide.reviewSnapshot({...draft,photoQueries:[]},legacy),snapshot);
+assert.notEqual(guide.reviewSnapshot({...draft,stays:[]},legacy),snapshot);
+assert.notEqual(guide.reviewSnapshot(draft,{...legacy,resumo:"Programa atualizado"}),snapshot);
+assert.ok(guide.review({...draft,stays:[]},{...legacy,alojamentos:stays}).some(i=>i.important&&i.section==="stays"));
+assert.ok(guide.review(draft,legacy).some(i=>!i.important));
 const issues=guide.review(draft,legacy).map(i=>i.message).join("\n");
 for(const v of ["2027-04-06","2027-04-22","Shenzhen","Café Central","XY6","dicas repetidas"]) assert.ok(issues.includes(v),v);
 assert.doesNotMatch(issues,/Wan Chai/);

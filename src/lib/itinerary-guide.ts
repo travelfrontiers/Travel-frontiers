@@ -265,25 +265,26 @@ export function routeSummary(plan:Itinerary,stays:Stay[],separator=" · ") {
 }
 
 export function review(draft:ItineraryDraft,facts?:ItineraryFacts|null) {
-    const issues:{section:string;message:string}[]=[];
-    const warn=(section:string,message:string)=>issues.push({section,message});
+    const issues:{section:string;message:string;important:boolean}[]=[];
+    const warn=(section:string,message:string,important=false)=>issues.push({section,message,important});
+    const important=(section:string,message:string)=>warn(section,message,true);
     const {itinerary:plan}=draft;
     const days=plan.days;
     const first=days[0]?.date,last=days.at(-1)?.date??"";
     const range=facts&&(flightRange(facts)??facts);
     if(range?.partida&&range.regresso&&(range.partida!==first||range.regresso!==last))
-        warn("cover","Datas diferentes das da viagem ("+range.partida+" a "+range.regresso+"). Confirma ida e regresso.");
+        important("cover","Datas diferentes das da viagem ("+range.partida+" a "+range.regresso+"). Confirma ida e regresso.");
     const all=norm(days.map(day=>[day.base,day.title,...day.excursions??[],...dayActivities(day),...day.transports?.map(t=>t.route)??[]].join(" ")).join(" "));
     for(const item of facts?.obrigatorios?.split("\n").filter(x=>x.trim())??[])
-        if(!searchNames(item.trim()).some(n=>all.includes(norm(n))))warn("cover","Não encontrei no programa o pedido «"+item+"».");
+        if(!searchNames(item.trim()).some(n=>all.includes(norm(n))))important("cover","Não encontrei no programa o pedido «"+item+"».");
     for(const line of facts?.resumo.split("\n")??[]) {
         const flight=line.match(/N.º voo:\s*([A-Z0-9 -]+)/i)?.[1]?.trim();
-        if(flight&&!all.replaceAll(" ","").includes(norm(flight).replaceAll(" ","")))warn("cover","Confirma o voo "+flight+" que não encontrei nos dias.");
+        if(flight&&!all.replaceAll(" ","").includes(norm(flight).replaceAll(" ","")))important("cover","Confirma o voo "+flight+" que não encontrei nos dias.");
         const activity=line.match(/^Atividade:\s*([^·]+)/)?.[1]?.trim();
-        if(activity&&!all.includes(norm(activity)))warn("cover","Confirma a atividade reservada «"+activity+"».");
+        if(activity&&!all.includes(norm(activity)))important("cover","Confirma a atividade reservada «"+activity+"».");
     }
-    for (const stay of facts?.alojamentos??[]) if(!draft.stays.some(s=>s.entrada===stay.entrada&&s.saida===stay.saida&&norm(s.nome)===norm(stay.nome)))warn("stays","Revê o alojamento de "+stay.entrada+" a "+stay.saida+".");
-    for (const h of draft.stays)if(h.entrada<first||h.saida>last||h.saida<=h.entrada)warn("stays","Revê as datas de "+h.nome+".");
+    for (const stay of facts?.alojamentos??[]) if(!draft.stays.some(s=>s.entrada===stay.entrada&&s.saida===stay.saida&&norm(s.nome)===norm(stay.nome)))important("stays","Revê o alojamento de "+stay.entrada+" a "+stay.saida+".");
+    for (const h of draft.stays)if(h.entrada<first||h.saida>last||h.saida<=h.entrada)important("stays","Revê as datas de "+h.nome+".");
     if(uniqueTips(plan.tips).length<plan.tips.length)warn("cover","Há dicas repetidas. Revê a lista antes de exportar.");
     const mapped=mapLegs(plan,draft.stays);
     for(const l of mapped)if(l.pending)warn("cover","Excursão a "+l.label+" no mapa, ainda sem dia no programa.");
@@ -293,9 +294,9 @@ export function review(draft:ItineraryDraft,facts?:ItineraryFacts|null) {
     if(!plan.support)warn("cover","Confirma se deves incluir contactos de apoio e assistência.");
     const seen=new Map<string,number>();
     days.forEach((day,i)=>{
-        const note=(text:string)=>warn(String(i),"Dia "+(i+1)+" · "+text);
-        if(i&&Date.parse(day.date)-Date.parse(days[i-1].date)!==86400000)note("Há um intervalo entre datas.");
-        if(!dayActivities(day).length&&!day.transports?.length)note("Falta o programa ou um transporte.");
+        const note=(text:string,priority=false)=>warn(String(i),"Dia "+(i+1)+" · "+text,priority);
+        if(i&&Date.parse(day.date)-Date.parse(days[i-1].date)!==86400000)note("Há um intervalo entre datas.",true);
+        if(!dayActivities(day).length&&!day.transports?.length)note("Falta o programa ou um transporte.",true);
         for(const value of [...dayActivities(day).map(placeName),day.lunch?.nome,day.dinner?.nome]) {
             if(!value)continue;
             const key=norm(value);
@@ -332,4 +333,14 @@ export function applyExcursion(draft:ItineraryDraft,index:number,proposal:Itiner
     return {...draft,itinerary:{...draft.itinerary,mapVisits,days:draft.itinerary.days.map((d,i)=>i===index?proposal:d)},
         photoQueries:draft.photoQueries.map((q,i)=>i===index+1?place:q),
         photoPins:draft.photoPins?.map((q,i)=>i===index+1?"":q)};
+}
+
+// Only content used for travel checks affects acknowledgement. Ignore photos,
+// language, locks and presentation changes.
+export function reviewSnapshot(draft:ItineraryDraft,facts?:ItineraryFacts|null,issues=review(draft,facts)){
+    const {itinerary:p}=draft;
+    return JSON.stringify([1,p.days.map(d=>[d.date,d.title,d.base,d.excursions,d.morning,d.afternoon,d.evening,d.alternatives,
+        d.lunch,d.dinner,d.transports,d.tickets,d.logistics]),p.route,p.mapVisits,p.tips,p.support,
+        draft.stays,draft.transitDates,facts?.partida,facts?.regresso,facts?.resumo,facts?.obrigatorios,
+        facts?.alojamentos,facts?.dias_transito,issues]);
 }

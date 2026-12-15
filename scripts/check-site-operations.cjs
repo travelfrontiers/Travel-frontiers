@@ -89,6 +89,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
         "@/lib/itinerary-guide":load("src/lib/itinerary-guide.ts"),"@/lib/itinerary-destinations":load("src/lib/itinerary-destinations.ts"),"@/lib/itinerary-translation":{},"@/lib/itinerary-revise":{},"@/lib/itinerary-mobile":{},
         "@/lib/studio-request": load("src/lib/studio-request.ts", { "./crm-api": auth }),
         "@/lib/itinerary-source": { sourceExtension: () => "txt", loadPrivateSource: async () => Buffer.from("Viagem fictícia"),
+            privateReview:async()=>null,
             privateItineraryDraft: async (_id, value) => value === undefined ? savedDraft ?? null : (savedDraft = JSON.parse(value)) },
         "@/lib/itinerary-images": { loadItineraryPhotos: async () => [] },
         "@/lib/itinerary-pdf": pdf,

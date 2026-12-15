@@ -1,5 +1,5 @@
 import { Save, ClipboardCheck, Eye, FileDown, FileText, Smartphone, HardDrive, Languages, MapPin, Compass, Map as MapIcon, BedDouble, Camera, BookOpen, Lightbulb, CalendarDays, WandSparkles, Activity, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
-import { applyExcursion, excursionDays, review, states, uniqueTips, routeSummary, mapPlace, mapLegs, norm } from "@/lib/itinerary-guide";
+import { applyExcursion, excursionDays, reviewSnapshot, review, states, uniqueTips, routeSummary, mapPlace, mapLegs, norm } from "@/lib/itinerary-guide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "sanity";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
@@ -43,6 +43,11 @@ function Field({ anchor, label, value, onChange, multiline = false, type = "text
     </label>;
 }
 
+async function signatureOf(value:string){
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));
+    return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+}
+
 export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, importCrmFacts, noSourceMessage, deletion }: Props) {
     const client = useClient({ apiVersion: "2024-01-18" });
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
@@ -54,7 +59,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const cancelTranslation=useRef(false);
     useEffect(()=>()=>{cancelTranslation.current=true;},[id]);
     const needsTranslation=language!=="pt-PT"&&readyLang!==language;
-    const [reviewed,setReviewed]=useState<ItineraryFacts|null>(null);
+    const [reviewed,setReviewed]=useState<ItineraryFacts|null>();
     const [crm,setCrm]=useState<ItineraryFacts|null>(null);
     const [showIssues,setShowIssues]=useState(false);
     const [gallery,setGallery]=useState<{source:string;thumbnail:string;author:string;license:string;location:string}[]|null>(null);
@@ -94,14 +99,58 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [factsDirty, setFactsDirty] = useState(false);
     const [generationBusy, setGenerationBusy] = useState(false);
     const locked = Boolean(busy || generationBusy || suggestion);
-    const issues=useMemo(()=>draft?review(draft,crm?{...reviewed,...crm}:reviewed):[],[draft,reviewed,crm]);
-    async function check() {
-        setShowIssues(true);
-        if(!importCrmFacts)return;
+    const [accepted,setAccepted]=useState("");
+    const [crmFailed,setCrmFailed]=useState(false);
+    const [verified,setVerified]=useState("");
+    const [feedback,setFeedback]=useState<{snapshot:string;text:string}>();
+    const facts=useMemo(()=>crm?{...reviewed,...crm}:reviewed,[reviewed,crm]);
+    const issues=useMemo(()=>draft?review(draft,facts):[],[draft,facts]);
+    const snapshot=useMemo(()=>draft?reviewSnapshot(draft,facts,issues):"",[draft,facts,issues]);
+    const important=issues.filter(issue=>issue.important).length;
+    const validated=Boolean(accepted&&snapshot&&verified===snapshot&&!factsDirty&&!crmFailed&&(!importCrmFacts||crm));
+    useEffect(()=>{
+        if(!accepted||!importCrmFacts||crm||crmFailed||busy)return;
+        let active=true;
+        importCrmFacts().then(data=>{if(active)setCrm(data);},()=>{if(active)setCrmFailed(true);});
+        return ()=>{active=false;};
+    },[accepted,importCrmFacts,crm,crmFailed,busy]);
+    useEffect(()=>{
+        if(!snapshot||!accepted)return;
+        let active=true;
+        signatureOf(snapshot).then(value=>{if(active)setVerified(value===accepted?snapshot:"");}).catch(()=>{if(active)setVerified("");});
+        return ()=>{active=false;};
+    },[snapshot,accepted]);
+    async function check(acceptAll=false) {
+        if(!draft||locked)return;
         setBusy("check");
-        try {setCrm(await importCrmFacts());setMessage("Validação concluída com os dados atuais do CRM.");}
-        catch {setMessage("Não foi possível comparar com o CRM. Revê os dados guardados.");}
-        finally {setBusy("");}
+        setFeedback(undefined);
+        try {
+            let current=reviewed;
+            if(importCrmFacts){
+                try{
+                    const latest=await importCrmFacts();
+                    setCrm(latest);
+                    setCrmFailed(false);
+                    current={...reviewed,...latest};
+                }catch{setCrmFailed(true);return;}
+            }
+            const result=review(draft,current);
+            const next=reviewSnapshot(draft,current,result);
+            if(result.length&&(!acceptAll||JSON.stringify(result)!==JSON.stringify(issues))){
+                setFeedback({snapshot:next,text:acceptAll?"Os avisos mudaram com a atualização do CRM. Confirma a nova lista.":"Verificação concluída. Podes exportar sem rever os avisos."});
+                return;
+            }
+            const signature=await signatureOf(next);
+            const response=await studioFetch(client,"/api/generate-itinerary",{
+                method:"POST",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({operation:"accept-review",draftId:id,signature}),
+            });
+            if(!response.ok||(await response.json()).accepted!==signature)throw new Error();
+            setAccepted(signature);
+            setVerified(next);
+            setShowIssues(false);
+        }catch{setFeedback({snapshot,text:"Não foi possível guardar a validação. Podes exportar e tentar novamente mais tarde."});}
+        finally{setBusy("");}
     }
     const [edited, setEdited] = useState<string[]>([]);
     const [preview, setPreview] = useState<{url:string;blob:Blob;title:string} | null>(null);
@@ -153,7 +202,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.error || "Não foi possível abrir o rascunho.");
-                if (!controller.signal.aborted) { setDraft(result.draft); setLoaded(true); }
+                if (!controller.signal.aborted) { setDraft(result.draft);setAccepted(result.accepted??""); setLoaded(true); }
             } catch (error) {
                 if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "Não foi possível abrir o rascunho.");
             }
@@ -238,10 +287,6 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             else if(intent==="nas")await archive();
             else jump("preview");
             return;
-        }
-        if(operation!=="save"&&issues.length&&!showIssues){
-            setShowIssues(true);
-            if(!window.confirm("Há "+issues.length+" pontos a rever. Queres exportar mesmo assim?")){jump("review");return;}
         }
         setBusy(operation);
         setMessage("");
@@ -428,7 +473,17 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             {draft&&<>
             <div className="flex flex-wrap items-center gap-2 p-2.5">
                 <button type="button" className={actionClass+" bg-orange-700 text-white"} disabled={locked||!dirty} onClick={()=>void operate("save")}><Save/>Guardar rascunho</button>
-                <button type="button" className={actionClass} disabled={locked} onClick={()=>{if(showIssues)setShowIssues(false);else{void check();jump("review");}}}><ClipboardCheck/>{showIssues?"Fechar revisão":"Validar roteiro"}{issues.length?" · "+issues.length:""}</button>
+                <button type="button" className={actionClass} disabled={locked||factsDirty||reviewed===undefined} onClick={()=>void check()}>
+                    <ClipboardCheck/>{busy==="check"?"A validar…":"Validar roteiro"}
+                </button>
+                {validated&&<span role="status" className="rounded-full bg-emerald-500/15 px-2 py-1 text-sm font-medium">Roteiro validado ✓</span>}
+                {issues.length>0&&<>
+                    <button type="button" className={actionClass} aria-expanded={showIssues} onClick={()=>{setShowIssues(!showIssues);if(!showIssues)jump("review");}}>
+                        {showIssues?"Fechar avisos":validated?"Avisos aceites":"Ver avisos"} ({issues.length})
+                    </button>
+                    {!validated&&important>0&&<span className="text-xs font-medium">{important===1?"1 importante":important+" importantes"}</span>}
+                    {!validated&&<button type="button" className={actionClass} disabled={locked||factsDirty||reviewed===undefined} onClick={()=>void check(true)}>Aceitar todos</button>}
+                </>}
                 <span className="text-xs opacity-80">{dirty?"Alterações por guardar":"Rascunho guardado"} · {draft.itinerary.days.length} dias</span>
                 <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
                     <Languages size={17}/>{picker(false)}
@@ -472,6 +527,9 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 </details>}
             </div>}
             </>}
+            {draft&&factsDirty&&<p className="px-3 py-1 text-sm">Guarda os dados revistos para validar.</p>}
+            {crmFailed&&<p role="status" className="px-3 py-1 text-sm">Não foi possível comparar com o CRM. Podes voltar a validar ou exportar.</p>}
+            {feedback?.snapshot===snapshot&&!factsDirty&&<p role="status" className="px-3 py-1 text-sm">{feedback.text}</p>}
             {message && <p className="px-3 py-2 text-sm" role="status">{message}</p>}
             {draft && message.includes("→ Destinos") && <button type="button" className={buttonClass} disabled={locked}
                 onClick={()=>{
@@ -487,11 +545,18 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         </div>
         {!loaded && (message ? <button className={buttonClass} onClick={() => {setMessage("");setLoadAttempt(v=>v+1);}}>Tentar abrir novamente</button> : <p role="status">A carregar rascunho…</p>)}
         {showIssues&&draft&&<div data-jump="review" className="space-y-2 rounded-xl border border-slate-400/40 p-4">
-            <h2 className="font-bold">Revisão antes da entrega</h2>
-            <p className="text-sm">Compara datas, serviços e visitas. Confirma horários, restaurantes e preços junto dos operadores.</p>
+            <h2 className="font-bold">Avisos do roteiro</h2>
+            <p className="text-sm">A revisão é opcional. Aceitar os avisos mantém o conteúdo como está.</p>
             {issues.length===0&&<p>Não foram detetadas inconsistências automáticas.</p>}
-            <div className="max-h-60 overflow-auto">{issues.map((issue,i)=><button type="button" disabled={locked} key={i} className="block w-full border-b border-slate-400/30 py-2 text-left text-sm underline" onClick={()=>selectSection(issue.section)}>{issue.message}</button>)}</div>
-            {importCrmFacts&&<button type="button" className={buttonClass} disabled={locked} onClick={()=>void check()}>Comparar novamente com o CRM</button>}
+            <div className="max-h-72 overflow-auto">
+                {[true,false].map(priority=>{
+                    const group=issues.filter(issue=>issue.important===priority);
+                    return group.length>0&&<div key={String(priority)}>
+                        <h3 className={"rounded px-2 py-1 text-sm font-semibold "+(priority?"bg-amber-500/15":"bg-slate-400/15")}>{priority?"Importantes":"Informativos"} ({group.length})</h3>
+                        {group.map((issue,i)=><button type="button" disabled={locked} key={i} className="block w-full border-b border-slate-400/30 px-2 py-2 text-left text-sm underline" onClick={()=>selectSection(issue.section)}>{issue.message}</button>)}
+                    </div>;
+                })}
+            </div>
         </div>}
         {loaded&&<div className="flex flex-wrap items-center gap-1.5">
             <span className={groupLabel+" mr-2"}>Preparação</span>

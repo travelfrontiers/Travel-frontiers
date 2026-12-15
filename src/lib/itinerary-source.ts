@@ -76,6 +76,10 @@ export async function privateItineraryDraft(id: string, draft?: string) {
     return privateItineraryJson(id, "drafts", draft);
 }
 
+export async function privateReview(id:string,signature?:string){
+    return privateItineraryJson(id,"reviews",signature===undefined?undefined:JSON.stringify({signature}));
+}
+
 export async function privateItineraryFacts(id: string, facts?: string) {
     return privateItineraryJson(id, "facts", facts);
 }
@@ -116,7 +120,7 @@ export async function deletePrivateItinerary(id: string) {
     const { url, headers } = storage();
     const response = await fetch(`${url}/object/${bucket}`, {
         method: "DELETE", headers, cache: "no-store", signal: AbortSignal.timeout(15_000),
-        body: JSON.stringify({ prefixes: [`drafts/${id}.json`, `facts/${id}.json`, `runs/${id}.json`, ...translationCodes.map(code=>"translations/"+code+"/"+id+".json")] }),
+        body: JSON.stringify({ prefixes: [`reviews/${id}.json`, `drafts/${id}.json`, `facts/${id}.json`, `runs/${id}.json`, ...translationCodes.map(code=>"translations/"+code+"/"+id+".json")] }),
     });
     if (response.ok) return;
     if (response.status === 404 || response.status === 400) {

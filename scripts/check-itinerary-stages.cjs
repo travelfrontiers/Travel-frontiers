@@ -17,6 +17,7 @@ const first={partida:"2027-04-19",regresso:"2027-04-20",resumo:"Dia 19 Macau; pe
 const blankMeal={nome:"",porque:"",morada:"",localidade:"",preco:""};
 const plan={introducao:"Introdução de teste",capa_nome_ingles:"",percurso:["Hong Kong"],dicas:[],
   dias:["2027-04-19","2027-04-20"].map(data=>({data,tipo:"transito",titulo_dia:"Hong Kong",local:"Hong Kong",destaque:"",logistica:"Deslocação",manha:[],tarde:[],noite:[],alternativas:[],sugestao_almoco:blankMeal,sugestao_jantar:blankMeal,imagem_nome_ingles:"",transportes:[]}))};
+let receipt;
 const saved=new Map(),runs=new Map(),calls=[]; let reads=0,draftWrites=0,mode="",pdf=0,word=0;
 const failures=[];
 const quota=()=>Object.assign(new Error("quota"),{status:429});
@@ -26,6 +27,7 @@ const route=load("src/app/api/generate-itinerary/route.ts", {
   "@/lib/studio-request":{studioJson:req=>req.json(),authorizeTool:async req=>req.headers.has("authorized")?null:Response.json({}, {status:401})},
   "@/lib/itinerary-source":{sourceExtension:key=>typeof key==="string"&&key.endsWith(".txt")?"txt":null,
     loadPrivateSource:async()=>{reads++;return Buffer.from("Fonte sintética");},
+    privateReview:async(id,signature)=>signature?(receipt={signature}):receipt,
     privateItineraryDraft:async(id,draft)=>draft?draftWrites++:{marker:"old"},
     privateItineraryFacts:async(id,facts)=>facts?(saved.set(id,JSON.parse(facts)),null):saved.get(id)??null,
     privateItineraryRun:async(id,run)=>run?(runs.set(id,JSON.parse(run)),null):runs.get(id)??null},
@@ -61,6 +63,11 @@ async function call(operation,body,expected=200,authorized=true){
   return response.headers.get("Content-Type")?.includes("json")?response.json():response;
 }
 (async()=>{
+  const signature="a".repeat(64);
+  await call("accept-review",{signature:"invalid"},422);
+  await call("accept-review",{signature});
+  assert.equal((await call("load",{})).accepted,signature);
+  assert.equal(draftWrites,0);
   const workspace=load("src/lib/itinerary-workspace.ts");
   for (const target of [{type:"trip",id:"aabbccdd-ffff-4987-bbbb-ffeeddccbbaa"},{type:"document",id:"fixture-document"}]) {
     const url=new URL(workspace.itineraryWorkspaceUrl(target),"https://example.test");
