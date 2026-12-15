@@ -31,7 +31,7 @@ export async function revise(draft:ItineraryDraft,index:number,scope:string,inst
         JSON.stringify({scope,instructions,notes,day:{date,base,title,highlight,morning,afternoon,evening,alternatives,logistics,transports:transports?.map(t=>[t.route,t.departure,t.arrival])},context,
             dados:facts?.resumo,ritmo:facts?.ritmo,obrigatorios:facts?.obrigatorios,alojamentos:draft.stays})
     ].join("\n");
-    const result=JSON.parse(await generateText(prompt,{schema,model:process.env.GEMINI_ITINERARY_WRITE_MODEL?.trim()||"gemini-3.5-flash",timeoutMs:55000,maxTokens:5200}));
+    const result=JSON.parse(await generateText(prompt,{schema,task:trip||scope==="day"?"excursion":"light",timeoutMs:55000,maxTokens:5200}));
     if(!result||keys.some(k=>!Object.hasOwn(result,k)))throw new TypeError("A sugestão está incompleta. Mantivemos o dia.");
     const patch=Object.fromEntries(keys.map(k=>[k,result[k]]));
     for(const k of ["lunch","dinner"] as const)if(keys.includes(k)){
