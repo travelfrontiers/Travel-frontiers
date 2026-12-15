@@ -44,8 +44,9 @@ function StageAlert({children}:{children:string}) {
     return <p role="alert" className="rounded-lg border border-red-500/60 bg-red-500/10 p-3 font-semibold">{children}</p>;
 }
 
-export function ItineraryGenerationSteps({languagePicker,id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,protectedDraft,onReviewedFacts,outerBusy,onDraft,onFactsDirty,onBusy}:{
+export function ItineraryGenerationSteps({onGoToEditor,languagePicker,id,title,source,notes,importCrmFacts,noSourceMessage,allowGeneration,hasDraft,protectedDraft,onReviewedFacts,outerBusy,onDraft,onFactsDirty,onBusy}:{
     id:string; title:string; source?:string; notes:string; importCrmFacts?:()=>Promise<Facts>; noSourceMessage?:string;
+    onGoToEditor:()=>void;
     languagePicker?:React.ReactNode;
     protectedDraft?:boolean; onReviewedFacts?:(value:Facts|null)=>void;
     allowGeneration:boolean; hasDraft:boolean; outerBusy:boolean; onDraft:(draft:ItineraryDraft)=>void; onFactsDirty:(dirty:boolean)=>void; onBusy:(busy:boolean)=>void;
@@ -329,11 +330,13 @@ export function ItineraryGenerationSteps({languagePicker,id,title,source,notes,i
                     : "Mantém esta página aberta. Se parares, o CRM termina o pedido em curso e guarda o progresso."}</p>}
                 {dayByDay && !generating && !complete && <p className="text-sm">Na próxima tentativa, o CRM vai pedir um dia de cada vez.</p>}
                 <div className="flex flex-wrap gap-2">
+                    {hasDraft&&complete&&!generating ?
+                        <button type="button" className={button+" border-orange-700 bg-orange-700 text-white"} onClick={onGoToEditor}>Ir para o editor</button> :
                     <button type="button" className={button+" border-orange-700 bg-orange-700 text-white"} disabled={!canGenerate}
                         onClick={()=>{
                             if (hasDraft && !window.confirm("Gerar outro roteiro a partir dos dados guardados? O rascunho anterior só será substituído se guardares o novo resultado.")) return;
                             void run("render-draft");
-                        }}>{generating ? activeDay===null ? "A abrir…" : "A gerar…" : changed ? "Gerar roteiro" : complete ? "Abrir roteiro gerado" : savedDays ? "Retomar geração" : "Gerar roteiro"}</button>
+                        }}>{generating ? activeDay===null ? "A abrir…" : "A gerar…" : changed ? "Gerar roteiro" : complete ? "Abrir roteiro gerado" : savedDays ? "Retomar geração" : "Gerar roteiro"}</button>}
                     {activeDay!==null && <button type="button" className={button} disabled={stopping} onClick={()=>{
                         stopRequested.current=true;
                         setStopping(true);
