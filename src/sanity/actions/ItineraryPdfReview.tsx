@@ -45,6 +45,8 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [draft, setDraft] = useState<ItineraryDraft | null>(null);
     const [language,setLanguage]=useState("pt-PT");
     const [readyLang,setReadyLang]=useState("pt-PT");
+    const [pendingTexts,setPendingTexts]=useState<{key:string;parts:{text:string;edit:boolean}[]}[]>([]);
+    const [resuming,setResuming]=useState(false);
     const [progress,setProgress]=useState("");
     const cancelTranslation=useRef(false);
     useEffect(()=>()=>{cancelTranslation.current=true;},[id]);
@@ -162,7 +164,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         }
     }
 
-    async function translateGuide(source:ItineraryDraft,lang:string,inspect=false){
+    async function translateGuide(source:ItineraryDraft,lang:string,inspect=false,correction?:{key:string;values:string[]}){
         setBusy("translate");setMessage("");setPreview(null);
         cancelTranslation.current=false;
         try{
@@ -170,11 +172,13 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             for(;;){
                 const response=await studioFetch(client,"/api/generate-itinerary",{
                     method:"POST",headers:{"Content-Type":"application/json"},
-                    body:JSON.stringify({operation:inspect?"inspect-language":"translate-guide",draftId:id,draft:source,language:lang})
+                    body:JSON.stringify({operation:inspect?"inspect-language":"translate-guide",draftId:id,draft:source,language:lang,correction})
                 });
                 const result=await response.json();
                 if(!response.ok||!Number.isInteger(result.done)||result.done<=last||result.done>result.total)
                     throw new Error(result.error||"Não foi possível concluir a tradução.");
+                setPendingTexts(result.pending??[]);
+                setResuming(result.done>0);
                 if(result.done===result.total){
                     setReadyLang(lang);
                     setProgress(languages[lang]+" · tradução guardada. O editor mantém o original em português.");
@@ -182,7 +186,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 }
                 last=result.done;
                 setProgress(last+" de "+result.total+" textos guardados");
-                if(inspect||cancelTranslation.current)return;
+                if(inspect||correction||cancelTranslation.current)return;
             }
         }catch(e){setMessage(e instanceof Error?e.message:"Tradução interrompida. Podes retomar.");}
         finally{setBusy("");}
@@ -191,7 +195,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         return <label className="flex flex-wrap items-center gap-2 text-sm">{initial?"Idioma do novo guia":"Idioma de exportação"}
             <select className={buttonClass} disabled={locked||Boolean(pendingArchive)} value={language} onChange={event=>{
                 const next=event.target.value;
-                setLanguage(next);setPreview(null);setProgress("");setMessage("");setReadyLang("pt-PT");
+                setLanguage(next);setPreview(null);setProgress("");setPendingTexts([]);setResuming(false);setMessage("");setReadyLang("pt-PT");
                 if(draft&&next!=="pt-PT"&&!initial)void translateGuide(draft,next,true);
             }}>{Object.entries(languages).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select>
             {initial&&language!=="pt-PT"&&<span>O original é gerado em português e a tradução começa no fim.</span>}
@@ -278,7 +282,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
 
     function update(value: ItineraryDraft) {
         setDraft(value);
-        setReadyLang("pt-PT");setProgress("");
+        setReadyLang("pt-PT");setProgress("");setPendingTexts([]);setResuming(false);
         setPreview(null);
         setMessage("");
         setDirty(true);
@@ -381,9 +385,25 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             </div>
             {draft&&<div className="flex flex-wrap items-center gap-2 text-sm">
                 {picker(false)}
-                {needsTranslation&&<button type="button" className={buttonClass+" border-orange-500"} disabled={locked} onClick={()=>void translateGuide(draft,language)}>{busy==="translate"?"A preparar…":"Traduzir roteiro"}</button>}
+                {needsTranslation&&<button type="button" className={buttonClass+" border-orange-500"} disabled={locked} onClick={()=>void translateGuide(draft,language)}>{busy==="translate"?"A preparar…":resuming?"Retomar tradução":"Traduzir roteiro"}</button>}
                 {busy==="translate"&&<button type="button" className={buttonClass} onClick={()=>{cancelTranslation.current=true;setProgress("A concluir a parte em curso…");}}>Pausar</button>}
                 <span aria-live="polite">{progress}</span>
+                {needsTranslation&&pendingTexts.length>0&&<details className="w-full">
+                    <summary className="cursor-pointer underline">Rever textos em falta</summary>
+                    <div className="max-h-[32vh] space-y-3 overflow-auto py-2">
+                        <p>Traduz apenas os campos editáveis para {languages[language]}. Os valores fixos são preservados. Guardar aqui não usa IA.</p>
+                        {pendingTexts.map(({key,parts})=><div key={language+key} className="space-y-2 border-t border-slate-400/30 pt-2">
+                            <p className="break-words">{parts.map(part=>part.text).join("")}</p>
+                            <div className="flex flex-wrap items-center gap-1">
+                                {parts.map(({edit,text},i)=>edit?<input key={i} data-fragment="" className={buttonClass+" grow"} disabled={locked} aria-label={"Traduzir "+text} placeholder={text}/>:<strong className="whitespace-pre-wrap break-all" key={i}>{text}</strong>)}
+                                <button type="button" className={buttonClass} disabled={locked} onClick={event=>{
+                                    const values=Array.from(event.currentTarget.parentElement!.querySelectorAll<HTMLInputElement>("input[data-fragment]"),field=>field.value);
+                                    void translateGuide(draft,language,false,{key,values});
+                                }}>Guardar tradução</button>
+                            </div>
+                        </div>)}
+                    </div>
+                </details>}
             </div>}
             {draft && <div className="flex flex-wrap gap-2">
                 <button type="button" className={buttonClass+" border-orange-700 bg-orange-700 text-white"} disabled={locked || !dirty} onClick={() => void operate("save")}>Guardar rascunho</button>
@@ -427,7 +447,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         </div>}
         {loaded && <ItineraryGenerationSteps languagePicker={picker(true)} onReviewedFacts={setReviewed} protectedDraft={draft?.itinerary.days.some(d=>d.locked)} id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
             noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(importCrmFacts)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy||suggestion)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
-            onDraft={value=>{setReadyLang("pt-PT");setProgress("");if(language!=="pt-PT")void translateGuide(value,language);setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");}}/>}
+            onDraft={value=>{setReadyLang("pt-PT");setProgress("");setPendingTexts([]);setResuming(false);if(language!=="pt-PT")void translateGuide(value,language);setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");}}/>}
         {draft && <div className="grid items-start gap-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]">
             <nav aria-label="Secções do roteiro" className="hidden max-h-[72vh] space-y-1 overflow-y-auto rounded-xl border border-slate-400/30 p-2 lg:block">
                 {sections.map(item => <button type="button" key={item.key}
