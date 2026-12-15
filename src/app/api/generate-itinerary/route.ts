@@ -374,8 +374,8 @@ export async function POST(request: Request) {
             }
             const lang=typeof input.language==="string"?input.language:"pt-PT";
             if(operation==="translate-guide"||operation==="inspect-language"){
-                const {done,total}=await version(draftId,lang,draft,operation==="translate-guide"?"translate":"inspect");
-                return NextResponse.json({done,total},{headers:privateHeaders});
+                const {done,total,pending}=await version(draftId,lang,draft,operation==="translate-guide"?"translate":"inspect",input.correction);
+                return NextResponse.json({done,total,pending},{headers:privateHeaders});
             }
             const translated=lang==="pt-PT"?null:await version(draftId,lang,draft,"export");
             const output=translated?.draft??draft;

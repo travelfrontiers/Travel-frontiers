@@ -156,7 +156,7 @@ async function textFrom(buffer, expectCoverPhoto) {
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 async function testVersions(){
-    const saved=new Map(),requests=[];
+    const saved=new Map(),requests=[];let invalid=false;
     const {version}=load("src/lib/itinerary-translation.ts",{
         "./itinerary-source":{privateTranslation:async(id,lang,data)=>{
             if(data)saved.set(id+lang,data);
@@ -167,7 +167,7 @@ async function testVersions(){
             requests.push(Object.values(texts));
             assert.doesNotMatch(prompt,/private\.invalid|09:29|Filipa e Francisco/);
             const phrases={"GUIA DE VIAGEM":"TRAVEL GUIDE","Guia de viagem":"Travel guide","A viagem num relance":"Trip overview","Mapa do circuito":"Route map","Manhã":"Morning","MANHÃ":"MORNING","Dias":"Days","Etapas da viagem":"Travel stages","Dia":"Day","DIA":"DAY","DIAS":"DAYS","Antes de partir":"Before departure","Bilhetes e reservas":"Tickets"};
-            return JSON.stringify(Object.fromEntries(Object.entries(texts).map(([id,t])=>[id,phrases[t]??"EN "+t])));
+            return JSON.stringify(Object.fromEntries(Object.entries(texts).map(([id,t])=>[id,invalid?"Bad 123":phrases[t]??"EN "+t])));
         }}
     });
     const data={itinerary:{...plan,title:"Viagem · Filipa e Francisco",days:days.slice(0,3)},photoQueries:["cover","A","B","C"],transitDates:[],stays:[]};
@@ -204,6 +204,29 @@ async function testVersions(){
     await version("id","en",data,"translate");
     assert.deepEqual(requests.at(-1),["Uma nova visita"]);
     assert.equal((await version("id","fr",data,"inspect")).done,0);
+    const originals=["Comboio às 09:29","Voo AY0099 — Chegada","Visita https://private.invalid/a"];
+    data.itinerary.days[0].morning.push(...originals);
+    const pending=await version("id","en",data,"inspect");
+    assert.equal(pending.total-pending.done,3);
+    const cache=saved.get("iden");
+    invalid=true;
+    await assert.rejects(version("id","en",data,"translate"),/validação/);
+    assert.equal(saved.get("iden"),cache);
+    assert.deepEqual(requests.at(-1),["Comboio às","Voo","Chegada","Visita"]);
+    const key=pending.pending[0].key;
+    const manual=values=>version("id","en",data,"translate",{key,values});
+    const calls=requests.length;
+    for(const bad of [[],["Train at 09:15"],["https://example.com"],["A","B"]])await assert.rejects(manual(bad));
+    const partial=await manual(["Train at"]);
+    assert.equal(partial.done,pending.done+1);
+    await assert.rejects(manual(["Overwrite"]));
+    assert.equal(requests.length,calls);
+    invalid=false;
+    await version("id","en",data,"translate");
+    assert.deepEqual(requests.at(-1),["Voo","Chegada","Visita"]);
+    const complete=await version("id","en",data,"export");
+    assert.deepEqual(originals.map(complete.T),["Train at 09:29","EN Voo AY0099 — EN Chegada","EN Visita https://private.invalid/a"]);
+    assert.deepEqual(data.itinerary.days[0].morning.slice(-3),originals);
     console.log("Language versions: resumed batches, no generation during export, original and links preserved, PDF/Word/HTML and targeted update passed.");
 }
 testVersions().catch(error=>{console.error(error);process.exitCode=1;});
