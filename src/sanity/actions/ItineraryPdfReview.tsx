@@ -498,7 +498,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             {([["facts","Dados da viagem",CalendarDays],["generate","Gerar roteiro",WandSparkles],["health","Estado da IA",Activity]] as const).map(([anchor,label,Icon])=>
                 <button key={anchor} type="button" className={actionClass} onClick={()=>jump(anchor)}><Icon/>{label}</button>)}
         </div>}
-        {loaded && <ItineraryGenerationSteps languagePicker={picker(true)} onReviewedFacts={setReviewed} protectedDraft={draft?.itinerary.days.some(d=>d.locked)} id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
+        {loaded && <ItineraryGenerationSteps onGoToEditor={()=>jump("editor")} languagePicker={picker(true)} onReviewedFacts={setReviewed} protectedDraft={draft?.itinerary.days.some(d=>d.locked)} id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
             noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(importCrmFacts)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy||suggestion)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
             onDraft={value=>{setReadyLang("pt-PT");setProgress("");setPendingTexts([]);setResuming(false);if(language!=="pt-PT")void translateGuide(value,language);setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");jump("editor");}}/>}
         {draft && <div className="grid items-start gap-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]">

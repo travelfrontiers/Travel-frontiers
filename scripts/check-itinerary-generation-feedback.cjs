@@ -47,8 +47,9 @@ const click = name => act(async () => {
     assert.ok(target && !target.matches(":disabled"),name);
     target.click();
 });
-const open = async id => act(async () => root.render(React.createElement(mod.exports.ItineraryGenerationSteps,{
-    key:id,id,title:"Japão de exemplo",notes:"",allowGeneration:true,hasDraft:false,outerBusy:false,
+let jumps=0;
+const open = async (id,hasDraft=false,protectedDraft=false) => act(async () => root.render(React.createElement(mod.exports.ItineraryGenerationSteps,{
+    key:id,id,title:"Japão de exemplo",notes:"",allowGeneration:true,hasDraft,protectedDraft,onGoToEditor:()=>jumps++,outerBusy:false,
     onDraft:d=>{assert.equal(d.itinerary.days.length,17);drafts++},onFactsDirty:()=>{},onBusy:()=>{},
 })));
 const bar = () => document.querySelector("progress");
@@ -104,6 +105,23 @@ const alert = () => document.querySelector('[role="alert"]');
     assert.equal(drafts,1);
     assert.ok(button("Abrir roteiro gerado"));
     assert.equal(alert(),null);
+    initial=17;
+    const beforeJump=calls;
+    let prompts=0;
+    window.confirm=()=>{prompts++;return false;};
+    await open("saved",true);
+    assert.ok(!button("Abrir roteiro gerado"));
+    await click("Ir para o editor");
+    assert.equal(prompts,0);
+    await click("Começar nova geração");
+    assert.equal(prompts,1);
+    await open("protected",true,true);
+    await click("Ir para o editor");
+    assert.ok(button("Começar nova geração").disabled);
+    assert.equal(jumps,2);
+    assert.equal(prompts,1);
+    assert.equal(calls,beforeJump);
+    assert.equal(drafts,1);
     // A single click traverses both six-day boundaries.
     initial=0;
     await open("fresh");
