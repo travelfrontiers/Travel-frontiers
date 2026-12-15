@@ -29,7 +29,7 @@ const route=load("src/app/api/generate-itinerary/route.ts", {
     privateItineraryDraft:async(id,draft)=>draft?draftWrites++:{marker:"old"},
     privateItineraryFacts:async(id,facts)=>facts?(saved.set(id,JSON.parse(facts)),null):saved.get(id)??null,
     privateItineraryRun:async(id,run)=>run?(runs.set(id,JSON.parse(run)),null):runs.get(id)??null},
-  "@/lib/gemini":{generateText:async(prompt,options)=>{
+  "@/lib/gemini":{...load("src/lib/gemini.ts"),generateText:async(prompt,options)=>{
     const extract=prompt.startsWith("Extrai"); calls.push({extract,options,prompt});
     if (!extract && failures.length) {
       const failure=failures.shift();
@@ -125,7 +125,7 @@ async function call(operation,body,expected=200,authorized=true){
   mode="";
   const extracted=(await call("extract-facts",{key:"synthetic.txt"})).facts;
   assert.match(extracted.resumo,/\[email omitido\]/); assert.equal(calls.length,2);
-  assert.equal(calls[1].options.model,"gemini-3.5-flash-lite"); assert.ok(calls[1].extract);
+  assert.equal(calls[1].options.task,"light"); assert.ok(calls[1].extract);
   assert.deepEqual((await call("load-facts",{})).facts,extracted);
   const amended={...extracted,resumo:"Dia 19 Lantau; Macau no dia 20 de ferry."};
   await call("save-facts",{facts:{...amended,partida:"2027-02-31"}},422);
@@ -134,8 +134,8 @@ async function call(operation,body,expected=200,authorized=true){
   mode="writing quota";
   const blockedWrite=await call("render-draft",{title:"Teste",facts:extracted},429);
   assert.equal(blockedWrite.code,"provider_quota"); assert.equal(blockedWrite.stage,"plan");
-  assert.equal(calls.length,3,"do not retry quota errors");
-  assert.equal(calls[2].options.model,"gemini-3.5-flash"); assert.equal(calls[2].options.thinkingLevel,undefined);
+  assert.equal(calls.length,7,"check each available pool at most once");
+  assert.equal(calls[2].options.model,"gemini-3.8-flash"); assert.equal(calls[2].options.thinkingLevel,undefined);
   assert.equal(calls[2].options.timeoutMs,55_000);
   assert.match(calls[2].prompt,/Dia 19 Lantau/); assert.deepEqual(saved.get("fixture-document"),amended);
   mode="writing timeout";
@@ -145,10 +145,10 @@ async function call(operation,body,expected=200,authorized=true){
   assert.equal(draftWrites,0);
   mode="";
   const {draft}=await call("render-draft",{title:"Teste"});
-  assert.equal(draft.itinerary.days[1].date,"2027-04-20"); assert.equal(calls.length,7);
+  assert.equal(draft.itinerary.days[1].date,"2027-04-20"); assert.equal(calls.length,11);
   assert.equal(reads,2); assert.equal(draftWrites,0); assert.equal(pdf+word,0);
   await call("preview",{draft}); await call("word",{draft});
-  assert.equal(calls.length,7); assert.equal(pdf,1); assert.equal(word,1);
+  assert.equal(calls.length,11); assert.equal(pdf,1); assert.equal(word,1);
   const long={...amended,partida:"2027-06-15",regresso:"2027-07-02"};
   await call("save-facts",{facts:long});
   assert.deepEqual((await call("load-facts",{title:"Japão"})).progress,{done:0,total:3});
@@ -207,6 +207,14 @@ async function call(operation,body,expected=200,authorized=true){
   const completedCalls=calls.length;
   assert.deepEqual(await call("render-draft",options),result);
   assert.equal(calls.length,completedCalls);
+  for(const status of [404,410,429]){
+    const before=calls.length;
+    failures.push(status);
+    await call("render-draft",{...options,title:"Full batch "+status});
+    assert.equal(calls.length,before+2);
+    assert.notEqual(calls.at(-1).options.model,calls.at(-2).options.model);
+    assert.match(calls.at(-1).prompt,/2027-04-06, 2027-04-07, 2027-04-08/);
+  }
   // A transient failure must be handled within the same request, before saving anything.
   for(const [index,failuresToInject] of [[503],[504],["abort"],["invalid"],[503,504]].entries()) {
     const title="Recovery "+index;
@@ -216,7 +224,7 @@ async function call(operation,body,expected=200,authorized=true){
     assert.deepEqual(recovered.progress,{done:0,total:3,partialDays:1});
     const attempts=calls.slice(before);
     assert.deepEqual(attempts.map(c=>c.options.model),
-      ["gemini-3.5-flash","gemini-3.1-flash-lite","gemini-3.5-flash-lite"].slice(0,failuresToInject.length+1));
+      ["gemini-4-hydrogen","gemini-3.8-flash","gemini-3.6-flash"].slice(0,failuresToInject.length+1));
     assert.ok(attempts.reduce((sum,c)=>sum+c.options.timeoutMs,0)<120_000);
     assert.match(attempts[0].prompt,/2027-04-06, 2027-04-07, 2027-04-08/);
     assert.match(attempts.at(-1).prompt,/Usa exatamente estas datas, na mesma ordem: 2027-04-06\./);
@@ -243,7 +251,7 @@ async function call(operation,body,expected=200,authorized=true){
   mode="writing quota";
   const request13={...automatic,continuation:atTwelve.cursor};
   await call("render-draft",request13,429);
-  assert.equal(calls.length,used+1);
+  assert.equal(calls.length,used+5);
   assert.deepEqual(runs.get("fixture-document"),storedRun);
   assert.deepEqual((await call("load-facts",automatic)).dayProgress,atTwelve);
   mode="short";
@@ -255,7 +263,7 @@ async function call(operation,body,expected=200,authorized=true){
   assert.equal(seventeen.dayProgress.savedDays,17);
   assert.deepEqual(seventeen.draft.itinerary.days.map(d=>d.date),result.draft.itinerary.days.map(d=>d.date));
   assert.deepEqual(runs.get("fixture-document").parts.slice(0,2),storedRun.parts);
-  assert.equal(calls.length,used+3);
+  assert.equal(calls.length,used+7);
   assert.equal(draftWrites,0);
   for (const duration of [1,2,3,4,6,7,12,17,24]) {
     const data={...journey,regresso:"2027-04-"+String(duration+5).padStart(2,"0"),dias_transito:[]};

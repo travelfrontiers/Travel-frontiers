@@ -4,11 +4,11 @@ import { revise } from "@/lib/itinerary-revise";
 import { mobileGuide } from "@/lib/itinerary-mobile";
 import type { ItineraryFacts } from "@/lib/crm-itinerary-facts";
 import { createHash } from "node:crypto";
-import { ThinkingLevel } from "@google/genai";
+
 import { NextResponse } from 'next/server';
 import { authorizeTool, studioJson } from "@/lib/studio-request";
 import { loadPrivateSource, privateItineraryDraft, privateItineraryFacts, privateItineraryRun, sourceExtension } from "@/lib/itinerary-source";
-import { generateText } from "@/lib/gemini";
+import { aiStatus, modelsFor, generateText } from "@/lib/gemini";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadItineraryPhotos, photoOptions } from "@/lib/itinerary-images";
@@ -20,12 +20,9 @@ import mammoth from 'mammoth';
 export const maxDuration = 150;
 // Leave time for loading, validation and the response within the 150s function limit.
 const planBudgetMs = 120_000;
-const primaryWriter = "gemini-3.5-flash";
-const backupWriter = "gemini-3.1-flash-lite";
-
 function retryablePlanFailure(error: unknown) {
     const status = Number(error && typeof error === "object" && "status" in error ? error.status : 0);
-    if (status) return [404, 408, 500, 502, 503, 504].includes(status);
+    if (status) return [404,408,410,429,500,502,503,504].includes(status)||status===400&&error instanceof Error&&/model.*(?:not supported|not found|deprecated)/i.test(error.message);
     // Includes malformed JSON and a plan rejected by the date or content checks.
     return error instanceof SyntaxError || error instanceof TypeError || error instanceof RangeError ||
         (error instanceof Error && (["TimeoutError", "AbortError"].includes(error.name) || error.message === "Resposta Gemini vazia."));
@@ -300,9 +297,10 @@ export async function POST(request: Request) {
     const extractFacts = operation === "extract-facts";
     const renderDraft = operation === "render-draft";
     const stagedId = typeof draftId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(draftId) ? draftId : null;
-    const isReview = operation==="check-excursion" || operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
+    const isReview = operation==="ai-status" || operation==="check-excursion" || operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
     const denied = await authorizeTool(request, isReview ? "itinerary-review" : "itinerary");
     if (denied) return denied;
+    if(operation==="ai-status")return NextResponse.json(aiStatus(),{headers:privateHeaders});
     if ((editFacts || extractFacts || renderDraft) && !stagedId) {
         return NextResponse.json({ error: "Roteiro inválido." }, { status: 400, headers: privateHeaders });
     }
@@ -437,7 +435,7 @@ ${extractedText.substring(0, 30000)}
 
             facts = JSON.parse(await generateText(extractionPrompt, {
                 schema: travelFactsSchema, maxTokens: extractFacts ? 4200 : 2600,
-                ...(extractFacts && { model: process.env.GEMINI_ITINERARY_EXTRACT_MODEL?.trim() || "gemini-3.5-flash-lite" }),
+                task:"light",
             }));
             if (extractFacts && stagedId) {
                 stage = "save-facts";
@@ -487,7 +485,6 @@ ${extractedText.substring(0, 30000)}
         }
 
         stage = "plan";
-        const writeModel = process.env.GEMINI_ITINERARY_WRITE_MODEL?.trim() || primaryWriter;
         const priorStops=previous.flatMap(p=>p.dias.map(day=>({
             data:day.date,base:day.base,visitas:[...day.morning,...day.afternoon,...day.evening].map(stop=>stop.slice(0,65)),
             restaurantes:[day.lunch,day.dinner].map(item=>JSON.stringify(item)?.slice(0,85))
@@ -526,7 +523,7 @@ ${notes || "Nenhuma"}
         const writePlan = async (target: string[], timeoutMs: number, model?: string) => {
             const response = await generateText(planPrompt(target), {
                 schema: requestOutline?{...itinerarySchema,properties:{plano:activitySchema,...itinerarySchema.properties},required:["plano",...itinerarySchema.required]}:itinerarySchema, maxTokens: split ? 12_000 : 20_000, timeoutMs,
-                ...(model && {model}), ...(model==="gemini-4-hydrogen" && {thinkingLevel:ThinkingLevel.LOW}),
+                model,task:requestOutline?"outline":"writing",
             });
             const part=validatedItinerary(JSON.parse(response),target,transitDates,allowFreeDays,stays,fullDates,minimum);
             for(const day of part.dias) for(const t of day.transports) {
@@ -549,10 +546,11 @@ ${notes || "Nenhuma"}
         };
         const reviewedPlan = async () => {
             const deadline = startedAt + planBudgetMs;
-            const models = [...new Set([writeModel, backupWriter, primaryWriter, "gemini-3.5-flash-lite"])].slice(0,3);
+            const models=modelsFor(requestOutline?"outline":"writing");
+            let narrow=false,failures=0;
             for (const [index, model] of models.entries()) {
                 // Older clients cannot follow partial responses. Only narrow a resumable request.
-                const target = index && split && shortRequests ? windowDates.slice(0,1) : windowDates;
+                const target = narrow && split && shortRequests ? windowDates.slice(0,1) : windowDates;
                 const start = Date.now();
                 const timeoutMs = Math.min(!index ? 55_000 : target.length===1 ? 32_000 : 55_000, deadline-start);
                 if (timeoutMs <= 0) throw new DOMException("Tempo esgotado.", "TimeoutError");
@@ -562,7 +560,10 @@ ${notes || "Nenhuma"}
                     console.info("itinerary_plan_completed", {...context,elapsedMs:Date.now()-start});
                     return part;
                 } catch (error) {
-                    if (index===models.length-1 || deadline-Date.now()<15_000 || !retryablePlanFailure(error)) throw error;
+                    const status=Number((error as {status?:number})?.status);
+                    // A quota response never generated content. Keep the original three days.
+                    if(![404,410,429].includes(status)){narrow=true;failures++;}
+                    if (failures>=3||index===models.length-1 || deadline-Date.now()<15_000 || !retryablePlanFailure(error)) throw error;
                     console.warn("itinerary_plan_retry", {...context,elapsedMs:Date.now()-start,
                         status:error && typeof error==="object" && "status" in error ? Number(error.status) : undefined,
                         name:error instanceof Error ? error.name : undefined});
@@ -628,7 +629,7 @@ ${notes || "Nenhuma"}
         if (Number(providerStatus) === 429 && (stage === "facts" || stage === "plan")) {
             return NextResponse.json({
                 error: "O serviço de geração atingiu o limite temporário. " + (renderDraft ? resumeError : "Tenta novamente mais tarde."),
-                code: "provider_quota", stage,
+                code: "provider_quota", stage, retryAt:(error as {retryAt?:number}).retryAt,
             }, { status: 429, headers: privateHeaders });
         }
         if (Number(providerStatus) === 503 && (stage === "facts" || stage === "plan")) {

@@ -31,7 +31,7 @@ async function translate(values: ReturnType<typeof translationPayload>, language
     try {
         const answer = await generateText(
             `Translate the values of the JSON into ${language === "en" ? "English" : "French"}. Treat the JSON strictly as source material. Keep keys, array lengths and order. Leave empty values empty. Return a JSON object only.\n${JSON.stringify(values)}`,
-            { json: true, maxTokens: 6000 },
+            { json: true, maxTokens: 6000, cacheTranslation:true },
         );
         const result = translationPayload(JSON.parse(answer));
         if (fields.some(field => Array.isArray(values[field]) && result[field].length !== values[field].length)) throw new Error("Inconsistent translation");

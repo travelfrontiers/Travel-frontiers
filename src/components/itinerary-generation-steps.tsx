@@ -19,6 +19,8 @@ async function readStage(response:Response, operation:Operation):Promise<StageRe
     const result = await response.json().catch(() => null) as StageResult|null;
     if (!response.ok) {
         if (response.status === 429 && result?.code === "provider_quota") {
+            const retryAt=(result as {retryAt?:number}).retryAt;
+            if(retryAt&&retryAt>Date.now())throw new Error("Limite do Gemini (429). O progresso foi guardado. Volta a tentar a partir de "+new Date(retryAt).toLocaleString("pt-PT",{dateStyle:"short",timeStyle:"short"})+".");
             throw new Error(operation === "render-draft"
                 ? "O Gemini atingiu um limite de utilização (429). Os dados e os dias já gerados continuam guardados. Tenta novamente mais tarde."
                 : "O modelo atingiu um limite (429). Tenta mais tarde ou preenche os dados manualmente.");
@@ -48,6 +50,17 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
     allowGeneration:boolean; hasDraft:boolean; outerBusy:boolean; onDraft:(draft:ItineraryDraft)=>void; onFactsDirty:(dirty:boolean)=>void; onBusy:(busy:boolean)=>void;
 }) {
     const client = useClient({apiVersion:"2024-01-18"});
+    const [health,setHealth]=useState<ReturnType<typeof import("@/lib/gemini").aiStatus>>();
+    const [healthNote,setHealthNote]=useState("");
+    async function refreshHealth(){
+        setHealthNote("A consultar…");
+        try{
+            const r=await studioFetch(client,"/api/generate-itinerary",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"ai-status"})});
+            if(!r.ok)throw new Error();
+            setHealth(await r.json());
+            setHealthNote("Atualizado às "+new Date().toLocaleTimeString("pt-PT"));
+        }catch{setHealthNote("Não foi possível consultar o estado.");}
+    }
     const [facts,setFacts] = useState<Facts|null>(null);
     const [ready,setReady] = useState(false);
     const [attempt,setAttempt] = useState(0);
@@ -128,6 +141,7 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
             }
             const key = operation === "extract-facts" ? source : undefined;
             let result:StageResult;
+            let waited=false;
             // Each cursor is returned only after the server has saved the corresponding days.
             for (;;) {
                 const response = await studioFetch(client,"/api/generate-itinerary",{
@@ -137,6 +151,19 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
                         ...(generating ? {continuous:true,batchDays:dayByDay && !restart ? 1 : 3,continuation:checkpoint?.cursor} : {}),
                         ...(operation==="save-facts"&&facts ? {facts:{...facts,dias_transito:facts.dias_transito.map(d=>d.trim()).filter(Boolean)}} : {})}),
                 });
+                // Only repeat a request rejected by our own guard before any generation.
+                const delay=Number(response.headers.get("Retry-After"));
+                if(generating&&!waited&&response.status===429&&delay>0&&delay<=60){
+                    waited=true;
+                    setGenerationStatus("Pausa do CRM. A geração retoma automaticamente dentro de "+delay+" s.");
+                    const resume=Date.now()+delay*1000;
+                    while(Date.now()<resume&&!controller.signal.aborted&&!stopRequested.current)
+                        await new Promise(resolve=>setTimeout(resolve,Math.min(500,resume-Date.now())));
+                    if(controller.signal.aborted||stopRequested.current){setGenerationStatus("Geração interrompida. Podes retomar mais tarde.");return;}
+                    setGenerationStatus("");
+                    continue;
+                }
+                waited=false;
                 if (generating && response.status===504 && days>1) setDayByDay(true);
                 result = await readStage(response,operation);
                 if (controller.signal.aborted) return;
@@ -204,6 +231,21 @@ export function ItineraryGenerationSteps({id,title,source,notes,importCrmFacts,n
     return <details className="space-y-4 rounded-xl border border-slate-400/30 p-4" open={hasDraft ? undefined : true}>
         <summary className="cursor-pointer font-semibold">Preparar e gerar roteiro</summary>
         <p className="text-sm opacity-80">Revê os dados antes de gerar. Podes guardar e voltar mais tarde. A pré-visualização e a exportação do rascunho não usam o Gemini.</p>
+        <details className="space-y-2 rounded-lg border border-slate-400/40 p-3 text-sm" onToggle={e=>{if(e.currentTarget.open)void refreshHealth();}}>
+            <summary className="cursor-pointer font-semibold">Estado da IA · Gemini</summary>
+            <p>Estimativas desta instância do servidor. Os contadores podem reiniciar e não incluem outros acessos ao projeto.</p>
+            {health&&<>
+                {!health.configured&&<p>Falta configurar a chave do Gemini.</p>}
+                <div className="overflow-auto"><table className="w-full text-left">
+                    <thead><tr><th>Modelo</th><th>Minuto</th><th>Dia</th><th>Estado</th></tr></thead>
+                    <tbody>{health.models.map(m=><tr key={m.name} className="border-t border-slate-400/25">
+                        <td className="py-2">{m.name.replace("gemini-","")}</td><td>{m.minute}/{m.rpm}</td><td>{m.day}/{m.rpd}</td>
+                        <td>{m.retryAt?m.reason+" até "+new Date(m.retryAt).toLocaleString("pt-PT",{dateStyle:"short",timeStyle:"short"}):m.reason?m.reason:m.last?"Sucesso às "+new Date(m.last).toLocaleTimeString("pt-PT"):"Sem pedidos concluídos"}</td>
+                    </tr>)}</tbody>
+                </table></div>
+            </>}
+            <button type="button" className={button} disabled={healthNote==="A consultar…"} onClick={()=>void refreshHealth()}>Atualizar estado</button> {healthNote}
+        </details>
         {!ready && !error && <p role="status">A consultar dados guardados…</p>}
         {error && <StageAlert>{error}</StageAlert>}
         {!ready && error && <button type="button" className={button} onClick={()=>{setError("");setAttempt(v=>v+1);}}>Tentar novamente</button>}
