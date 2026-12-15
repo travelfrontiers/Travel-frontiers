@@ -148,3 +148,30 @@ export function resolveItineraryStops(route: string[], overrides = "", unplaced?
     }
     return resolved.flatMap(({label,geo},i) => geo?[{label,geo,...(i>0&&!resolved[i-1].geo?{gap:true}:{})}]:[]);
 }
+
+// Suggest a single edit or a transposition. Only the editor can accept a correction.
+export function checkExcursion(base:string,place:string,pins=""){
+    const missing:string[]=[];
+    const stops=resolveItineraryStops([base,place],pins,missing);
+    if(!base||missing.includes(base))return {error:"Confirma primeiro a localização da base.",options:[]};
+    if(!place||normalize(base)===normalize(place))return {error:"Escolhe um destino diferente da base.",options:[]};
+    if(stops.length===2){
+        const km=Math.round(distance(stops[0].geo,stops[1].geo));
+        if(!km)return {error:"Este local coincide com a base.",options:[]};
+        return {km,country:(stops[1].geo as Candidate).country,options:[]};
+    }
+    const key=normalize(place);
+    const nearby=(name:string)=>{
+        if(Math.abs(name.length-key.length)>1||key.length<4)return false;
+        let i=0;
+        while(i<name.length&&name[i]===key[i])i++;
+        if(name.length!==key.length)return name.slice(i+Number(name.length>key.length))===key.slice(i+Number(key.length>name.length));
+        return name.slice(i+1)===key.slice(i+1)||name[i]===key[i+1]&&name[i+1]===key[i]&&name.slice(i+2)===key.slice(i+2);
+    };
+    const exact=candidates(place);
+    const options=(exact.length?exact.map(c=>({name:place,c})):
+        [...index()].filter(([name])=>nearby(name)).flatMap(([name,cs])=>cs.map(c=>({name:name.replace(/\b[a-z]/g,s=>s.toUpperCase()),c}))))
+        .sort((a,b)=>distance(a.c,stops[0].geo)-distance(b.c,stops[0].geo))
+        .map(({name,c})=>c.country&&candidates(name).length>1?name+", "+c.country:name);
+    return {error:exact.length?"Há vários destinos. Indica o país.":"Local não encontrado. Confirma o nome ou escolhe uma sugestão.",options:[...new Set(options)].slice(0,4)};
+}

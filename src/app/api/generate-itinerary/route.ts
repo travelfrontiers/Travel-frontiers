@@ -1,3 +1,4 @@
+import { checkExcursion } from "@/lib/itinerary-destinations";
 import { genericMeal, schedule, uniqueTips } from "@/lib/itinerary-guide";
 import { revise } from "@/lib/itinerary-revise";
 import { mobileGuide } from "@/lib/itinerary-mobile";
@@ -299,7 +300,7 @@ export async function POST(request: Request) {
     const extractFacts = operation === "extract-facts";
     const renderDraft = operation === "render-draft";
     const stagedId = typeof draftId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(draftId) ? draftId : null;
-    const isReview = operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
+    const isReview = operation==="check-excursion" || operation==="photo-options" || operation==="mobile" || editFacts || operation === "load" || operation === "save" || operation === "preview" || operation === "word";
     const denied = await authorizeTool(request, isReview ? "itinerary-review" : "itinerary");
     if (denied) return denied;
     if ((editFacts || extractFacts || renderDraft) && !stagedId) {
@@ -326,6 +327,12 @@ export async function POST(request: Request) {
                 { status: error instanceof TypeError ? 422 : 502, headers: privateHeaders });
         }
     }
+    if(operation==="check-excursion"){
+        try{
+            const check=checkExcursion(textField(input.base,90),textField(input.place,80),textField(input.pins??"",1600));
+            return NextResponse.json(check,{headers:privateHeaders});
+        }catch{return NextResponse.json({error:"Confirma os nomes e as coordenadas do mapa."},{status:422,headers:privateHeaders});}
+    }
     if(operation==="photo-options"){
         try{
             const options=await photoOptions(textField(input.query,150),input.cover===true);
@@ -341,7 +348,11 @@ export async function POST(request: Request) {
             const index=Number(input.index);
             if(!Number.isInteger(index)||!draft.itinerary.days[index]||draft.itinerary.days[index].locked)throw new TypeError("Escolhe um dia desbloqueado.");
             const stored=await privateItineraryFacts(stagedId);
-            const patch=await revise(draft,index,textField(input.scope,20),textField(input.instructions??"",800),stored?parseStagedFacts(stored):null,textField(notes??"",2000));
+            const scope=textField(input.scope,20);
+            const instructions=textField(input.instructions??"",800);
+            if(scope==="excursion"&&(instructions.length>80||!checkExcursion(draft.itinerary.days[index].base,instructions,draft.mapCoordinates).km))
+                throw new TypeError("Escolhe um destino válido.");
+            const patch=await revise(draft,index,scope,instructions,stored?parseStagedFacts(stored):null,textField(notes??"",2000));
             Object.assign(draft.itinerary.days[index],patch);
             const day=parseItineraryDraft(draft).itinerary.days[index];
             return NextResponse.json({day: Object.fromEntries(Object.keys(patch).map(k=>[k,day[k as keyof typeof day]])),date:day.date},{headers:privateHeaders});

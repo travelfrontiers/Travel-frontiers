@@ -1,4 +1,4 @@
-import { review, states, uniqueTips, routeSummary, mapPlace, mapLegs, norm } from "@/lib/itinerary-guide";
+import { applyExcursion, excursionDays, review, states, uniqueTips, routeSummary, mapPlace, mapLegs, norm } from "@/lib/itinerary-guide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "sanity";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
@@ -48,6 +48,14 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [place,setPlace]=useState("");
     const [base,setBase]=useState("");
     const [kind,setKind]=useState<"local"|"excursion">("excursion");
+    const [editingVisit,setEditingVisit]=useState<number|null>(null);
+    const [chosen,setChosen]=useState("");
+    const [validation,setValidation]=useState<{key:string;km?:number;country?:string;error?:string;options?:string[]}|null>(null);
+    const [tripIndex,setTripIndex]=useState<number|null>(null);
+    const target=mapPlace(place);
+    const lookup=JSON.stringify({operation:"check-excursion",place:target,base,pins:draft?.mapCoordinates});
+    const checkPlace=validation?.key===lookup?validation:null;
+    const comparison=useRef<HTMLDivElement>(null);
     const [scope,setScope]=useState("day");
     const [requestText,setRequestText]=useState("");
     const [suggestion,setSuggestion]=useState<ItineraryDraft["itinerary"]["days"][number]|null>(null);
@@ -56,6 +64,19 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [busy, setBusy] = useState("");
     const [message, setMessage] = useState("");
     const [section, setSection] = useState("cover");
+    useEffect(()=>{
+        if(kind!=="excursion"||!base||!target||section!=="cover")return;
+        const controller=new AbortController();
+        const timer=setTimeout(async()=>{
+            try{
+                const r=await studioFetch(client,"/api/generate-itinerary",{method:"POST",headers:{"Content-Type":"application/json"},body:lookup,signal:controller.signal});
+                const result=await r.json();
+                if(!controller.signal.aborted)setValidation({...result,key:lookup});
+            }catch{if(!controller.signal.aborted)setValidation({key:lookup,error:"Falhou a validação. Volta a escrever o local."});}
+        },450);
+        return ()=>{clearTimeout(timer);controller.abort();};
+    },[lookup,client,kind,base,target,section]);
+    useEffect(()=>{if(tripIndex!==null)comparison.current?.scrollIntoView?.({block:"start"});},[tripIndex]);
     const [dirty, setDirty] = useState(false);
     const [factsDirty, setFactsDirty] = useState(false);
     const [generationBusy, setGenerationBusy] = useState(false);
@@ -226,6 +247,12 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const setVisits=(mapVisits:typeof visits)=>{
         if(draft)update({...draft,itinerary:{...draft.itinerary,mapVisits}});
     };
+    const choices=draft?excursionDays(draft,base):[];
+    const pick=choices.find(c=>String(c.index)===chosen)??choices[0];
+    const remaining=visits.filter((v,i)=>i!==editingVisit&&norm(mapPlace(v.place))!==norm(target));
+    function resetVisit(){
+        setPlace("");setChosen("");setEditingVisit(null);setTripIndex(null);setSuggestion(null);
+    }
     const index = Number(section);
     const day = draft?.itinerary.days[index];
     const updateDay = (patch: Partial<NonNullable<typeof day>>) => {
@@ -261,6 +288,19 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         ...(draft?.itinerary.days??[]).map((item,i) => ({key:String(i),label:`Dia ${item.number} · ${item.title || item.base || "Sem título"}`,
             detail:[item.date ? item.date.slice(8,10)+"/"+item.date.slice(5,7) : "",item.base].filter(Boolean).join(" · ")})),
     ], [draft]);
+    async function planVisit(){
+        if(!draft||!pick||locked||!checkPlace?.km||factsDirty)return;
+        setBusy("revise");setMessage("");
+        try{
+            const r=await studioFetch(client,"/api/generate-itinerary",{method:"POST",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({operation:"revise",draftId:id,draft,index:pick.index,scope:"excursion",instructions:target,notes})});
+            const data=await r.json();
+            if(!r.ok||!data.day||data.date!==pick.day.date||data.day.excursions?.[0]!==target)
+                throw new Error(data.error||"Não foi possível validar a proposta.");
+            setSuggestion({...pick.day,...data.day});setTripIndex(pick.index);
+        }catch(e){setMessage(e instanceof Error?e.message:"Não foi possível preparar a excursão.");}
+        finally{setBusy("");}
+    }
     async function propose() {
         if(!draft||!day||day.locked||locked||factsDirty)return;
         setBusy("revise");
@@ -379,6 +419,33 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                         <button type="button" className={buttonClass} onClick={()=>setSuggestion(null)}>Manter original</button>
                     </div>}
                 </div>}
+                {tripIndex!==null&&suggestion&&<div ref={comparison} className="scroll-mt-64 space-y-3 rounded-xl border border-orange-400 p-4">
+                    <h3 className="font-bold">Dia {suggestion.number} · {suggestion.date} · {base} → {target} → {base}</h3>
+                    <div className="grid gap-3 md:grid-cols-2">
+                        {[draft.itinerary.days[tripIndex],suggestion].map((d,i)=><div key={i} className="space-y-2 rounded-lg bg-slate-400/10 p-3 text-sm">
+                            <strong>{i?"Proposta":"Programa atual"} · {d.title}</strong>
+                            <p>{d.overview} {d.highlight}</p>
+                            {(["morning","lunch","afternoon","evening","dinner","alternatives","logistics"] as const).map(k=>{
+                                const v=d[k];
+                                return v&&(!Array.isArray(v)||v.length>0)?<div key={k}><b>{{morning:"Manhã",lunch:"Almoço",afternoon:"Tarde",evening:"Noite",dinner:"Jantar",alternatives:"Alternativas",logistics:"Logística"}[k]}</b>
+                                    <p className="whitespace-pre-line">{typeof v==="string"?v:Array.isArray(v)?v.join("\n"):[v.nome,v.morada,v.porque,v.preco].filter(Boolean).join(" · ")}</p></div>:null;
+                            })}
+                            {d.transports?.map((t,j)=><p key={j}><b>{t.status?states[t.status]:"Transporte existente"} · {t.route}</b> {t.departure} {t.arrival} {t.duration} {t.price} {t.tips}</p>)}
+                            <p>Fotografia · {i?target:draft.photoPins?.[tripIndex+1]?"Escolha manual":draft.photoQueries[tripIndex+1]||"Sem imagem"}</p>
+                        </div>)}
+                    </div>
+                    <p className="text-sm">Confirma os transportes e as reservas. Ao aplicar, o mapa inclui a excursão e a pesquisa de fotografia deste dia passa para {target}. A escolha manual anterior será retirada.</p>
+                    <div className="flex flex-wrap gap-2">
+                        <button type="button" className={buttonClass+" bg-orange-700 text-white"} onClick={()=>{
+                            const replacement=applyExcursion(draft,tripIndex,suggestion,editingVisit);
+                            if(replacement===draft){setMessage("O dia mudou. Pede uma nova proposta.");return;}
+                            update(replacement);
+                            setSection(String(tripIndex));setEdited(prev=>[...prev,String(tripIndex)]);
+                            resetVisit();setMessage("Excursão aplicada ao dia "+suggestion.number+". Guarda o rascunho para manter as alterações.");
+                        }}>Aplicar ao rascunho</button>
+                        <button type="button" className={buttonClass} onClick={()=>{setTripIndex(null);setSuggestion(null);}}>Manter original</button>
+                    </div>
+                </div>}
                 <fieldset className="min-w-0 space-y-4" disabled={locked||Boolean(day?.locked)}>
             {section === "cover" && <>
                 <Field label="Título" value={draft.itinerary.title} onChange={title => update({ ...draft, itinerary: { ...draft.itinerary, title } })} />
@@ -386,15 +453,18 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 <Field label="Destinos (um por linha)" areaRef={destinations} multiline value={draft.itinerary.route.join("\n")} onChange={value => update({ ...draft, itinerary: { ...draft.itinerary, route: lines(value) } })} />
                 <div className="space-y-2 rounded-lg border border-slate-400/40 p-3">
                     <h3 className="font-semibold">Excursões e zonas da cidade</h3>
-                    <p className="text-sm opacity-80">O mapa lê o programa de cada dia. Aqui podes acrescentar uma excursão sem data ou agrupar um bairro na cidade. O programa mantém-se.</p>
+                    <p className="text-sm opacity-80">Escolhe a base e o destino para comparar uma excursão com o programa atual. Também podes marcar apenas o mapa.</p>
                     {requests.length>0&&<div className="flex flex-wrap items-center gap-2 text-sm">Usar um pedido da viagem
-                        {[...new Set(requests)].map(p=><button type="button" className={buttonClass} key={p} onClick={()=>setPlace(p)}>{p}</button>)}
+                        {[...new Set(requests)].map(p=><button type="button" className={buttonClass} key={p} onClick={()=>{resetVisit();setPlace(p);setKind("excursion");}}>{p}</button>)}
                     </div>}
                     {visits.map((v,i)=><div key={i} className="flex items-center justify-between gap-2 text-sm">
                         <span>{v.kind==="local"?"Zona de ":"Excursão a partir de "}{v.base} · {v.place}</span>
-                        <button className={buttonClass} type="button" onClick={()=>setVisits(visits.filter((_,j)=>i!==j))}>Retirar</button>
+                        <div className="flex gap-2">
+                            <button type="button" className={buttonClass} onClick={()=>{setEditingVisit(i);setKind(v.kind);setBase(v.base);setPlace(v.place);setChosen("");}}>{v.kind==="local"?"Editar":"Planear"}</button>
+                            <button className={buttonClass} type="button" onClick={()=>{resetVisit();setVisits(visits.filter((_,j)=>i!==j));}}>Retirar</button>
+                        </div>
                     </div>)}
-                    <div className="grid items-end gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]">
+                    <div className="grid items-end gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         <label className="text-sm">Tipo<select className={fieldClass} value={kind} onChange={e=>setKind(e.target.value==="local"?"local":"excursion")}>
                             <option value="excursion">Excursão</option><option value="local">Zona da cidade</option>
                         </select></label>
@@ -402,9 +472,21 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                             <option value="">Escolher cidade</option>{bases.map(b=><option key={b} value={b}>{b}</option>)}
                         </select></label>
                         <label className="text-sm">Local<input className={fieldClass} value={place} maxLength={80} onChange={e=>setPlace(e.target.value)}/></label>
-                        <button className={buttonClass} type="button" disabled={!bases.includes(base)||!place.trim()||norm(mapPlace(place))===norm(base)||visits.length>=48}
-                            onClick={()=>{setVisits([...visits.filter(v=>norm(mapPlace(v.place))!==norm(mapPlace(place))),{kind,base,place:mapPlace(place)}]);setPlace("");}}>Adicionar</button>
                     </div>
+                    {editingVisit!==null&&<button type="button" className="text-sm underline" onClick={resetVisit}>Cancelar edição de {visits[editingVisit]?.place}</button>}
+                    {kind==="excursion"&&target&&base&&<div className="space-y-2 text-sm" aria-live="polite">
+                        {!checkPlace?"A verificar destino…":checkPlace.km?<p>{target} {checkPlace.country} · cerca de {checkPlace.km} km em linha reta desde {base}. {checkPlace.km>250?"Confirma se a ida e volta é viável num dia.":""}</p>:<p>{checkPlace.error||"Não foi possível confirmar o local."}</p>}
+                        {checkPlace?.options?.map(name=><button key={name} type="button" className={buttonClass} onClick={()=>setPlace(name)}>Usar {name}</button>)}
+                        {Boolean(checkPlace?.km)&&(!pick?<p>Sem dia completo disponível nesta base. Verifica dias protegidos, reservas, excursões e dias de trânsito.</p>:<>
+                            <label>Dia da excursão<select className={fieldClass} value={pick.index} onChange={e=>setChosen(e.target.value)}>
+                                {choices.map(({day:d,index:i},j)=><option key={i} value={i}>{j===0?"Sugestão · ":""}Dia {d.number} · {d.date} · {d.title}</option>)}
+                            </select></label>
+                            <p>{pick===choices[0]?pick.reason+" · ":""}Só o programa deste dia será revisto. Compara antes de aplicar.</p>
+                            {factsDirty?<p>Guarda primeiro os dados da viagem.</p>:<button className={buttonClass+" bg-orange-700 text-white"} type="button" onClick={()=>void planVisit()}>{busy==="revise"?"A preparar…":"Propor excursão com Gemini"}</button>}
+                        </>)}
+                    </div>}
+                    <button className={buttonClass} type="button" disabled={!bases.includes(base)||!target||norm(target)===norm(base)||remaining.length>=48||kind==="excursion"&&!checkPlace?.km}
+                        onClick={()=>{setVisits([...remaining,{kind,base,place:target}]);resetVisit();}}>{kind==="local"?"Agrupar na cidade":"Só no mapa · sem alterar o programa"}</button>
                 </div>
                 <details className="rounded-lg border border-slate-400/40 p-3">
                     <summary className="cursor-pointer font-medium">Coordenadas do mapa</summary>

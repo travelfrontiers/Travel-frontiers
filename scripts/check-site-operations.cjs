@@ -86,7 +86,7 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     let itineraryForWord;
     let savedDraft;
     const newItineraryRoute = () => load("src/app/api/generate-itinerary/route.ts", {
-        "@/lib/itinerary-guide":load("src/lib/itinerary-guide.ts"),"@/lib/itinerary-revise":{},"@/lib/itinerary-mobile":{},
+        "@/lib/itinerary-guide":load("src/lib/itinerary-guide.ts"),"@/lib/itinerary-destinations":load("src/lib/itinerary-destinations.ts"),"@/lib/itinerary-revise":{},"@/lib/itinerary-mobile":{},
         "@/lib/studio-request": load("src/lib/studio-request.ts", { "./crm-api": auth }),
         "@/lib/itinerary-source": { sourceExtension: () => "txt", loadPrivateSource: async () => Buffer.from("Viagem fictícia"),
             privateItineraryDraft: async (_id, value) => value === undefined ? savedDraft ?? null : (savedDraft = JSON.parse(value)) },
