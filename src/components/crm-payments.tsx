@@ -191,7 +191,7 @@ function QuickTravelerPayment({payerId,openingBalanceCents,detail,busy,error,onS
   </form>;
 }
 
-export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section,scheduleFocus,receiptFocus,onBackToReservation}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab;scheduleFocus?: {due?: string};receiptFocus?: object | null;onBackToReservation?:()=>void}) {
+export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section,scheduleFocus,receiptFocus,onBackToReservation}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab;scheduleFocus?: {due?: string;id?:string};receiptFocus?: object | null;onBackToReservation?:()=>void}) {
   const [detail,setDetail]=useState<FinanceDetail|null>(null);
   const [editor,setEditor]=useState<Editor|null>(null);
   const [loading,setLoading]=useState(true);
@@ -214,7 +214,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   useEffect(() => {
     if (!detail || loading || section !== "payments" || !scheduleFocus) return;
     const pending = detail.schedule.filter(item => item.amount_remaining > 0).sort((a,b) => a.due_on.localeCompare(b.due_on));
-    const payment = pending.find(item => item.due_on === scheduleFocus.due) ?? pending[0];
+    const payment = scheduleFocus.id ? pending.find(item=>item.id===scheduleFocus.id) : pending.find(item => item.due_on === scheduleFocus.due) ?? pending[0];
     const target = document.getElementById(payment ? "crm-payment-schedule-" + payment.id : "crm-payment-schedule-" + tripId);
     target?.focus({preventScroll:true});target?.scrollIntoView({block:"start"});
   }, [loading,section,scheduleFocus,tripId]); // Do not jump back after registering a payment.

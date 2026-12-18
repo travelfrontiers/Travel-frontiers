@@ -1,5 +1,6 @@
 "use client";
 
+import {roundEuro} from "@/lib/commission";
 import { useState } from "react";
 import { ArrowUpRight, ChevronRight, TrendingUp } from "lucide-react";
 import { businessMonths, businessRange, summarizeBusiness, type BusinessData, type BusinessPeriod } from "@/lib/crm-business";
@@ -44,6 +45,11 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
   const priorToDate = data && period === "month"
     ? summarizeBusiness(finance, data, {from: previousMonth + "-01", through: previousMonth + today.slice(7)}) : null;
   const sold = summary?.sold ?? [];
+  const customerBalances = new Map<string,number>();
+  for (const row of finance) if(row.status!=="cancelled"){
+    customerBalances.set(row.currency,(customerBalances.get(row.currency)??0)+Math.max(0,row.balance??0));
+  }
+  for(const [currency,value] of customerBalances)customerBalances.set(currency,Math.round(roundEuro(value)*100));
   const count = sold.length;
   const countText = count === 1 ? "1 reserva confirmada" : count + " reservas confirmadas";
 
@@ -63,14 +69,14 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
     </header>
     {!summary ? <p role="status" className="text-sm text-slate-600">{loading ? "A carregar o painel de negócio…" : <>Não foi possível carregar os indicadores. <button type="button" className="font-semibold underline" onClick={onRetry}>Tentar novamente</button></>}</p> :
       <>
-        <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
           <div className="min-w-0 rounded-xl bg-orange-50 p-2.5 sm:p-3">
             <p className="text-xs font-semibold">Vendas confirmadas</p>
             <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.sales} missing={summary.missingAmounts}/></p>
             <p className="mt-1 text-xs text-slate-600">{countText}{summary.missingAmounts ? " · " + summary.missingAmounts + " sem valor" : ""}</p>
           </div>
           <div className="min-w-0 rounded-xl bg-slate-50 p-2.5 sm:p-3">
-            <p className="text-xs font-semibold">Comissão das vendas</p>
+            <p className="text-xs font-semibold">Comissão prevista</p>
             <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.expected} missing={summary.missingCommissions}/></p>
             <p className="mt-1 text-xs text-slate-600">Confirmada ou estimada{summary.missingCommissions ? " · " + summary.missingCommissions + " por calcular" : ""}</p>
           </div>
@@ -78,6 +84,11 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
             <p className="text-xs font-semibold">Comissão recebida</p>
             <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.received}/></p>
             <p className="mt-1 text-xs text-slate-600">{summary.received ? "Recebimentos do período, líquidos de devoluções" : "Movimentos indisponíveis"}</p>
+          </div>
+          <div className="min-w-0 rounded-xl bg-slate-50 p-2.5 sm:p-3">
+            <p className="text-xs font-semibold">Pagamentos pendentes</p>
+            <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={customerBalances}/></p>
+            <p className="mt-1 text-xs text-slate-600">Clientes · saldo atual</p>
           </div>
           <button type="button" onClick={onCommissions} className="min-w-0 rounded-xl bg-slate-50 p-2.5 text-left hover:bg-slate-100 sm:p-3">
             <span className="flex items-start justify-between gap-1 text-xs font-semibold">Comissão por receber <ArrowUpRight aria-hidden="true" className="size-3 shrink-0"/></span>

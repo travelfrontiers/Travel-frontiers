@@ -139,6 +139,8 @@ global.fetch = async (url, options = {}) => {
   if (url.endsWith("/finance")) return Response.json({ trips: [summary] });
   const data = {
     files: [],
+    configured: true,
+    writeEnabled: true,
     folders: [],
     trips: [trip],
     clients,
@@ -180,6 +182,12 @@ async function run() {
   await React.act(async () => {
     root.render(React.createElement(App));
   });
+  assert(sel('[aria-labelledby="crm-business-heading"]'));
+  assert(sel('[aria-label="Agenda"]'));
+  assert.deepEqual(all('#crm-sidebar > button').map(b => b.textContent.trim()), [
+    "Início", "Pedidos", "Viagens", "Clientes", "Financeiro", "Mais",
+  ]);
+  assert(all("#crm-sidebar button").find(b => b.textContent === "Propostas").closest("[hidden]"));
   await click("Viagens");
   await click(sel('button[aria-label^="Importar por OCR"]'));
   assert(sel("#trip-ocr-trip1").open);
@@ -187,6 +195,15 @@ async function run() {
   const tab = (t) => sel('.ui_links button[aria-label="' + t + '"]');
   await click(tab("Resumo"));
   assert.equal(all(".ui_links button").length, 14);
+  assert(sel('header a[href="/admin/roteiros?viagem=trip1"]'));
+  await click("Adicionar fatura");
+  assert(sel("#add-invoice-trip1").open);
+  assert(sel('#add-invoice-trip1 input[type=file]'));
+  await click(tab("Resumo"));
+  await click("Registar pagamento");
+  assert(sel("#receipt-trip1 input[name=amount]"));
+  await click(tab("Resumo"));
+  console.log("Dashboard, navigation and direct actions OK");
   await click("Editar reserva");
   let input = sel("#trip-editor-trip1 [name=destination]");
   input.value = "Draft";

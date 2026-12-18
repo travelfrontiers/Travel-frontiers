@@ -118,3 +118,34 @@
 .root[data-theme="dark"] [class~="text-red-700"] { color: #ffb9b9; }
 
 .root[data-theme="dark"] [class~="text-slate-500"] { color: var(--crm-muted); }
+
+.shell {display:grid;grid-template-columns:212px minmax(0,1fr);align-items:start}
+.shell .sidebar {position:sticky;top:0;display:flex;flex-direction:column;gap:5px;height:100dvh;overflow:auto;background:#18191c;color:#f5f5f5;padding:12px 14px 40px;color-scheme:dark}
+.sidebar .logo {width:100%;height:88px;margin-bottom:12px;background:black}
+.shell .sidebar > button,.sub button,.more>button,.more>a {display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;font-weight:550;font-size:14px;border-radius:9px;text-align:left;min-height:44px}
+.shell .sidebar > button:hover,.sub button:hover,.more>button:hover {background:#323337}
+.shell .sidebar > button[aria-current=page]{background:#373636;color:#ffddaa;box-shadow:inset 3px 0 #e7b773}
+.sub {border-left:1px solid #494b51;margin:0 0 10px 22px;padding-left:9px}
+.sub button,.more>button,.more>a {font-size:13px;color:#ddd;padding:8px 10px}
+.sub button[aria-pressed=true]{color:#ffddaa}
+.more{font-size:13px;overflow-wrap:anywhere}
+.more>div{background:var(--crm-surface);color:var(--crm-text);padding:10px;border-radius:10px}
+.toggle,.shade{display:none}
+.body{min-width:0;width:100%;max-width:1510px;margin:0 auto;padding:20px clamp(16px,2.4vw,40px) 60px}
+.body input,.body select,.body textarea{max-width:100%;min-width:0}
+.body section,.body article,.body fieldset{min-width:0}
+.body [aria-label="Pesquisa global"]{padding-bottom:16px;border-bottom:1px solid var(--crm-border)}
+.body [aria-label="Pesquisa global"] select{background:var(--crm-text);color:var(--crm-surface);font-weight:600}
+.body [aria-label="Pesquisa global"] option{background:var(--crm-surface);color:var(--crm-text)}
+.body [aria-labelledby="crm-business-heading"]{padding:20px;border-color:var(--crm-border)}
+.body [aria-labelledby="crm-business-heading"] strong{font-variant-numeric:tabular-nums}
+.body [id^="crm-payment-schedule-"]:focus{outline:2px solid #d38c37;outline-offset:3px;scroll-margin-top:60px;background:var(--crm-raised)}
+.body [id^="crm-trip-service-"]:focus{outline:2px solid #d38c37}
+@media (max-width:1199px),(pointer:coarse) and (max-width:1399px){
+.shell{display:block}
+.toggle{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:23;padding:12px 20px;background:#18191c;color:white;width:100%;font-weight:600}
+.shell .sidebar{display:none;position:fixed;top:46px;left:0;width:245px;height:calc(100dvh - 46px);z-index:23}
+.shell .sidebar[data-open=true]{display:flex}
+.shade{display:block;position:fixed;inset:0;background:#0005;z-index:22}
+.body :is([id],details,form){scroll-margin-top:60px}
+}
