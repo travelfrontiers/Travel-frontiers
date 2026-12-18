@@ -1,6 +1,7 @@
 "use client";
+import {scheduleCrmRead} from "./crm-read";
 import CrmStoredDocument from "./crm-stored-document";
-import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
+import {useCallback,useEffectEvent,useEffect,useRef,useState,type FormEvent} from "react";
 import {officeInput as input,officeButton as button,officeSecondary as secondary,proposalStatusLabels,type AuthorizedFetch,type OfficeClient,type OfficeLead,type OfficeTrip,type Proposal,type ProposalVersion,type EntityContext,type OpenTarget} from "@/lib/crm-office-types";
 import CrmEmailPanel, { type CrmEmailMessage } from "./crm-email-panel";
 import CrmDriveDocuments from "./crm-drive-documents";
@@ -23,13 +24,14 @@ export default function CrmProposals({authorizedFetch,clients,leads,trips,initia
    requestOrigin.onBack();
  }
  const loadList=useCallback(async()=>{if(fromRequest){setLoading(false);return;}setLoading(true);try{const q=new URLSearchParams({offset:String(offset),status,client_id:clientFilter,q:query,trip_id:tripFilter||""});const r=await authorizedFetch("/api/crm/proposals?"+q),d=await r.json();if(!r.ok)throw new Error(d.error);setList(d.proposals);setCount(d.total);}catch(c){setError(c instanceof Error?c.message:"Não foi possível carregar propostas.");}finally{setLoading(false);}},[authorizedFetch,offset,status,clientFilter,query,tripFilter,fromRequest]);
- useEffect(()=>{void loadList();},[loadList]);
+ useEffect(()=>scheduleCrmRead(loadList),[loadList]);
  const open=useCallback(async(id:string)=>{setError("");setEdited(false);setDraft(null);setDraftPdf(null);setBusy(true);try{const r=await authorizedFetch("/api/crm/proposals?id="+id),d=await r.json();if(!r.ok)throw new Error(d.error);setProposal(d.proposal);setVersions(d.versions);setVersion(d.proposal.current_version);setFiles(d.files);}catch(c){setError(c instanceof Error?c.message:"Não foi possível abrir a proposta.");}finally{setBusy(false);}},[authorizedFetch]);
  const contextType=initialContext?.type,contextId=initialContext?.id;
- useEffect(()=>{if(initialId){void open(initialId);return;}if(contextType&&contextId){
+ const openContext=useEffectEvent(()=>{if(initialId){void open(initialId);return;}if(contextType&&contextId){
  const l=contextType==="lead"?leads.find(x=>x.id===contextId):null,t=contextType==="trip"?trips.find(x=>x.id===contextId):null;
  setProposal(null);setVersions([]);setFiles([]);setDraftPdf(null);setDraft({...empty,client_id:contextType==="client"?contextId:l?.client_id||t?.client_id||"",lead_id:l?.id||t?.lead_id||"",trip_id:t?.id||"",title:"Proposta · "+(l?.destination||t?.destination||"Nova viagem"),destination:l?.destination||t?.destination||"",departure_date:l?.departure_date||t?.departure_date||"",return_date:l?.return_date||t?.return_date||""});
- }},[initialId,contextType,contextId,open]); // Context is an explicit navigation request; later parent refreshes must not discard the draft.
+ }});
+ useEffect(()=>scheduleCrmRead(()=>openContext()),[initialId,contextType,contextId,open]); // Context is an explicit navigation request; later parent refreshes must not discard the draft.
  const draftClient=draft?.client_id,draftTrip=draft?.trip_id;
  useEffect(()=>{if(!draftClient&&!draftTrip)return;let active=true;
  const queries:URLSearchParams[]=[];if(draftClient)queries.push(new URLSearchParams({client_id:draftClient}));if(draftTrip)queries.push(new URLSearchParams({trip_id:draftTrip}));

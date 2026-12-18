@@ -1,4 +1,4 @@
-import {Fragment, useEffect, useState, type FormEvent, type ReactNode} from "react";
+import {Fragment, useState, type FormEvent, type ReactNode} from "react";
 import {formatFinanceDate, formatMoney, receiptKinds, type FinanceDetail, type Receipt} from "@/lib/crm-finance";
 import {TravellerPrices} from "./crm-traveller-prices";
 import {type PricePlan,attributed, customerReceipt, equalShares, payableCents, travelers, validQuotas, validShares, type Shares, type SplitSettings} from "@/lib/crm-payment-split";
@@ -24,8 +24,11 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
   const [history,setHistory]=useState<HistoryPage|null>(null);
   const [historyBusy,setHistoryBusy]=useState(false);
   const [historyError,setHistoryError]=useState("");
-  useEffect(()=>{setHistory(null);setHistoryError("");},[parent.summary.trip_id]);
-  useEffect(()=>{setError("");setEdit(null);},[parent]);
+  const [source,setSource]=useState(parent);
+  if(source!==parent){
+    if(source.summary.trip_id!==parent.summary.trip_id){setHistory(null);setHistoryError("");}
+    setSource(parent);setError("");setEdit(null);
+  }
   const settings=localSplit?.parent===parent?localSplit.settings:parent.split_settings;
   const names=parent.traveler_names??{};
   const feedback=error && <p role="alert" className="text-sm text-red-700">{error} <button className="underline" type="button" disabled={busy||financeBusy} onClick={()=>void onRefresh()}>Atualizar divisão</button></p>;

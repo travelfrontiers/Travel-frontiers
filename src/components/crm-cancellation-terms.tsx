@@ -11,13 +11,12 @@ export function CrmCancellationTerms({ id, authorizedFetch }: { id: string; auth
   const [notice, setNotice] = useState("");
   useEffect(() => {
     const controller = new AbortController();
-    setError("");
     void (async () => {
       try {
         const response = await authorizedFetch("/api/crm/reservation-flow?view=cancellation&trip_id=" + encodeURIComponent(id), { signal: controller.signal });
         const result = await response.json();
         if (!response.ok || typeof result.cancellationTerms !== "string") throw new Error(result.error || "Não foi possível carregar as condições de cancelamento.");
-        if (!controller.signal.aborted) { setSaved(result.cancellationTerms);setDraft(result.cancellationTerms); }
+        if (!controller.signal.aborted) { setError(""); setSaved(result.cancellationTerms);setDraft(result.cancellationTerms); }
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível carregar as condições de cancelamento.");
       }

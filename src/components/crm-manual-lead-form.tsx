@@ -48,6 +48,7 @@ export default function CrmManualLeadForm<T extends LeadDetails>({ clients, exis
     <h3 className="font-semibold">{existing ? "Editar dados do pedido" : "Novo pedido"}</h3>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+      <h4 className="sm:col-span-2 font-semibold">Cliente e contacto</h4>
       <label className={field}>Cliente existente
         <select name="client_id" disabled={Boolean(existing)} defaultValue={existing?.client_id ?? ""} className={officeInput} onChange={event => {
           const client = clients.find(item => item.id === event.currentTarget.value);
@@ -77,6 +78,7 @@ export default function CrmManualLeadForm<T extends LeadDetails>({ clients, exis
           <option value="pt">Português</option><option value="en">English</option><option value="fr">Français</option>
         </select>
       </label>
+      <h4 className="sm:col-span-2 mt-3 border-t border-slate-200 pt-4 font-semibold">Viagem pretendida</h4>
       <label className={field}>Destino<input name="destination" maxLength={240} defaultValue={existing?.destination ?? ""} className={officeInput} /></label>
       <label className={field}>Período aproximado<input name="travel_period" minLength={3} maxLength={120} defaultValue={existing?.travel_period ?? ""} className={officeInput} /></label>
       <label className={field}>Partida<input name="departure_date" type="date" defaultValue={existing?.departure_date ?? ""} className={officeInput} /></label>

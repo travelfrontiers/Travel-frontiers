@@ -54,7 +54,12 @@ export default function CrmWorkspaceNavigation({
       >
         <PanelLeft size={18} />
         <span>{expanded ? "Fechar menu" : "Menu"}</span>
-        <span aria-hidden="true" className="ml-auto text-xs font-medium uppercase tracking-widest text-amber-100">Travel Frontiers</span>
+        <span
+          aria-hidden="true"
+          className="ml-auto text-xs font-medium uppercase tracking-widest text-amber-100"
+        >
+          Travel Frontiers
+        </span>
       </button>
       <nav
         id="crm-sidebar"
@@ -62,10 +67,16 @@ export default function CrmWorkspaceNavigation({
         className={styles.sidebar}
         data-open={expanded}
       >
-        <img
-          src="/travel-frontiers-logo-black.webp"
-          alt="Travel Frontiers"
+        <div
+          role="img"
+          aria-label="Travel Frontiers"
           className={styles.logo}
+          style={{
+            backgroundImage: "url(/travel-frontiers-logo-black.webp)",
+            backgroundPosition: "center",
+            backgroundSize: "contain",
+            backgroundRepeat: "no-repeat",
+          }}
         />
         {primary.map(([id, label, Icon]) => (
           <button

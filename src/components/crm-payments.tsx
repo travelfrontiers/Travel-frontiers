@@ -1,6 +1,9 @@
 "use client";
+import {scheduleCrmRead} from "./crm-read";
+import styles from "./crm-studio-tool.module.css";
 
-import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
+
+import {useCallback,useEffectEvent,useEffect,useRef,useState,type FormEvent} from "react";
 import {addDays,lisbonDay} from "@/lib/crm-calendar";
 import {commissionRulesVersion,roundEuro,suggestTripCommission,tripPrices} from "@/lib/commission";
 import {formatMoney,formatFinanceDate,receiptKinds,receiptMethods,receiptParties,type FinanceDetail,type FinanceSummary,type PaymentSchedule,type Receipt} from "@/lib/crm-finance";
@@ -27,6 +30,7 @@ function useFinanceList(authorizedFetch:AuthorizedFetch,alerts=false) {
   const [error,setError]=useState("");
   useEffect(()=>{
     const controller=new AbortController();
+    const cancel=scheduleCrmRead(()=>{
     setLoading(true);
     setError("");
     authorizedFetch("/api/crm/finance"+(alerts?"?alerts=true":""),{signal:controller.signal})
@@ -37,7 +41,8 @@ function useFinanceList(authorizedFetch:AuthorizedFetch,alerts=false) {
       })
       .catch(cause=>{if(!controller.signal.aborted)setError(cause.message||"Não foi possível carregar os pagamentos.");})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return ()=>controller.abort();
+    });
+    return ()=>{cancel();controller.abort();};
   },[authorizedFetch,alerts]);
   return {trips,loading,error};
 }
@@ -65,7 +70,7 @@ export function CrmPaymentAlerts({authorizedFetch,onOpen}:{authorizedFetch:Autho
   </section>;
 }
 
-function FinanceOverview({authorizedFetch,onOpen}:{authorizedFetch:AuthorizedFetch;onOpen:(id:string)=>void}) {
+function FinanceOverview({authorizedFetch,onOpen,onReceipt}:{onReceipt?:(id:string)=>void;authorizedFetch:AuthorizedFetch;onOpen:(id:string)=>void}) {
   const {trips,loading,error}=useFinanceList(authorizedFetch);
   const [query,setQuery]=useState("");
   const [filter,setFilter]=useState("all");
@@ -79,8 +84,8 @@ function FinanceOverview({authorizedFetch,onOpen}:{authorizedFetch:AuthorizedFet
     return true;
   });
   return <section className="space-y-5">
-    <div><h2 className="text-2xl font-bold">Pagamentos e comissão</h2>
-      <p className="text-sm text-slate-500">Abre uma viagem para gerir as prestações, os recebimentos e o cálculo da comissão.</p></div>
+    <div><h2 className="text-2xl font-bold">Pagamentos</h2>
+      <p className="text-sm text-slate-500">Recebimentos e saldos por reserva.</p></div>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {currencies.map(currency=>{
       const group=trips.filter(trip=>trip.currency===currency&&trip.status!=="cancelled");
@@ -99,14 +104,16 @@ function FinanceOverview({authorizedFetch,onOpen}:{authorizedFetch:AuthorizedFet
       </select></label>
     </div>
     {loading?<p role="status">A carregar pagamentos…</p>:!error&&visible.length===0?<p className={panel+" text-sm text-slate-500"}>{trips.length?"Sem viagens para estes filtros.":"Cria uma viagem em «Viagens e checklist» para começar."}</p>:
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {visible.map(trip=><li key={trip.trip_id}>
-          <button className={panel+" w-full text-left hover:border-orange-300"} onClick={()=>onOpen(trip.trip_id)}>
-            <span className="block font-semibold">{tripLabel(trip)}</span>
-            <span className="mt-2 block text-sm text-slate-500">{trip.archived_at?"Arquivada · ":trip.status==="cancelled"?"Cancelada · ":""}Reserva {formatMoney(trip.total_amount,trip.currency)}</span>
-            <span className="mt-2 block font-semibold text-orange-800">{trip.balance!==null&&trip.balance<0?"Excedente "+formatMoney(-trip.balance,trip.currency):"Em falta "+formatMoney(trip.balance,trip.currency)}</span>
-            {!trip.archived_at&&trip.overdue_amount>0&&trip.status!=="cancelled"&&<span className="text-sm text-red-700">{formatMoney(trip.overdue_amount,trip.currency)} em atraso</span>}
-          </button>
+      <ul className={styles.rows}>
+        {visible.map(t=><li key={t.trip_id} className={styles.record}>
+          <button className="text-left" onClick={()=>onOpen(t.trip_id)}><strong className={styles.name}>{tripLabel(t)}</strong>
+          <small>{t.archived_at?"Arquivada · ":t.status==="cancelled"?"Cancelada · ":""}Reserva {formatMoney(t.total_amount,t.currency)}</small></button>
+          <div><small>Recebido</small>{formatMoney(t.customer_net,t.currency)}</div>
+          <div><small>{Number(t.balance)<0?"Excedente":"Em falta"}</small><strong>{formatMoney(t.balance==null?null:Math.abs(t.balance),t.currency)}</strong>
+          {!t.archived_at&&t.overdue_amount>0&&t.status!=="cancelled"&&<p className="text-xs text-red-700">{formatMoney(t.overdue_amount,t.currency)} em atraso</p>}</div>
+          <div className={styles.actions}>
+          {onReceipt&&!t.archived_at&&t.status!=="cancelled"&&t.total_amount!=null&&<button onClick={()=>onReceipt(t.trip_id)}>Registar pagamento</button>}
+          <button onClick={()=>onOpen(t.trip_id)}>Detalhes</button></div>
         </li>)}
       </ul>}
   </section>;
@@ -135,7 +142,7 @@ function PaymentEditor({editor,detail,busy,onSubmit,onClose}:{editor:Exclude<Edi
   useEffect(()=>{
     if(editor.type!=="receipt"||editor.item||editor.commission)return;
     const form=document.getElementById("receipt-"+detail.summary.trip_id);
-    form?.scrollIntoView({block:"nearest"});
+    form?.scrollIntoView({block:"center"});
     form?.querySelector<HTMLInputElement>('input[name="amount"]')?.focus({preventScroll:true});
   },[editor,detail.summary.trip_id]);
   return <form id={editor.type==="receipt" && !editor.item ? "receipt-"+detail.summary.trip_id : undefined} onSubmit={submit} className={panel+" space-y-4"}>
@@ -206,22 +213,24 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   },[authorizedFetch,tripId]);
   useEffect(()=>{
     const controller=new AbortController();
-    getDetail(controller.signal).catch(cause=>{if(!controller.signal.aborted)setError(cause.message);})
-      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
-    return ()=>controller.abort();
+    const cancel=scheduleCrmRead(()=>getDetail(controller.signal).catch(cause=>{if(!controller.signal.aborted)setError(cause.message);})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);}));
+    return ()=>{cancel();controller.abort();};
   },[getDetail]);
 
+  const handledSchedule=useRef<object|null>(null);
   useEffect(() => {
-    if (!detail || loading || section !== "payments" || !scheduleFocus) return;
+    if (!detail || loading || section !== "payments" || !scheduleFocus || handledSchedule.current===scheduleFocus) return;
+    handledSchedule.current=scheduleFocus;
     const pending = detail.schedule.filter(item => item.amount_remaining > 0).sort((a,b) => a.due_on.localeCompare(b.due_on));
     const payment = scheduleFocus.id ? pending.find(item=>item.id===scheduleFocus.id) : pending.find(item => item.due_on === scheduleFocus.due) ?? pending[0];
     const target = document.getElementById(payment ? "crm-payment-schedule-" + payment.id : "crm-payment-schedule-" + tripId);
     target?.focus({preventScroll:true});target?.scrollIntoView({block:"start"});
-  }, [loading,section,scheduleFocus,tripId]); // Do not jump back after registering a payment.
+  }, [loading,section,scheduleFocus,tripId,detail]); // Do not jump back after registering a payment.
 
   // A shortcut is a one-off request. Keep any editor the user already started.
   const handledReceipt = useRef<object|null>(null);
-  useEffect(() => {
+  const handleReceipt=useEffectEvent(() => {
     if (!receiptFocus || handledReceipt.current===receiptFocus || loading || !detail || section!=="payments") return;
     handledReceipt.current=receiptFocus;
     if (busy || editor) {
@@ -234,7 +243,8 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     }
     setMessage("");
     setEditor({type:"receipt"});
-  }, [loading,section,receiptFocus,detail,busy,editor]);
+  });
+  useEffect(()=>scheduleCrmRead(()=>handleReceipt()), [loading,section,receiptFocus,detail,busy,editor]);
 
   async function mutate(action:string,data:Record<string,unknown>={}) {
     if(!detail||busy) return;
@@ -303,7 +313,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const receiptGroups=([false,true] as const).map(commission=>({commission,items:detail.receipts.filter(item=>item.kind.startsWith("commission_")===commission)}));
   return <section className="space-y-5">
     {back}
-    <div><h2 className="text-2xl font-bold">{tripLabel(summary)}</h2><p className="text-sm text-slate-500">Ficha financeira · {currency}{summary.archived_at?" · Viagem arquivada":summary.status==="cancelled"?" · Viagem cancelada":""}</p></div>
+    <div><h2 className="text-2xl font-bold">{section==="commission"?"Comissão":section==="payments"?"Pagamentos":tripLabel(summary)}</h2><p className="text-sm text-slate-500">Ficha financeira · {currency}{summary.archived_at?" · Viagem arquivada":summary.status==="cancelled"?" · Viagem cancelada":""}</p></div>
     {error&&!inlineEditor&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {message&&<p role="status" className="text-sm text-orange-800">{message}</p>}
     <div hidden={section==="commission"} className="space-y-5">
@@ -434,11 +444,12 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   </section>;
 }
 
-export default function CrmPayments({authorizedFetch,tripId,theme,onOpen,onChanged,onOpenTrip}:{
+export default function CrmPayments({authorizedFetch,tripId,theme,onOpen,onChanged,onOpenTrip,onReceipt}:{
+  onReceipt?:(id:string)=>void;
   authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onOpen:(id:string)=>void;
   onChanged:()=>Promise<void>;onOpenTrip:(id:string)=>void;
 }) {
   return tripId?<FinanceTrip key={tripId} authorizedFetch={authorizedFetch} tripId={tripId} theme={theme}
     onBack={()=>onOpen("")} onOpenTrip={()=>onOpenTrip(tripId)} onChanged={onChanged}/>:
-    <FinanceOverview authorizedFetch={authorizedFetch} onOpen={onOpen}/>;
+    <FinanceOverview onReceipt={onReceipt} authorizedFetch={authorizedFetch} onOpen={onOpen}/>;
 }

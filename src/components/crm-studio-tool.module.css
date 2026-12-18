@@ -149,3 +149,66 @@
 .shade{display:block;position:fixed;inset:0;background:#0005;z-index:22}
 .body :is([id],details,form){scroll-margin-top:60px}
 }
+
+/* Common workspace and records */
+.shell {--crm-canvas:#f6f7f9;--crm-border:#e1e4e9;--crm-muted:#626975;--crm-accent:#a33d12;background:var(--crm-canvas);font-size:15px;line-height:1.5}
+.shell[data-theme=dark]{--crm-accent:#ffbf80}
+.shell .sidebar {background:#17181b;padding:18px 16px;gap:6px}
+.sidebar .logo{height:74px;margin-bottom:20px;object-fit:contain}
+.shell .sidebar>button[aria-current=page]{background:#363437;box-shadow:inset 3px 0 #e1ae65}
+.body :is(h2,h3){letter-spacing:-.025em;line-height:1.25}
+.body h2,.body article[id^="trip-"] header h3 {font-size:clamp(23px,2vw,31px);font-weight:680;letter-spacing:-.04em}
+.body h2+p{margin-top:5px}
+.body [aria-label="Pesquisa global"]{margin-bottom:24px;padding-bottom:15px}
+.body :is(button,input,select,textarea,a)[class*="rounded"]{border-radius:9px}
+.body :is(input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color]),textarea,select){border-color:var(--crm-border);font-size:14px;min-height:40px}
+.body :is(input,textarea,select):focus{outline:2px solid #d59d60;outline-offset:1px}
+.body :is([class~="rounded-2xl"],[class~="rounded-xl"])[class~="bg-white"]{border-color:var(--crm-border);box-shadow:0 2px 6px #10192904;border-radius:14px}
+.body :is(form,fieldset,label,li){min-width:0}
+.body [aria-label="Nova viagem"] h3{font-weight:650;font-size:17px;border-bottom:1px solid var(--crm-border);padding:10px 0}
+.body [aria-label="Nova viagem"]{padding:clamp(16px,2.4vw,36px);gap:18px}
+.body [aria-label="Lista de clientes"] li {padding-block:17px}
+.body [aria-label="Lista de clientes"] li:hover,.rows>li:hover{background:color-mix(in srgb,var(--crm-surface) 94%,#ac966a)}
+.body [aria-label="Vistas de comissões"]{flex-wrap:wrap}
+.body [aria-label^="Resumo de comissões"]>div:first-child,.body[data-view=payments]>section>div.grid:first-of-type>div:first-child{border-inline-start:3px solid #b58249}
+.body [aria-label="Vista de viagens"]{flex-wrap:wrap}
+.body [aria-label="Vista de viagens"] button{min-height:36px;border:0}
+.body [aria-label="Vista de viagens"] button[aria-pressed=true]{background:var(--crm-text);color:var(--crm-surface)}
+.body [aria-label="Vista de viagens"] button:last-child{margin-left:auto}
+.query{margin-bottom:12px}
+.rows,.quick{background:var(--crm-surface);border:1px solid var(--crm-border);border-radius:16px;font-size:14px;overflow-wrap:anywhere;line-height:1.5;font-variant-numeric:tabular-nums;color:var(--crm-text)}
+.rows>li{padding:19px 22px}
+.rows>li+li{border-top:1px solid var(--crm-border)}
+.rows small,.quick small,.quick dt{display:flex;align-items:center;gap:6px;color:var(--crm-muted);font-size:12.5px;margin-bottom:3px}
+.record,.booking{display:grid;grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) minmax(0,.8fr) minmax(160px,1fr);align-items:center;gap:16px}
+.booking{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,.8fr) auto}
+.name {display:block;text-align:left;font-weight:650;letter-spacing:-.015em;font-size:16px;margin-block:3px}
+.name:hover,.record button:hover .name{text-decoration:underline;color:var(--crm-accent)}
+.actions,.next{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.actions{margin-left:auto;justify-content:flex-end}
+.actions :is(button,a),.next,.outline{padding:9px 12px;border-radius:9px;font-size:13px;font-weight:600;line-height:1.4;text-align:left}
+.actions :is(button,a):hover,.outline:hover{background:var(--crm-raised)}
+.actions :first-child,.next{color:var(--crm-accent)}
+.next{background:color-mix(in srgb,var(--crm-accent) 7%,var(--crm-surface))}
+.next:hover{text-decoration:underline}
+.outline{border:1px solid var(--crm-border)}
+.quick{margin:auto;padding:clamp(20px,3vw,38px);width:min(720px,92vw);max-height:85dvh;box-shadow:0 18px 90px #0003}
+.quick::backdrop{background:#12162270;backdrop-filter:blur(3px)}
+.quick dd{font-weight:600}
+.quick .actions{justify-content:flex-start;border-top:1px solid var(--crm-border);padding-top:10px;margin-top:8px}
+.quick .actions:last-child button:first-child{background:var(--crm-text);color:var(--crm-surface)}
+@media(max-width:1050px){
+.record,.booking{grid-template-columns:1.25fr 1fr}
+.rows>li{padding:15px}
+.actions{justify-content:flex-start;margin-left:0}
+.actions :is(button,a),.next,.outline{min-height:42px}
+.outline{justify-self:start}
+}
+@media(max-width:550px){.record,.booking{grid-template-columns:1fr;gap:8px}.body{padding-inline:12px}}
+.body [aria-label="Estado da viagem"]{border-block:1px solid var(--crm-border);padding-block:7px}
+.body [aria-label="Estado da viagem"] button:hover{color:var(--crm-accent)}
+.body [aria-label="Estado da viagem"] strong{font-weight:550}
+.body form[id^="receipt-"]{border:1px solid #c99754;padding:20px;box-shadow:0 6px 24px #99785110}
+.body [aria-label="Calendário"] :is(button,input,select){min-height:36px}
+.body[data-view="commissions"] ul li:hover{background:var(--crm-surface)}
+.body[data-view="commissions"] [aria-label^="Resumo"] dd{font-variant-numeric:tabular-nums}

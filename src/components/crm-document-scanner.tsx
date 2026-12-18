@@ -1,5 +1,6 @@
 "use client";
 
+import {scheduleCrmRead} from "./crm-read";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {authorizeDrive, downloadDriveFile, loadGoogle} from "@/lib/crm-drive-client";
 import {chooseDriveFiles, type DrivePickerConfig} from "@/lib/crm-drive-picker";
@@ -47,7 +48,7 @@ export default function CrmDocumentScanner(props: ScannerProps) {
   useEffect(() => {
     if(!open)return;
     let active=true;
-    setNasSelected([]);setNasFiles([]);setNasError("");
+    const cancel=scheduleCrmRead(()=>{setNasSelected([]);setNasFiles([]);setNasError("");
     void (async()=>{
       const response=await authorizedFetch("/api/crm/nas");
       if(!response.ok)throw Error("Não foi possível consultar a configuração de armazenamento.");
@@ -59,7 +60,8 @@ export default function CrmDocumentScanner(props: ScannerProps) {
       const data=await list.json();
       if(active)setNasFiles((data.files as CrmStoredFile[]).filter(file=>isNasFile(file.drive_file_id)&&Array.from(identityFileTypes).some(type=>type===file.mime_type)));
     })().catch(cause=>{if(active)setNasError(cause.message);});
-    return()=>{active=false;};
+    });
+    return()=>{cancel();active=false;};
   },[open,clientId,authorizedFetch]);
 
   useEffect(() => {

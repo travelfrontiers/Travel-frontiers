@@ -1,4 +1,5 @@
 "use client";
+import {scheduleCrmRead} from "./crm-read";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import {Copy} from "lucide-react";
 import {parseBillingCents,type BillingData} from "@/lib/crm-billing";
@@ -34,8 +35,8 @@ export default function CrmBilling({authorizedFetch,tripId,active}:{authorizedFe
  useEffect(()=>{
   if(!active)return;
   const controller=new AbortController();
-  void load(controller.signal);
-  return ()=>controller.abort();
+  const cancel=scheduleCrmRead(()=>load(controller.signal));
+  return ()=>{cancel();controller.abort();};
  },[active,load]);
  const changes=data?.rows.filter(r=>mustConfirm(r.invoiced,draft[r.id]))??[];
  async function save(e:FormEvent){

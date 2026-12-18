@@ -189,6 +189,8 @@ async function run() {
   ]);
   assert(all("#crm-sidebar button").find(b => b.textContent === "Propostas").closest("[hidden]"));
   await click("Viagens");
+  assert(sel('ul[aria-label="Reservas"]'));
+  await click("Kanban");
   await click(sel('button[aria-label^="Importar por OCR"]'));
   assert(sel("#trip-ocr-trip1").open);
   console.log("Board to OCR OK");
@@ -218,7 +220,8 @@ async function run() {
   assert.equal(d.activeElement.id, "crm-trip-service-s5");
   console.log("14 links, booking draft, exact flight OK");
   await click("← Voltar a Viagens");
-  await click("Lista");
+  assert.equal(all("button").find(b => b.textContent.trim() === "Kanban").getAttribute("aria-pressed"), "true");
+  await click("Lista detalhada");
   await click(sel('button[aria-label^="Registar pagamento"]'));
   let amount = sel("#receipt-trip1 input[name=amount]");
   assert(amount);

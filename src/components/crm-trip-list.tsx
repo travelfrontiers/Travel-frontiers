@@ -12,6 +12,7 @@ export type TripListItem = {
   reference: string;
   flightLocators: string;
   canPay?: boolean;
+  editable?: boolean;
   status: string;
   currency: string;
   total: number | null;

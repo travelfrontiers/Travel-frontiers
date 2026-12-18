@@ -186,3 +186,18 @@
     grid-column: 1/-1;
   }
 }
+
+/* Keep each section one tap away at tablet widths. */
+@media(min-width:768px) and (max-width:1023px){
+  .navigation{position:static;max-height:none;padding:6px 0 12px}
+  .navigation .mobile,.navigation .identity{display:none}
+  .navigation .links[data-expanded]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  .navigation .links>div{display:contents}
+  .navigation .links button[data-primary]{display:flex;background-color:var(--crm-raised);min-height:42px}
+}
+@media(min-width:1024px) and (max-width:1399px){
+  .navigation{top:50px}
+}
+@media(max-width:767px){
+ .navigation{top:46px}
+}

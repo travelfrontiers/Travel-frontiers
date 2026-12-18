@@ -1,11 +1,12 @@
 "use client";
+import {scheduleCrmRead} from "./crm-read";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import {officeInput as input,officeButton as button,officeSecondary as secondary,travelTypeLabels,type AuthorizedFetch,type ChecklistTemplate,type ChecklistItem} from "@/lib/crm-office-types";
 const newItem=():ChecklistItem=>({title:"",anchor:"departure",offset_days:0,phase:"before",sort_order:10});
 type Props={authorizedFetch:AuthorizedFetch;onChanged:()=>Promise<void>};
 export default function CrmChecklistTemplates({authorizedFetch,onChanged}:Props){
  const [templates,setTemplates]=useState<ChecklistTemplate[]>([]),[selected,setSelected]=useState<ChecklistTemplate|null>(null),[editing,setEditing]=useState(false),[items,setItems]=useState<ChecklistItem[]>([newItem()]),[error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
- const load=useCallback(async()=>{setLoading(true);try{const r=await authorizedFetch("/api/crm/checklist-templates"),d=await r.json();if(!r.ok)throw new Error(d.error);setTemplates(d.templates);}catch(c){setError(c instanceof Error?c.message:"Não foi possível carregar os templates.");}finally{setLoading(false);}},[authorizedFetch]);useEffect(()=>{void load();},[load]);
+ const load=useCallback(async()=>{setLoading(true);try{const r=await authorizedFetch("/api/crm/checklist-templates"),d=await r.json();if(!r.ok)throw new Error(d.error);setTemplates(d.templates);}catch(c){setError(c instanceof Error?c.message:"Não foi possível carregar os templates.");}finally{setLoading(false);}},[authorizedFetch]);useEffect(()=>scheduleCrmRead(load),[load]);
  function edit(t:ChecklistTemplate|null){setSelected(t);setItems(t?.items.map(i=>({...i}))||[newItem()]);setEditing(true);setMessage("");setError("");}
  function change(index:number,patch:Partial<ChecklistItem>){setItems(current=>current.map((item,i)=>i===index?{...item,...patch}:item));}
  function move(index:number,step:number){setItems(current=>{const next=[...current];[next[index],next[index+step]]=[next[index+step],next[index]];return next;});}

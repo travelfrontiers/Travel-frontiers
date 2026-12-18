@@ -38,10 +38,10 @@ export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort
   return <section aria-labelledby="crm-commissions-heading" className="min-w-0 space-y-5">
     <header>
       <h2 id="crm-commissions-heading" className="text-2xl font-bold">Comissões</h2>
-      <p className="mt-1 text-sm text-slate-600">Acompanha as comissões por viagem, da previsão à regularização.</p>
+      <p className="mt-1 text-sm text-slate-600">As comissões a receber incluem apenas viagens concluídas.</p>
     </header>
     {status === "ready" && [...totals.entries()].sort(([first], [second]) => first.localeCompare(second)).map(([currency, total]) =>
-      <dl key={currency} aria-label={`Resumo de comissões em ${currency}`} className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <dl key={currency} aria-label={`Resumo de comissões em ${currency}`} className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {([
           ["Comissão total", total.amount],
           ["Recebida", total.received], ["Por receber · concluídas", pending.has(currency)?pending.get(currency)!.remaining:0],
@@ -57,8 +57,8 @@ export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort
       </button>)}
     </nav>
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-end gap-3">
-        <label className="w-full text-sm sm:max-w-sm">Pesquisar comissão
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <strong className="text-sm">{visible.length} {visible.length===1?"reserva":"reservas"}</strong><label className="w-full text-sm sm:max-w-sm"><span className="sr-only">Pesquisar comissão</span>
           <input type="search" className={officeInput} placeholder="Cliente, destino, operador ou localizador"
             value={query} onChange={event => onQuery(event.currentTarget.value)} />
         </label>
@@ -86,7 +86,7 @@ export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort
       </div>
       <ul className="divide-y divide-slate-200">
         {visible.map(({item,amounts}) => <li key={item.id} className={layout + " border-t border-slate-200 p-4"}>
-          <div className="min-w-0 break-words"><strong>{item.destination}</strong>
+          <div className="min-w-0 break-words"><button className="text-left font-semibold hover:underline" onClick={()=>onOpen(item.id)}>{item.destination}</button>
             <p className="text-xs">{item.finance?.status!=="completed"?"Prevista · aguarda conclusão":item.finance.commission_has_discrepancy?"Rever diferença com GupiTravel":hasOpenCommission(item.finance)?"Por receber":"Concluída"}</p>
             {item.finance?.commission_confirmed!=null&&<p className="text-xs">Reserva · prevista {formatMoney(item.finance.commission_expected,item.finance.currency)} · confirmada {formatMoney(item.finance.commission_confirmed,item.finance.currency)}</p>}<p className="text-sm">{[item.reference, item.client].filter(Boolean).join(" · ")}</p></div>
           <div className="my-3 grid grid-cols-3 gap-2 md:contents">
@@ -96,7 +96,7 @@ export default function CrmCommissionWorkspace({ items, tab, onTab, sort, onSort
             </div>)}
           </div>
           <button type="button" className={officeSecondary + " justify-self-end"} onClick={() => onOpen(item.id)}
-            aria-label={`Abrir comissões da viagem ${item.reference || item.destination}`}>Abrir</button>
+            aria-label={`Abrir comissões da viagem ${item.reference || item.destination}`}>Rever</button>
         </li>)}
       </ul>
     </div> : <p className="text-sm">Sem comissões nesta vista.</p>)}

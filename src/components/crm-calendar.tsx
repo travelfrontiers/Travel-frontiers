@@ -1,4 +1,5 @@
 "use client";
+import {scheduleCrmRead} from "./crm-read";
 import {useEffect,useState} from "react";
 import {addDays,calendarDays,calendarKinds,lisbonDay} from "@/lib/crm-calendar";
 import {officeInput as input,officeSecondary as secondary,officeButton as button,type AuthorizedFetch,type CalendarEntry,type OfficeClient,type OpenTarget} from "@/lib/crm-office-types";
@@ -6,7 +7,7 @@ const tones:Record<CalendarEntry["kind"],string>={departure:"border-blue-300 bg-
 export default function CrmCalendar({authorizedFetch,clients,onOpen,initialKind="",initialDay=""}:{authorizedFetch:AuthorizedFetch;clients:OfficeClient[];onOpen:(target:OpenTarget)=>void;initialKind?:string;initialDay?:string}){
  const [anchor,setAnchor]=useState(()=>initialDay||lisbonDay(new Date().toISOString())),[mode,setMode]=useState<"month"|"week">("month"),[entries,setEntries]=useState<CalendarEntry[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[kind,setKind]=useState(initialKind),[client,setClient]=useState(""),[query,setQuery]=useState(""),[hideDone,setHideDone]=useState(true),[selected,setSelected]=useState("");
  const days=calendarDays(anchor,mode),from=days[0],to=days[days.length-1];
- useEffect(()=>{let active=true;setLoading(true);setError("");authorizedFetch("/api/crm/calendar?"+new URLSearchParams({from,to})).then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error);if(active)setEntries(data.entries);}).catch(c=>{if(active)setError(c.message||"Não foi possível carregar o calendário.");}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[authorizedFetch,from,to]);
+ useEffect(()=>{let active=true;const cancel=scheduleCrmRead(()=>{setLoading(true);setError("");authorizedFetch("/api/crm/calendar?"+new URLSearchParams({from,to})).then(async r=>{const data=await r.json();if(!r.ok)throw new Error(data.error);if(active)setEntries(data.entries);}).catch(c=>{if(active)setError(c.message||"Não foi possível carregar o calendário.");}).finally(()=>{if(active)setLoading(false);});});return()=>{cancel();active=false;};},[authorizedFetch,from,to]);
  const visible=entries.filter(e=>(!kind||e.kind===kind)&&(!client||e.clientIds.includes(client))&&(!hideDone||!e.done)&&(!query||((e.title+" "+e.detail).toLocaleLowerCase("pt-PT").includes(query.toLocaleLowerCase("pt-PT")))));
  function move(direction:number){if(mode==="week")setAnchor(addDays(anchor,direction*7));else{const d=new Date(anchor+"T12:00:00Z");d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+direction);setAnchor(d.toISOString().slice(0,10));}setSelected("");}
  const label=new Intl.DateTimeFormat("pt-PT",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(anchor+"T12:00:00Z"));

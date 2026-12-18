@@ -1,4 +1,5 @@
 "use client";
+import {scheduleCrmRead} from "./crm-read";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
 import {officeInput as input,officeButton as button,officeSecondary as secondary,type AuthorizedFetch,type EntityContext,type OpenTarget} from "@/lib/crm-office-types";
 type Activity={id:string;created_at:string;entity_type:string;entity_id:string;client_id:string|null;trip_id:string|null;lead_id:string|null;proposal_id:string|null;actor:string;action:string;label:string;changed_fields:string[];details:Record<string,unknown>};
@@ -11,7 +12,7 @@ export default function CrmActivity({authorizedFetch,context,onOpen}:{authorized
  const [incomplete,setIncomplete]=useState(false);
  const type=context?.type,id=context?.id;
  const load=useCallback(async()=>{setLoading(true);setError("");try{const q=new URLSearchParams({timeline:type==="trip"?"1":"0",offset:String(offset),q:query,entity_type:entity,action,after,hide_system:String(hide)});if(type&&id)q.set(type+"_id",id);const r=await authorizedFetch("/api/crm/activity?"+q),d=await r.json();if(!r.ok)throw new Error(d.error);setItems(d.events);setCount(d.total);setIncomplete(Boolean(d.incomplete));}catch(c){setError(c instanceof Error?c.message:"Não foi possível carregar o histórico.");}finally{setLoading(false);}},[authorizedFetch,offset,query,entity,action,after,hide,type,id]);
- useEffect(()=>{void load();},[load]);
+ useEffect(()=>scheduleCrmRead(load),[load]);
  async function note(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!context)return;const form=e.currentTarget;setBusy(true);setError("");try{const r=await authorizedFetch("/api/crm/activity",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({entity_type:context.type,entity_id:context.id,note:new FormData(form).get("note")})}),d=await r.json();if(!r.ok)throw new Error(d.error);form.reset();await load();}catch(c){setError(c instanceof Error?c.message:"Não foi possível guardar a nota.");}finally{setBusy(false);}}
  function target(a:Activity):OpenTarget|null{if(a.entity_type==="email"&&a.trip_id)return {type:"trip",id:a.trip_id,tripTab:"communications"};if(a.proposal_id)return{type:"proposal",id:a.proposal_id};if(a.trip_id)return{type:"trip",id:a.trip_id,finance:a.entity_type==="payment",...(a.entity_type==="task"&&a.action!=="delete"?{taskId:a.entity_id}:{})};if(a.lead_id)return{type:"lead",id:a.lead_id};if(a.client_id)return{type:"client",id:a.client_id};return null;}
  return <section className="space-y-5"><div><h2 className="text-2xl font-bold">Histórico{context?.label?" · "+context.label:""}</h2><p className="text-sm text-slate-500">Alterações, estados e notas desde a ativação deste histórico. Os valores pessoais anteriores não são copiados.</p></div>

@@ -1,5 +1,6 @@
 "use client";
 
+import {scheduleCrmRead} from "./crm-read";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { emailAttachmentLabels, fillEmailTemplate, missingEmailFields, type EmailAttachmentRole, type EmailScope, type EmailTemplateKey } from "@/lib/crm-email-templates";
 import { emailSignatureImage, emailSignatureName, quoteBodyWithLinks, quoteDocumentItems, type QuoteDocumentLinks } from "@/lib/crm-email-signature";
@@ -50,12 +51,12 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
   }, [authorizedFetch, scope, id, version]);
 
   useEffect(() => {
-    if (open && !shortcut) void load().catch(cause => setError(cause.message));
+    if (open && !shortcut) return scheduleCrmRead(()=>load().catch(cause => setError(cause.message)));
   }, [open, load, recipientRevision, shortcut]);
   const nasDocument = Boolean(data?.context.driveId && isNasFile(data.context.driveId));
   const canDownload = Boolean(data?.context.driveId && (nasDocument || data.driveClientId));
   useEffect(() => {
-    if (nasDocument) {setDriveReady(true); return;}
+    if (nasDocument) return;
     if (canDownload) void loadGoogle().then(() => setDriveReady(true), () => setDriveReady(false));
   }, [canDownload,nasDocument]);
 
@@ -232,7 +233,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
                   onChange={event => setAttachments(current => ({ ...current, [role]: Array.from(event.target.files || []) }))} />
               </label>
               {attachments[role]?.length ? <p className="break-all text-xs">{attachments[role]?.map(file => file.name).join(", ")} <button type="button" className="underline" onClick={() => setAttachments(current => ({ ...current, [role]: [] }))}>Retirar</button></p> : null}
-              {role === "quote" && canDownload && <button type="button" className="text-sm underline" disabled={!driveReady || busy} onClick={() => void run(async () => {
+              {role === "quote" && canDownload && <button type="button" className="text-sm underline" disabled={(!nasDocument && !driveReady) || busy} onClick={() => void run(async () => {
                 const file = nasDocument ? await downloadNasFile(authorizedFetch,data!.context.driveId!,3_800_000) : await downloadCrmDrivePdf(data!.driveClientId!, data!.context.driveId!, data!.context.driveFileName || "Proposta.pdf");
                 if(file.type!=="application/pdf")throw Error("Escolhe um PDF.");
                 setAttachments(current => ({ ...current, quote: [file] }));

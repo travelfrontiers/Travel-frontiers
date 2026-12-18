@@ -61,9 +61,11 @@ export default function CrmNewClientForm({ saving, onSave, authorizedFetch }: {
           </fieldset>}
         </div>
       </div>
+      <h4 className="sm:col-span-2 border-t border-slate-200 pt-3 font-semibold">Contactos</h4>
       <label className={field}>Email<input name="email" type="email" maxLength={254} autoComplete="email" className={officeInput} /></label>
       <label className={field}>Telefone<input name="phone" type="tel" maxLength={40} autoComplete="tel" className={officeInput} /></label>
       <label className={field}>Idioma<select name="language" defaultValue="pt" className={officeInput}><option value="pt">Português</option><option value="en">English</option><option value="fr">Français</option></select></label>
+      <h4 className="sm:col-span-2 border-t border-slate-200 pt-3 font-semibold">Faturação</h4>
       <CrmClientBillingFields inputClass={officeInput} labelClass={field} />
       <label className={field + " sm:col-span-2"}>Notas internas<textarea name="internal_notes" rows={3} maxLength={4000} className={officeInput} placeholder="Preferências ou notas úteis sobre o cliente" /></label>
       <div className="flex justify-end sm:col-span-2">
