@@ -69,7 +69,7 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
     </header>
     {!summary ? <p role="status" className="text-sm text-slate-600">{loading ? "A carregar o painel de negócio…" : <>Não foi possível carregar os indicadores. <button type="button" className="font-semibold underline" onClick={onRetry}>Tentar novamente</button></>}</p> :
       <>
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
           <div className="min-w-0 rounded-xl bg-orange-50 p-2.5 sm:p-3">
             <p className="text-xs font-semibold">Vendas confirmadas</p>
             <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.sales} missing={summary.missingAmounts}/></p>
