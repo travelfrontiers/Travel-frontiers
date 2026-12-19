@@ -2,26 +2,9 @@
 import { scheduleCrmRead } from "./crm-read";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import styles from "./crm-account.module.css";
-import {
-  customerReceipt,
-  travelers,
-  payableCents,
-  validQuotas,
-} from "@/lib/crm-payment-split";
-import {
-  Copy,
-  CalendarDays,
-  ArrowDownLeft,
-  Plus,
-  RefreshCw,
-} from "lucide-react";
+import { Copy, RefreshCw } from "lucide-react";
 import { parseBillingCents, type BillingData } from "@/lib/crm-billing";
-import {
-  formatMoney,
-  formatFinanceDate,
-  receiptMethods,
-  type FinanceDetail,
-} from "@/lib/crm-finance";
+import { formatMoney, type FinanceDetail } from "@/lib/crm-finance";
 import { officeButton, type AuthorizedFetch } from "@/lib/crm-office-types";
 
 const billingValue = (cents: number | null) =>
@@ -36,8 +19,6 @@ type Props = {
   detail: FinanceDetail;
   editing: boolean;
   manage: (id: string) => void;
-  onSchedule?: () => void;
-  onPay: (id: string, balance: number | null) => void;
   onReload: () => Promise<void>;
 };
 export default function CrmBilling({
@@ -47,8 +28,6 @@ export default function CrmBilling({
   detail,
   editing,
   manage,
-  onSchedule,
-  onPay,
   onReload,
 }: Props) {
   const [data, setData] = useState<BillingData | null>(null);
@@ -170,26 +149,13 @@ export default function CrmBilling({
       );
     }
   }
-  const ids = travelers(detail),
-    settings = detail.split_settings;
+  const settings = detail.split_settings;
   const synced =
     data?.financeVersion === detail.summary.version &&
     data?.splitRevision === settings?.revision &&
     data?.currency === detail.summary.currency;
-  const quotas =
-    synced &&
-    settings &&
-    validQuotas(settings.quotas, ids, payableCents(detail))
-      ? settings.quotas
-      : null;
   const currency = detail.summary.currency;
   const money = (n: number) => formatMoney(n / 100, currency);
-  const receipts = detail.receipts
-    .filter(customerReceipt)
-    .sort((a, b) => b.paid_on.localeCompare(a.paid_on));
-  const dates = detail.schedule
-    .filter((i) => i.amount_remaining > 0)
-    .sort((a, b) => a.due_on.localeCompare(b.due_on));
   const blocked =
     !!data &&
     (data.unassigned > 0 ||
@@ -198,16 +164,13 @@ export default function CrmBilling({
       ));
   const locked = editing || loading || saving;
   return (
-    <section className={styles.sheet} aria-label="Pagamentos e faturação">
+    <section className={styles.sheet} aria-label="Faturação por cliente">
       <header>
-        <h3>Pagamentos e faturação</h3>
+        <h3>Faturação por cliente</h3>
         <div>
-          <button type="button" onClick={() => manage(tripId + "-allocation")}>
-            Divisão por viajante
-          </button>
           <button
             type="button"
-            aria-label="Atualizar pagamentos e faturação"
+            aria-label="Atualizar faturação"
             disabled={locked}
             onClick={() => {
               void onReload();
@@ -228,7 +191,13 @@ export default function CrmBilling({
           {data.unassigned > 0 && (
             <p role="alert">
               {money(data.unassigned)} sem cliente identificado. Revê a divisão
-              antes de faturar.
+              antes de faturar.{" "}
+              <button
+                type="button"
+                onClick={() => manage(tripId + "-allocation")}
+              >
+                Rever pagamentos
+              </button>
             </p>
           )}
           {!synced && (
@@ -237,29 +206,17 @@ export default function CrmBilling({
               saldos.
             </p>
           )}
-          {synced && !quotas && data.rows.length > 0 && (
-            <p>
-              Não há quotas válidas para este total. Consulta a divisão por
-              viajante.
-            </p>
-          )}
           {!data.rows.length ? (
             <p>Sem clientes associados.</p>
           ) : (
             <form onSubmit={save}>
               <div className={styles.columns} aria-hidden="true">
-                <span>Viajante</span>
-                <span>Quota</span>
-                <span>Pago</span>
-                <span>Em falta</span>
+                <span>Cliente</span>
+                <span>Recebido</span>
                 <span>Já faturado</span>
                 <span>Por faturar</span>
-                <span />
               </div>
               {data.rows.map((r) => {
-                const quota = quotas?.[r.id];
-                const balance =
-                  quota == null || data.unassigned > 0 ? null : quota - r.paid;
                 const changed = mustConfirm(r.invoiced, draft[r.id]);
                 return (
                   <div
@@ -277,24 +234,10 @@ export default function CrmBilling({
                         <small>Rever valores</small>
                       )}
                     </strong>
-                    <span data-label="Quota">
-                      <span className="sr-only">Quota </span>
-                      {quota == null ? "—" : money(quota)}
-                    </span>
-                    <span data-label="Pago">
-                      <span className="sr-only">Pago </span>
+                    <span data-label="Recebido">
+                      <span className="sr-only">Recebido </span>
                       {money(r.paid)}
                     </span>
-                    <b data-label="Em falta">
-                      <span className="sr-only">Em falta </span>
-                      {balance == null
-                        ? "—"
-                        : balance === 0
-                          ? "Liquidado"
-                          : balance < 0
-                            ? money(-balance) + " a mais"
-                            : money(balance)}
-                    </b>
                     <label data-label="Já faturado">
                       <input
                         inputMode="decimal"
@@ -316,20 +259,6 @@ export default function CrmBilling({
                         ? "Confirmar"
                         : money(r.pending)}
                     </span>
-                    {!data.archived &&
-                      detail.summary.total_amount != null &&
-                      settings &&
-                      ids.includes(r.id) && (
-                        <button
-                          type="button"
-                          aria-label={"Registar pagamento de " + r.name}
-                          title={"Registar pagamento de " + r.name}
-                          disabled={locked || !synced}
-                          onClick={() => onPay(r.id, balance)}
-                        >
-                          <Plus size={16} />
-                        </button>
-                      )}
                   </div>
                 );
               })}
@@ -386,69 +315,6 @@ export default function CrmBilling({
         </>
       )}
       {message && <p role="status">{message}</p>}
-      <div className={styles.history}>
-        <section>
-          <header>
-            <h4>
-              <ArrowDownLeft size={16} />
-              Recebimentos
-            </h4>
-            <button type="button" onClick={() => manage(tripId + "-receipts")}>
-              Ver movimentos
-            </button>
-          </header>
-          {!receipts.length && <p>Sem movimentos.</p>}
-          {receipts.slice(0, 3).map((r) => (
-            <div key={r.id}>
-              <time>{formatFinanceDate(r.paid_on)}</time>
-              <span>
-                {r.kind === "customer_refund"
-                  ? "Reembolso"
-                  : detail.traveler_names?.[r.payer_id ?? ""] ||
-                    receiptMethods[r.method]}
-              </span>
-              <strong>
-                {formatMoney(
-                  r.kind === "customer_refund" ? -r.amount : r.amount,
-                  currency,
-                )}
-              </strong>
-            </div>
-          ))}
-        </section>
-        <section>
-          <header>
-            <h4>
-              <CalendarDays size={15} />A vencer
-            </h4>
-            {onSchedule && (
-              <button type="button" disabled={locked} onClick={onSchedule}>
-                + Agendar
-              </button>
-            )}
-          </header>
-          {!dates.length && <p>Sem prestações pendentes.</p>}
-          {dates.slice(0, 3).map((d) => (
-            <button
-              type="button"
-              key={d.id}
-              onClick={() => manage("crm-payment-schedule-" + d.id)}
-            >
-              <time>{formatFinanceDate(d.due_on)}</time>
-              <span>{d.label}</span>
-              <strong>{formatMoney(d.amount_remaining, currency)}</strong>
-            </button>
-          ))}
-          {dates.length > 3 && (
-            <button
-              type="button"
-              onClick={() => manage("crm-payment-schedule-" + tripId)}
-            >
-              Ver todos os prazos
-            </button>
-          )}
-        </section>
-      </div>
     </section>
   );
 }

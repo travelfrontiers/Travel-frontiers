@@ -10,10 +10,10 @@ type HistoryPage={revisions:HistoryRevision[];nextOffset:number|null;names:Recor
 const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).map(([id,cents])=>[id,(cents/100).toFixed(2)]));
 
 type ScheduleRemainder = {balance:number; earliest?:string; save:(date:string)=>Promise<void>};
-export function PaymentSplit({onSettings,detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy,activePayer,paymentEditor,onRefresh}:{
+export function PaymentSplit({onSettings,detail:parent,authorizedFetch,onPay,scheduleRemainder,busy:financeBusy,activePayer,paymentEditor,onRefresh}:{
   onSettings?:(settings:SplitSettings)=>void;
   detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string,balanceCents:number|null)=>void;
-  scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;activePayer?:string;paymentEditor?:ReactNode;onRefresh:()=>Promise<void>;
+  scheduleRemainder?:ScheduleRemainder;busy:boolean;activePayer?:string;paymentEditor?:ReactNode;onRefresh:()=>Promise<void>;
 }) {
   const [open,setOpen]=useState(false);
   const [deadline,setDeadline]=useState("");
@@ -116,11 +116,7 @@ export function PaymentSplit({onSettings,detail:parent,authorizedFetch,onPay,sch
     <TravellerPrices key={revision+":"+ids.join(",")} ids={ids} name={name} money={money} total={total} saved={saved} plan={settings.prices} busy={editBlocked} onSave={pricesSave}/>
 
     {staleSettings&&<p role="status" className="text-xs text-slate-500">A atualizar atribuições…</p>}
-    <div className="grid gap-2 sm:grid-cols-3">
-      <div className="rounded-lg border p-3"><p className="text-xs text-slate-500">Recebido na reserva</p><p className="text-lg font-bold tabular-nums">{money(ledgerPaid)}</p></div>
-      <div className="rounded-lg border p-3"><p className="text-xs text-slate-500">Saldo da reserva</p><p className="text-lg font-bold tabular-nums">{ledgerBalance==null?"—":money(ledgerBalance)}</p></div>
-      <div className="rounded-lg border p-3"><p className="text-xs text-slate-500">Próximo prazo{nextPayment?" · "+formatFinanceDate(nextPayment.due_on):""}</p><p className="text-lg font-bold tabular-nums">{nextPayment?money(Math.round(nextPayment.amount_remaining*100)):"Sem prazo pendente"}</p>{withoutDeadline!=null&&withoutDeadline>0&&<p className="text-xs text-orange-700">{money(withoutDeadline)} sem prazo</p>}</div>
-    </div>
+    {withoutDeadline!=null&&withoutDeadline>0&&<p className="text-xs text-orange-700">{money(withoutDeadline)} sem prazo</p>}
     {mismatch && <div role="alert" className="rounded-lg border border-amber-500 px-3 py-2 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><span><strong>Quotas preservadas · diferença {money(total-quotaTotal)}</strong>{!sameTravelers&&" · Viajantes alterados"}</span><button className="underline font-semibold" type="button" disabled={editBlocked} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Rever diferença</button></div><p>Reserva {money(total)} · quotas {money(quotaTotal)}. Saldos individuais provisórios; nenhum valor foi redistribuído.</p></div>}
     {(pending>0||unallocated!==0) && <p className="text-sm font-semibold">{pending} movimento(s) por atribuir · Diferença entre recebido e atribuído: {money(unallocated)}. A coluna «Já pago» inclui os valores atribuídos.</p>}
     <div className="overflow-x-auto"><table className="w-full text-left text-sm tabular-nums">
@@ -131,7 +127,7 @@ export function PaymentSplit({onSettings,detail:parent,authorizedFetch,onPay,sch
         </span>}{!current && <span className="block text-xs">Viajante da divisão guardada ({id.slice(0,8)})</span>}</th>
         <td className="whitespace-nowrap p-2 text-right">{hasQuota?money(quotas[id]):"—"}</td><td className="whitespace-nowrap p-2 text-right">{current?money(paid[id]):"—"}</td>
         <td className={"whitespace-nowrap p-2 text-right font-semibold "+(balance===0?"text-emerald-600":balance!=null&&balance>0?"text-orange-700":"")}>{balance==null?"—":balance===0?"Liquidado":balance<0?money(-balance)+" a mais":money(balance)}</td>
-        <td className="p-2 text-right">{current&&<button type="button" disabled={financeBusy||staleSettings} aria-expanded={activePayer===id} className={officeSecondary+" whitespace-nowrap"} onClick={()=>onPay(id,balance)}>{activePayer===id?"Fechar":balance===0?"Registar outro":"+ Pagamento"}</button>}</td></tr>
+        <td className="p-2 text-right">{current&&<button type="button" aria-label={(activePayer===id?"Fechar pagamento de ":"Registar pagamento de ")+name(id)} disabled={editBlocked||!!detail.summary.archived_at||detail.summary.status==="cancelled"} aria-expanded={activePayer===id} className={officeSecondary+" whitespace-nowrap"} onClick={()=>onPay(id,pending||unallocated||mismatch?null:balance)}>{activePayer===id?"Fechar":balance===0?"Registar outro":"+ Pagamento"}</button>}</td></tr>
         {current&&activePayer===id&&paymentEditor&&<tr><td colSpan={5} className="py-2">{paymentEditor}</td></tr>}</Fragment>;})}</tbody>
       <tfoot><tr className="border-t border-slate-200 font-bold"><th>{mismatch?"Total quotas":"Total"}</th>{[saved?quotaTotal:null,paidTotal,sameTravelers?quotaTotal-paidTotal:null].map((v,i)=><td key={i} className="whitespace-nowrap p-2 text-right">{v==null?"—":money(v)}</td>)}<td/></tr></tfoot>
     </table></div>

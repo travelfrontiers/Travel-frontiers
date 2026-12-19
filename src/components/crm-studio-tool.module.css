@@ -217,7 +217,7 @@
 .body .uploadInvoice:not([open]){display:none}
 .body .uploadInvoice[open]{border:1px solid var(--crm-border);border-radius:12px;padding:12px}
 .uploadInvoice summary{cursor:pointer;font-weight:600;color:var(--crm-accent)}
-.body article[id^="trip-"] [aria-label="Pagamentos e faturação"] h3{font-size:17px;letter-spacing:-.02em}
+.body article[id^="trip-"] [aria-label="Faturação por cliente"] h3{font-size:17px;letter-spacing:-.02em}
 .body article[id^="trip-"] [aria-label="Faturas da viagem"] h3{font-size:16px;letter-spacing:-.02em}
 .body [aria-label="Faturas da viagem"] ul>li{border-radius:0;border-width:1px 0 0;padding-inline:0}
 .body [aria-label="Faturas da viagem"] button{min-height:33px;padding:5px 9px}

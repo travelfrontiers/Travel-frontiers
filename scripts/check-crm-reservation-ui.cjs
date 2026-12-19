@@ -123,8 +123,8 @@ const detail = {
   adults: 4,
   traveler_count: 4,
   traveler_names: { c1: "Bruno" },
-  receipts: [],
-  schedule: [],
+  receipts: trip.client_ids.map((payer_id,i)=>({id:"r"+i, payer_id, amount:500, kind:"customer_payment", paid_on:"2027-03-01", method:"transfer", received_by:"agency"})),
+  schedule: [{ id:"due1", label:"Última prestação", amount_remaining:2260, amount:2260, due_on:"2027-04-04" }],
   files: [],
   discounts: [],
   reviews: [],
@@ -204,7 +204,13 @@ async function run() {
   const tab = (t) => sel('.ui_links button[aria-label="' + t + '"]');
   await click(tab("Resumo"));
   assert.equal(all(".ui_links button").length, 14);
-  assert(sel('[aria-label="Pagamentos e faturação"]'));
+  assert(!requests.some(([url]) => url.includes("billing=1") || url.includes("/invoices?")));
+  assert(!sel('[aria-label="Faturação por cliente"]'));
+  const due = sel('[aria-label="Pagamentos a vencer"] > button');
+  assert(due.textContent.includes("Última prestação"));
+  await click(due);
+  assert.equal(d.activeElement.id, "crm-payment-schedule-due1");
+  assert(!sel('[aria-label="Faturação por cliente"]'));
   await click(sel('button[aria-label="Registar pagamento de Bruno"]'));
   const individualAmount = sel('input[name=amount]');
   assert.equal(individualAmount.value, "465.00");
@@ -212,6 +218,8 @@ async function run() {
   assert(sel('header a[href="/admin/roteiros?viagem=trip1"]'));
   await click("Adicionar fatura");
   assert(sel("#add-invoice-trip1").open);
+  assert(sel('[aria-label="Faturação por cliente"]'));
+  assert(sel('button[aria-label="Registar pagamento de Bruno"]').closest("[hidden]"));
   assert(sel('#add-invoice-trip1 input[type=file]'));
   await click(tab("Resumo"));
   await click("Registar pagamento");

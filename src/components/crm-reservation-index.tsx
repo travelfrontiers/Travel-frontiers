@@ -135,18 +135,6 @@ export default function CrmReservationIndex({
                 ["Total", money(current, current.total)],
                 ["Recebido", money(current, current.finance?.customer_net)],
                 ["Saldo", money(current, current.finance?.balance)],
-                [
-                  "Comissão prevista",
-                  money(current, current.finance?.commission_expected),
-                ],
-                [
-                  "Comissão recebida",
-                  money(current, current.finance?.commission_net),
-                ],
-                [
-                  "Por receber",
-                  money(current, current.finance?.commission_to_receive),
-                ],
               ].map(([key, value]) => (
                 <div key={key}>
                   <dt>{key}</dt>
