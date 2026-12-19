@@ -16,6 +16,8 @@ Object.assign(global, {
   requestAnimationFrame: w.requestAnimationFrame.bind(w),
   cancelAnimationFrame: w.cancelAnimationFrame.bind(w),
   HTMLElement: w.HTMLElement,
+  HTMLInputElement: w.HTMLInputElement,
+  HTMLButtonElement: w.HTMLButtonElement,
   HTMLDetailsElement: w.HTMLDetailsElement,
   Element: w.Element,
   localStorage: w.localStorage,
@@ -195,8 +197,25 @@ async function run() {
     "Início", "Pedidos", "Viagens", "Clientes", "Financeiro", "Mais",
   ]);
   assert(all("#crm-sidebar button").find(b => b.textContent === "Propostas").closest("[hidden]"));
+  const search = sel('#crm-sidebar [aria-label="Pesquisa global"]');
+  assert(!sel("#crm-global-search"));
+  await click(search);
+  assert.equal(d.activeElement, sel("#crm-global-search"));
+  await React.act(async () => d.dispatchEvent(new w.KeyboardEvent("keydown", {key:"Escape", bubbles:true})));
+  assert.equal(d.activeElement, search);
+  assert(!sel("#crm-global-search"));
+  await React.act(async () => w.dispatchEvent(new w.KeyboardEvent("keydown", {key:"k", metaKey:true})));
+  assert(sel("#crm-global-search"));
   await click("Viagens");
+  assert(!sel("#crm-global-search"));
   assert(sel('ul[aria-label="Reservas"]'));
+  await click(sel('button[aria-label="Recolher menu"]'));
+  await click("Clientes");
+  assert(sel('#crm-content[data-view="clients"]'));
+  await click("Viagens");
+  assert(sel('button[aria-label="Expandir menu"]'));
+  await click(sel('button[aria-label="Expandir menu"]'));
+  console.log("Search, shortcut, Escape and one-click navigation OK");
   await click("Kanban");
   await click(sel('button[aria-label^="Importar por OCR"]'));
   assert(sel("#trip-ocr-trip1").open);

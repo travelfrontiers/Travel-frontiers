@@ -257,16 +257,6 @@ export default function CrmStudioTool() {
   const [editingLeadId, setEditingLeadId] = useState("");
   const [showArchivedTrips, setShowArchivedTrips] = useState(false);
   const [search, setSearch] = useState("");
-  const [globalSearch,setGlobalSearch]=useState("");
-  useEffect(()=>{
-    function focusSearch(e:KeyboardEvent){
-      if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=="k"||e.altKey||e.shiftKey||document.querySelector('dialog[open],[aria-modal="true"]'))return;
-      const field=document.getElementById("crm-global-search");
-      if(field instanceof HTMLInputElement){e.preventDefault();field.focus();field.select();}
-    }
-    window.addEventListener("keydown",focusSearch);
-    return ()=>window.removeEventListener("keydown",focusSearch);
-  },[]);
   const [workData,setWorkData]=useState<DashboardData|null>(null);
   const [workLoading,setWorkLoading]=useState(true);
   const [clientSearch, setClientSearch] = useState("");
@@ -1344,40 +1334,46 @@ export default function CrmStudioTool() {
           </div>;
 
   const searchNormalize=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
-  const searchTerm=searchNormalize(globalSearch);
-  const searchResults=searchTerm.length>=2?[
-    ...trips.map(trip=>({type:"trip" as const,id:trip.id,title:trip.destination||"Viagem",detail:[trip.reference,tripClientName(trip,clients,leads),trip.archived_at?"Arquivada":null].filter(Boolean).join(" · "),extra:[trip.extra_references,flightLocatorSummary(trip.services),...clients.filter(c=>trip.client_ids?.includes(c.id)||c.id===trip.client_id).map(c=>c.full_name)].filter(Boolean).join(" ")})),
-    ...clients.map(client=>({type:"client" as const,id:client.id,title:client.full_name,detail:client.email||client.phone||"",extra:client.phone||""})),
-    ...leads.map(lead=>({type:"lead" as const,id:lead.id,title:lead.full_name,detail:[lead.destination,lead.email,lead.archived_at?"Arquivado":null].filter(Boolean).join(" · "),extra:lead.phone||""}))
-  ].filter(item=>searchTerm.split(/\s+/).every(word=>searchNormalize(item.title+" "+item.detail+" "+item.extra).includes(word))).sort((a,b)=>Number(searchNormalize(b.detail).startsWith(searchTerm))-Number(searchNormalize(a.detail).startsWith(searchTerm))):[];
+  function searchWorkspace(query:string){
+    const searchTerm=searchNormalize(query);
+    return searchTerm.length>=2?[
+      ...trips.map(trip=>({type:"trip" as const,id:trip.id,title:trip.destination||"Viagem",detail:[trip.reference,tripClientName(trip,clients,leads),trip.archived_at?"Arquivada":null].filter(Boolean).join(" · "),extra:[trip.extra_references,flightLocatorSummary(trip.services),...clients.filter(c=>trip.client_ids?.includes(c.id)||c.id===trip.client_id).map(c=>c.full_name)].filter(Boolean).join(" ")})),
+      ...clients.map(client=>({type:"client" as const,id:client.id,title:client.full_name,detail:client.email||client.phone||"",extra:client.phone||""})),
+      ...leads.map(lead=>({type:"lead" as const,id:lead.id,title:lead.full_name,detail:[lead.destination,lead.email,lead.archived_at?"Arquivado":null].filter(Boolean).join(" · "),extra:lead.phone||""}))
+    ].filter(item=>searchTerm.split(/\s+/).every(word=>searchNormalize(item.title+" "+item.detail+" "+item.extra).includes(word))).sort((a,b)=>Number(searchNormalize(b.detail).startsWith(searchTerm))-Number(searchNormalize(a.detail).startsWith(searchTerm))):[];
+  }
   return (
     <main data-theme={theme} className={`${styles.root} ${styles.shell} min-h-screen bg-slate-50 text-slate-900`}>
-        <CrmWorkspaceNavigation view={view} onNavigate={next => {
-          if (next === "trips") setTripLayout("compact");
-          if (next === "pipeline") setLeadBoard(false);
-          if (next === "activity") setActivityContext(null);
-          if (next === "proposals") { setProposalId(""); setProposalStatusFilter(""); setProposalTripId(""); setProposalContext(null); }
-          if (next === "calendar") { setCalendarKind(""); setCalendarDay(""); }
-          goToView(next);
-        }}>
+        <CrmWorkspaceNavigation view={view} ready={Boolean(token)&&!loading}
+          search={searchWorkspace}
+          onResult={item=>{
+            if(item.type==="lead")goToView("pipeline");
+            if(item.type==="client")setEditingClientId(null);
+            openTarget({type:item.type,id:item.id});
+          }}
+          onCreate={action=>{
+            switch(action){
+              case "lead":setShowArchivedLeads(false);setShowLeadForm(true);goToView("pipeline");break;
+              case "client":setShowClientForm(true);goToView("clients");break;
+              case "trip":case "import":setShowArchivedTrips(false);setShowPdfImport(action==="import");setShowTripForm(action==="trip");goToView("trips");break;
+              case "payment":openFinance("");break;
+            }
+          }}
+          onNavigate={next => {
+            if (next === "trips") setTripLayout("compact");
+            if (next === "pipeline") setLeadBoard(false);
+            if (next === "activity") setActivityContext(null);
+            if (next === "proposals") { setProposalId(""); setProposalStatusFilter(""); setProposalTripId(""); setProposalContext(null); }
+            if (next === "calendar") { setCalendarKind(""); setCalendarDay(""); }
+            goToView(next);
+          }}>
 
           <a href="/admin" target="_blank" rel="noopener noreferrer">Studio · Promoções ↗</a>
           <button type="button" onClick={toggleTheme} aria-pressed={theme==="dark"}>{theme==="dark"?<Sun size={16}/>:<Moon size={16}/>}{theme==="dark"?"Modo claro":"Modo escuro"}</button>
           <div><CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />{token&&<NasTools authorizedFetch={authorizedFetch}/>}</div>
           <p className="mt-3 text-xs">Sessão · {user?.email}</p>
         </CrmWorkspaceNavigation>
-        <section className={styles.body} data-view={view}>
-        {token&&!loading&&<section aria-label="Pesquisa global" className="relative mb-4">
-          <div className="flex items-center gap-2"><select className="max-w-32 rounded-xl border p-3" aria-label="Criar ou registar" value="" onChange={event=>{
-            switch(event.target.value){
-              case "lead":setShowArchivedLeads(false);setShowLeadForm(true);goToView("pipeline");break;
-              case "client":setShowClientForm(true);goToView("clients");break;
-              case "trip":case "import":setShowArchivedTrips(false);setShowPdfImport(event.target.value==="import");setShowTripForm(event.target.value==="trip");goToView("trips");break;
-              case "payment":openFinance("");break;
-            }
-          }}><option value="">+ Criar</option><option value="lead">Pedido</option><option value="client">Cliente</option><option value="trip">Viagem</option><option value="import">Importar reserva</option><option value="payment">Pagamento</option></select><label className="sr-only" htmlFor="crm-global-search">Pesquisar clientes, viagens ou pedidos</label><input id="crm-global-search" aria-keyshortcuts="Meta+k Control+k" type="search" autoComplete="off" value={globalSearch} onChange={e=>setGlobalSearch(e.currentTarget.value)} onKeyDown={e=>{if(e.key==="Escape")setGlobalSearch("");}} placeholder="Pesquisar cliente, destino, localizador ou PNR…" className={inputClass}/><kbd className="hidden shrink-0 text-xs text-slate-500 lg:block">⌘ K</kbd>{globalSearch&&<button type="button" className={archiveButton} onClick={()=>setGlobalSearch("")}>Limpar</button>}</div>
-          {searchTerm.length>=2&&<div className="mt-2 max-h-80 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2"><p role="status" className="px-2 py-1 text-xs text-slate-500">{searchResults.length} resultado(s)</p>{searchResults.map(item=><button type="button" key={item.type+item.id} className="block w-full rounded-lg px-3 py-2 text-left hover:bg-slate-50" onClick={()=>{setGlobalSearch("");if(item.type==="lead")goToView("pipeline");if(item.type==="client")setEditingClientId(null);openTarget({type:item.type,id:item.id});}}><span className="mr-2 text-xs font-semibold text-orange-800">{item.type==="trip"?"Viagem":item.type==="client"?"Cliente":"Pedido"}</span><strong className="text-sm">{item.title}</strong><span className="block break-words text-xs text-slate-500">{item.detail}</span></button>)}</div>}
-        </section>}
+        <section id="crm-content" className={styles.body} data-view={view}>
         {error && !(view === "clients" && selectedClientEntry) && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
         {loading && <p className="rounded-xl bg-white p-8 text-sm text-slate-500">A carregar CRM…</p>}
 

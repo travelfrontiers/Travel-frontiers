@@ -195,9 +195,3 @@
   .navigation .links>div{display:contents}
   .navigation .links button[data-primary]{display:flex;background-color:var(--crm-raised);min-height:42px}
 }
-@media(min-width:1024px) and (max-width:1399px){
-  .navigation{top:50px}
-}
-@media(max-width:767px){
- .navigation{top:46px}
-}
