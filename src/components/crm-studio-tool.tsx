@@ -38,6 +38,7 @@ import CrmTripList from "./crm-trip-list";
 import { tripNextAction, type TripQuickAction } from "@/lib/crm-trip-next-action";
 import CrmTripBoard from "./crm-trip-board";
 import CrmHeaderShortcuts from "./crm-header-shortcuts";
+import CrmCommissionDialog, { TripCommissionSummary, type CommissionRequest } from "./crm-commission-dialog";
 import CrmCommissionWorkspace, { hasOpenCommission, type CommissionSort, type CommissionView } from "./crm-commission-workspace";
 import tripStyles from "./crm-trip-tabs.module.css";
 import { CrmTripTabs, CrmTripPanel, type ReservationAction, type TripTab } from "./crm-trip-tabs";
@@ -249,6 +250,7 @@ export default function CrmStudioTool() {
   const [financeListStatus, setFinanceListStatus] = useState<"loading"|"ready"|"error">("loading");
   const [tripBalance, setTripBalance] = useState("");
   const [tripCommission, setTripCommission] = useState("");
+  const [commissionRequest,setCommissionRequest]=useState<CommissionRequest|null>(null);
   const [commissionSort, setCommissionSort] = useState<CommissionSort>("confirmation");
   const [commissionView, setCommissionView] = useState<CommissionView>("all");
   const [commissionPeriod, setCommissionPeriod] = useState("");
@@ -301,6 +303,7 @@ export default function CrmStudioTool() {
   const [clientFilter, setClientFilter] = useState("");
   const [clientSort, setClientSort] = useState("name");
   const [clientPageNumber, setClientPageNumber] = useState(1);
+  const [commissionQuery,setCommissionQuery]=useState("");
   const [tripQuery, setTripQuery] = useState("");
   const [tripState, setTripState] = useState("");
   const [tripType, setTripType] = useState("");
@@ -452,6 +455,9 @@ export default function CrmStudioTool() {
   const clientTravelCount = clientDirectory.filter(entry => entry.next).length;
   const clientDocumentCount = clientDirectory.filter(({flags}) => flags.expiring || flags.expired || flags.passportReview).length;
   const financeByTrip = useMemo(() => new Map(financeSummaries.map(item => [item.trip_id, item])), [financeSummaries]);
+  const commissionTrip=commissionRequest&&trips.find(t=>t.id===commissionRequest.id);
+  const insuranceTrips=new Set(trips.filter(t=>t.services.some(isAdditionalInsurance)).map(t=>t.id));
+  const listQuery=view==="commissions"?commissionQuery:tripQuery;
   const visibleTrips = trips.filter(t => {
     const finance = financeByTrip.get(t.id);
     const travelerIds = t.client_ids ?? [];
@@ -463,7 +469,7 @@ export default function CrmStudioTool() {
       tripCommission === "discrepancy" ? finance.commission_has_discrepancy : finance.commission_state === tripCommission));
     const matchesPeriod = view !== "commissions" || !commissionPeriod || finance?.commission_confirmed_on?.slice(0, 7) === commissionPeriod;
     return matchesPeriod && Boolean(t.archived_at) === showArchivedTrips &&
-      (!tripQuery.trim() || text.toLocaleLowerCase("pt-PT").includes(tripQuery.trim().toLocaleLowerCase("pt-PT"))) &&
+      (!listQuery.trim() || text.toLocaleLowerCase("pt-PT").includes(listQuery.trim().toLocaleLowerCase("pt-PT"))) &&
       (!tripState || t.status === tripState) && (!tripType || t.travel_type === tripType) &&
       (!tripPerson || t.client_id === tripPerson || travelerIds.includes(tripPerson)) &&
       (!tripFrom || Boolean(t.departure_date && t.departure_date >= tripFrom)) &&
@@ -1225,7 +1231,7 @@ export default function CrmStudioTool() {
 
   const openPendingCommissions = () => {
     setShowArchivedTrips(false); setTripState(""); setTripType(""); setTripPerson(""); setTripQuery(""); setTripFrom(""); setTripTo("");
-    setTripBalance(""); setTripCommission(""); setCommissionPeriod(""); setCommissionView("pending"); goToView("commissions");
+    setTripBalance(""); setTripCommission(""); setCommissionPeriod(""); setCommissionQuery(""); setCommissionView("pending"); goToView("commissions");
   };
   const dashboardMetrics = [
     { label: "Novos pedidos", value: newLeads.length, note: `${leadsThisMonth} recebidos este mês`, icon: Inbox, tone: "sky", action: () => { setShowArchivedLeads(false); setSearch(""); setFollowupFilter(""); setLeadFilter("new"); goToView("pipeline"); } },
@@ -1374,6 +1380,15 @@ export default function CrmStudioTool() {
           <p className="mt-3 text-xs">Sessão · {user?.email}</p>
         </CrmWorkspaceNavigation>
         <section id="crm-content" className={styles.body} data-view={view}>
+        {commissionRequest&&commissionTrip&&<CrmCommissionDialog
+          key={commissionTrip.id+commissionRequest.mode} request={commissionRequest}
+          destination={commissionTrip.destination||"Viagem"} reference={commissionTrip.reference||""}
+          client={tripClientName(commissionTrip,clients,leads)} theme={theme} authorizedFetch={authorizedFetch}
+          onChanged={refreshAfterFinance} onClose={()=>setCommissionRequest(null)}
+          onServices={()=>focused?.type==="trip"&&focused.id===commissionTrip.id?showSection("services"):openTrip(commissionTrip.id,"services",undefined,"commissions")}
+          insurance={onSaved=><CrmTripInsurance completed={commissionTrip.status==="completed"} tripId={commissionTrip.id} services={commissionTrip.services.filter(isAdditionalInsurance)}
+            title={commissionTrip.reference||commissionTrip.destination||"Viagem"} authorizedFetch={authorizedFetch} onChanged={onSaved}/>}
+        />}
         {error && !(view === "clients" && selectedClientEntry) && <p role="alert" className="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
         {loading && <p className="rounded-xl bg-white p-8 text-sm text-slate-500">A carregar CRM…</p>}
 
@@ -1661,10 +1676,10 @@ export default function CrmStudioTool() {
 
         {!loading && (view === "trips" || view === "commissions") && <>
           {focused?.type !== "trip" && (view === "commissions" ?
-            <CrmCommissionWorkspace items={tripItems} onOpenInsurance={id=>openTrip(id,"insurance",undefined,"commissions")} tab={commissionView} onTab={setCommissionView}
-              sort={commissionSort} onSort={setCommissionSort} query={tripQuery} onQuery={setTripQuery} filters={<>{tripFilters}{financeFilters}</>}
+            <CrmCommissionWorkspace items={tripItems} hasInsurance={id=>insuranceTrips.has(id)} tab={commissionView} onTab={setCommissionView}
+              sort={commissionSort} onSort={setCommissionSort} query={commissionQuery} onQuery={setCommissionQuery} filters={<>{tripFilters}{financeFilters}</>}
               status={financeListStatus} onRetry={()=>void refreshFinance()}
-              onOpen={id=>openTrip(id,"commission",undefined,"commissions")} /> : <>
+              onOpen={setCommissionRequest} /> : <>
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-lg font-semibold">Viagens</h2><p className="text-sm text-slate-500">Reservas, prazos e serviços por viagem.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => { setShowPdfImport(false); setPdfPreview(null); setPdfSource(null); setShowTripForm((open) => !open); }} className="rounded-full border border-orange-800 px-5 py-2.5 text-sm font-semibold text-orange-800 hover:bg-orange-50">{showTripForm ? "Fechar formulário" : "Nova viagem"}</button><button type="button" onClick={() => { setShowTripForm(false); setShowPdfImport((open) => !open); setPdfPreview(null); setPdfSource(null); }} className="rounded-full bg-orange-800 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-900">{showPdfImport ? "Fechar importação" : "Importar PDF"}</button></div></div>
           <div className="mb-4 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -1773,7 +1788,7 @@ export default function CrmStudioTool() {
               </details>
               </div>
             </header>
-            {tripTab!=="summary"&&tripTab!=="billing"&&<div className="mb-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2 sm:grid-cols-4">
+            {tripTab!=="summary"&&tripTab!=="billing"&&tripTab!=="commission"&&<div className="mb-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2 sm:grid-cols-4">
               {([{label:"Total a cobrar",value:financeByTrip.get(trip.id)?.payable_total,tab:"payments"},{label:"Já recebido",value:financeByTrip.get(trip.id)?.customer_net,tab:"payments"},{label:"Saldo do cliente",value:financeByTrip.get(trip.id)?.balance,tab:"payments"},{label:"Comissão da reserva",value:financeByTrip.get(trip.id)?.commission_confirmed??financeByTrip.get(trip.id)?.commission_expected,tab:"commission"}] as const).map(item=><button type="button" key={item.label} onClick={()=>showSection(item.tab)} className="min-w-0 break-words rounded-lg px-2 py-1.5 text-left hover:bg-white"><span className="block text-xs text-slate-500">{item.label} ↗</span><strong className="block text-sm tabular-nums sm:text-base">{formatMoney(item.value??null,trip.currency)}</strong></button>)}
             </div>}
             <div className={tripStyles.workspace}>
@@ -1803,6 +1818,9 @@ export default function CrmStudioTool() {
                 onOpenServices={()=>showSection("services")} theme={theme} onChanged={refreshAfterFinance}
                 account={{
                   view:accountTab,
+                  version:financeByTrip.get(trip.id)?.version,
+                  reviewCommission:()=>setCommissionRequest({id:trip.id,mode:"review"}),
+                  commissionSummary:<TripCommissionSummary finance={financeByTrip.get(trip.id)} open={setCommissionRequest} insurance={insuranceTrips.has(trip.id)}/>,
                   focus:tripTab==="payments"?tripItemFocus?.id:undefined,
                   manage:target=>showSection("payments",target),
                   upload:!trip.archived_at&&trip.status!=="cancelled"&&<details id={"add-invoice-"+trip.id} className={styles.uploadInvoice}><summary>Fatura em PDF · Fechar</summary>

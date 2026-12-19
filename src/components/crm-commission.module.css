@@ -1,0 +1,216 @@
+.rows,
+.summary {
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.row,
+.legend {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr));
+  gap: 8px 14px;
+  align-items: center;
+  padding: 15px 18px;
+}
+.legend {
+  padding-block: 10px;
+  font-size: 12px;
+  color: var(--crm-muted);
+  font-weight: 550;
+}
+.row {
+  border-top: 1px solid var(--crm-border);
+  font-size: 14px;
+}
+.legend span:not(:first-child),
+.value {
+  text-align: right;
+}
+.row > div:first-child > button {
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.row > div:first-child > button:hover {
+  text-decoration: underline;
+}
+.row p,
+.summary p {
+  font-size: 13px;
+  color: var(--crm-muted);
+}
+.row small {
+  display: block;
+  font-size: 12px;
+  color: var(--crm-accent);
+}
+.value {
+  font-weight: 600;
+}
+.value span {
+  display: none;
+}
+.actions {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: 36px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--crm-accent);
+}
+.actions button:hover {
+  background: var(--crm-raised);
+}
+.actions .receive,
+.actions .receive:hover {
+  color: white;
+  background: #a6380d;
+}
+.actions .receive:hover {
+  background: #882d0a;
+}
+.summary {
+  padding: 18px;
+}
+.summary h4 {
+  font-weight: 650;
+}
+.summary dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 14px;
+}
+.summary dt {
+  color: var(--crm-muted);
+  font-size: 13px;
+}
+.summary dd {
+  font-weight: 600;
+}
+.summary .actions {
+  margin-top: 12px;
+}
+.dialog {
+  margin: auto;
+  max-height: 92dvh;
+  width: min(860px, 94vw);
+  background: var(--crm-canvas);
+  color: var(--crm-text);
+  border-radius: 18px;
+  border: 1px solid var(--crm-border);
+  box-shadow: 0 12px 70px #0003;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.dialog::backdrop {
+  background: #11182770;
+  backdrop-filter: blur(3px);
+}
+.dialog > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  background: var(--crm-surface);
+  border-bottom: 1px solid var(--crm-border);
+  padding: 17px 22px;
+}
+.dialog > header button {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  min-width: 42px;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.dialog > header button:hover {
+  background: var(--crm-raised);
+}
+.dialog small,
+.dialog header p {
+  font-size: 13px;
+  color: var(--crm-muted);
+}
+.content {
+  padding: 16px;
+  min-width: 0;
+}
+.content [role="status"] {
+  padding: 10px;
+  color: var(--crm-accent);
+  font-weight: 600;
+}
+.content details > summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 550;
+}
+@media (min-width: 1360px) {
+  .row,
+  .legend {
+    grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 0.65fr)) 285px;
+  }
+  .row .actions {
+    grid-column: 5;
+    justify-content: flex-end;
+    gap: 1px;
+  }
+  .row .actions button {
+    padding-inline: 6px;
+  }
+  .row .actions .receive {
+    width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .actions button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 760px) {
+  .legend {
+    display: none;
+  }
+  .row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 6px;
+    padding: 12px;
+  }
+  .row:first-child {
+    border-top: 0;
+  }
+  .row > div:first-child {
+    grid-column: 1/-1;
+  }
+  .value {
+    text-align: left;
+  }
+  .value span {
+    display: block;
+    font-size: 11px;
+    color: var(--crm-muted);
+    font-weight: 450;
+  }
+  .actions button {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .content {
+    padding: 9px;
+  }
+}

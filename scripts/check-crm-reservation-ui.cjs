@@ -187,6 +187,8 @@ async function click(b) {
   });
 }
 async function run() {
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
   const App = load(path.resolve("src/components/crm-studio-tool")).default;
   await React.act(async () => {
     root.render(React.createElement(App));
@@ -216,6 +218,18 @@ async function run() {
   assert(sel('button[aria-label="Expandir menu"]'));
   await click(sel('button[aria-label="Expandir menu"]'));
   console.log("Search, shortcut, Escape and one-click navigation OK");
+  await click("Comissões");
+  assert(!btn("Registar recebimento"), "No commission receipts on a future trip");
+  await click("Ver movimentos");
+  assert(sel("dialog[open]") && !btn("Registar recebimento"));
+  assert(!sel("dialog[open]").textContent.includes("Pagamentos e reembolsos do cliente"));
+  await click(sel('[aria-label="Fechar comissões"]'));
+  await click("Rever comissão");
+  assert(sel('dialog[open] [aria-label="Reconciliação da comissão"]'));
+  await click(sel('[aria-label="Fechar comissões"]'));
+  assert(sel('#crm-content[data-view="commissions"]'));
+  await click("Viagens");
+  console.log("Direct commission review and history, forecast guard OK");
   await click("Kanban");
   await click(sel('button[aria-label^="Importar por OCR"]'));
   assert(sel("#trip-ocr-trip1").open);
@@ -278,6 +292,17 @@ async function run() {
   await click(btn("Importar por OCR"));
   assert(sel("#trip-ocr-trip1").open);
   console.log("Mobile menu and repeated OCR OK");
+  trip.status = summary.status = "completed";
+  await React.act(async () => root.render(React.createElement(App, { key: "completed" })));
+  await click("Comissões");
+  await click("Registar recebimento");
+  const receipt = sel("dialog[open] #commission-receipt-trip1");
+  assert(receipt && receipt.querySelector("input[name=amount]"));
+  assert.equal(receipt.querySelector("[name=kind]").value, "commission_payment");
+  assert(!receipt.querySelector("[name=payer_id]"));
+  await click(sel('[aria-label="Fechar comissões"]'));
+  assert(sel('#crm-content[data-view="commissions"]'));
+  console.log("One-click commission receipt from the list OK");
   assert.deepEqual(
     requests.filter(([, method]) => method !== "GET"),
     [],
