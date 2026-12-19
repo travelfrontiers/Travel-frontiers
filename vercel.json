@@ -2,6 +2,10 @@
   "fluid": true,
   "crons": [
     {
+      "path": "/api/crm/complete-trips",
+      "schedule": "0 1 * * *"
+    },
+    {
       "path": "/api/expire-promotions",
       "schedule": "0 1 * * *"
     },

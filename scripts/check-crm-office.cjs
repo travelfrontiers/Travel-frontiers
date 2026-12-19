@@ -3,14 +3,48 @@ const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("n
 let ts;try{ts=require("typescript");}catch{ts=require("/opt/homebrew/lib/node_modules/openclaw/node_modules/typescript/lib/typescript.js");}
 let authorized=true,calls=[],replies=[];
 const id="12345678-1234-4123-8123-123456789abc",second="22345678-1234-4123-8123-123456789abc";
-function load(file){
+function load(file,clock=Date,env=process.env){
  const source=ts.transpileModule(fs.readFileSync(path.join(__dirname,"..",file),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,mod={exports:{}};
  const req=name=>name==="next/server"?{NextResponse:{json:(body,options={})=>({body,status:options.status||200})}}:name==="@/lib/crm-api"?{isAuthorizedStudioUser:async()=>authorized,supabaseAdminConfig:()=>({url:"https://synthetic.invalid",headers:{apikey:"synthetic"}})}:name.startsWith("@/")?load("src/"+name.slice(2)+".ts"):name.startsWith("./")?load(path.join(path.dirname(file),name+".ts")):require(name);
- new Function("require","module","exports","fetch",source)(req,mod,mod.exports,async(url,init={})=>{calls.push({url,init});const reply=replies.shift();if(!reply)throw new Error("Unexpected fetch: "+url);return {ok:reply.status===undefined||reply.status<400,status:reply.status||200,json:async()=>reply.data,headers:new Headers(reply.headers||{})};});return mod.exports;
+ new Function("require","module","exports","Date","process","fetch",source)(req,mod,mod.exports,clock,{env},async(url,init={})=>{calls.push({url,init});const reply=replies.shift();if(!reply)throw new Error("Unexpected fetch: "+url);return {ok:reply.status===undefined||reply.status<400,status:reply.status||200,json:async()=>reply.data,headers:new Headers(reply.headers||{})};});return mod.exports;
 }
 const request=(body={},query="")=>({text:async()=>JSON.stringify(body),json:async()=>body,headers:new Headers(),nextUrl:new URL("https://synthetic.invalid/"+query)});
 const reset=(...items)=>{calls=[];replies=items;};
 (async()=>{
+ // Run the production handler with a synthetic clock, project and transport.
+ const cronPath="/api/crm/complete-trips";
+ assert.deepEqual(require("../vercel.json").crons.filter(c=>c.path===cronPath),[{path:cronPath,schedule:"0 1 * * *"}]);
+ const cronEnv={VERCEL_ENV:"preview",CRON_SECRET:"test-only"};
+ let instant="2026-12-19T23:59:59Z";
+ class Clock extends Date { constructor(...args){super(...(args.length?args:[instant]));} }
+ const completion=load("src/app"+cronPath+"/route.ts",Clock,cronEnv);
+ const cronRequest=request();
+ reset();
+ assert.equal((await completion.GET(cronRequest)).status,401);
+ cronRequest.headers.set("authorization","Bearer test-only");
+ assert.deepEqual((await completion.GET(cronRequest)).body,{skipped:true});
+ cronEnv.VERCEL_ENV="production";
+ assert.deepEqual((await completion.GET(cronRequest)).body,{completed:0});
+ assert.equal(calls.length,0);
+ for(const [now,today] of [["2026-12-20T01:00:00Z","2026-12-20"],["2027-07-14T23:15:00Z","2027-07-15"]]){
+  instant=now;
+  reset({status:204,headers:{"Content-Range":"*/2"}},{status:204,headers:{"Content-Range":"*/0"}});
+  assert.deepEqual((await completion.GET(cronRequest)).body,{completed:2});
+  assert.deepEqual((await completion.GET(cronRequest)).body,{completed:0});
+  assert.equal(calls.length,2);
+  for(const {url,init} of calls){
+   const {pathname,searchParams:q}=new URL(url);
+   assert.equal(pathname,"/rest/v1/crm_trips");
+   assert.equal(init.method,"PATCH");
+   assert.equal(q.get("archived_at"),"is.null");
+   assert.equal(q.get("status"),"in.(confirmed,travelling)");
+   assert.deepEqual(q.getAll("return_date"),["gte.2026-12-19","lt."+today]);
+   assert.deepEqual(JSON.parse(init.body),{status:"completed",updated_at:new Date(now).toISOString()});
+  }
+ }
+ reset({status:503});
+ assert.equal((await completion.GET(cronRequest)).status,502);
+ console.log("Trip completion: rollout boundary, Lisbon clock, filters, retry, production and failure guards OK");
  const workflow=load("src/app/api/crm/reservation-flow/route.ts");
  const paidTrip={status:"confirmed",archived_at:null,customer_received:50,customer_net:50};
  for(const action of ["prepare","delivered","itinerary-facts"]){

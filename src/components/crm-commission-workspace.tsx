@@ -107,7 +107,8 @@ export default function CrmCommissionWorkspace({
           Comissões
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          As comissões a receber incluem apenas viagens concluídas.
+          As viagens confirmadas ou em curso passam a concluídas no dia seguinte ao regresso.
+          Regista o recebimento quando a GupiTravel pagar.
         </p>
       </header>
       {status === "ready" &&
