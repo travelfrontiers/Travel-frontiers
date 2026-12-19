@@ -137,6 +137,8 @@ const clients = trip.client_ids.map((id, i) => ({
   full_name: ["Bruno", "Ana", "Pedro", "Rita"][i],
   email: "c" + i + "@example.invalid",
 }));
+const lead = {id:"l1",full_name:"Teste",destination:"Teste",status:"new",adults:2,
+  email:null,children_ages:[],created_at:"2026-12-01",recent_proposals:[],active_proposals:[]};
 const requests = [];
 global.fetch = async (url, options = {}) => {
   requests.push([url, options.method || "GET"]);
@@ -145,15 +147,18 @@ global.fetch = async (url, options = {}) => {
     currency: "EUR", unassigned: 0, splitRevision: 1, total: 80000, financeVersion: summary.version,
   });
   if (url.includes("finance?")) return Response.json(detail);
-  if (url.endsWith("/finance")) return Response.json({ trips: [summary] });
+  if (url.endsWith("/finance")) return Response.json({ trips: [
+    summary, ...[0,-5,null,50,60].map((balance,i)=>({...summary,trip_id:"extra"+i,reference:"Outros-"+i,
+      balance,archived_at:i===3?"2026-12-14":null,status:i===4?"cancelled":"confirmed"}))
+  ] });
   const data = {
     files: [],
     configured: true,
     writeEnabled: true,
     folders: [],
-    trips: [trip],
+    trips: [{...trip,lead_id:"l2"}],
     clients,
-    leads: [],
+    leads: [lead,{...lead,id:"l2",full_name:"Com viagem"},{...lead,id:"l3",full_name:"Com proposta",recent_proposals:[{id:"p1",status:"expired"}]}],
     documents: [],
     messages: [],
     history: [],
@@ -199,6 +204,25 @@ async function run() {
     "Início", "Pedidos", "Viagens", "Clientes", "Financeiro", "Mais",
   ]);
   assert(all("#crm-sidebar button").find(b => b.textContent === "Propostas").closest("[hidden]"));
+  await click("Links");
+  assert.deepEqual(all("#crm-links a").map(a=>a.textContent.trim()), ["Airmet","Cotur","Gupi","Studio · Promoções"]);
+  assert(sel("#crm-links").textContent.includes("Copiar IBAN GupiTravel"));
+  await click(sel('[aria-label="Fechar links"]'));
+  assert(!sel("#crm-links"));
+  await click("Pagamentos");
+  const content = sel("#crm-content");
+  assert(content.textContent.includes("TF-1042") && !content.textContent.includes("Outros-"));
+  await click(sel('[aria-label="Filtrar pagamentos"] button:last-child'));
+  assert.equal(all("#crm-content li").filter(row=>row.textContent.includes("Outros-")).length,5);
+  await click("Pedidos");
+  assert.equal(all('[aria-label^="Apagar pedido de "]').length,1);
+  assert(sel('[aria-label="Apagar pedido de Teste"]'));
+  assert.equal(all('[aria-label^="Arquivar pedido de "]').length,3);
+  let asked=false;
+  w.confirm=(question)=>{asked=question.includes("Teste");return false;};
+  await click("Apagar");
+  assert(asked && btn("Apagar"));
+  console.log("Links, pending balances, history, protected requests and cancelled deletion OK");
   const search = sel('#crm-sidebar [aria-label="Pesquisa global"]');
   assert(!sel("#crm-global-search"));
   await click(search);

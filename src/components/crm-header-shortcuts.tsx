@@ -7,7 +7,7 @@ const partners = [
   { name: "Cotur", url: "https://gupitravel.paquetedinamico.com/home?agency=746" },
   { name: "Gupi", url: "https://gupitravel.genrh.pt/" },
 ];
-const button = "inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60";
+const button = "flex w-full min-h-11 items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium disabled:opacity-60";
 
 export default function CrmHeaderShortcuts({ authorizedFetch, connected }: { authorizedFetch: AuthorizedFetch; connected: boolean }) {
   const [copying, setCopying] = useState(false);
@@ -46,13 +46,16 @@ export default function CrmHeaderShortcuts({ authorizedFetch, connected }: { aut
   }
 
   const Icon = copied ? Check : Copy;
-  return <div role="group" aria-label="Atalhos do CRM" className="flex flex-wrap items-center gap-2">
+  return <div role="group" aria-label="Atalhos do CRM">
     {partners.map(partner => <a className={button} key={partner.name} href={partner.url}
       target="_blank" rel="noopener noreferrer" aria-label={partner.name + " (abre num novo separador)"}>
       {partner.name}<ArrowUpRight className="size-4" aria-hidden="true" />
     </a>)}
+    <a className={button} href="/admin" target="_blank" rel="noopener noreferrer">
+      Studio · Promoções<ArrowUpRight className="size-4" aria-hidden="true"/>
+    </a>
     <button type="button" className={button} disabled={!connected || copying} onClick={() => void copyIban()}>
-      <Icon className="size-4" aria-hidden="true" />{copying ? "A copiar…" : "Copiar IBAN GupiTravel"}
+      {copying ? "A copiar…" : "Copiar IBAN GupiTravel"}<Icon className="size-4" aria-hidden="true" />
     </button>
     <span role="status" className={error ? "w-full text-sm text-red-700" : "sr-only"}>{error || (copied ? "IBAN copiado." : "")}</span>
     {copied && <span className="text-sm font-medium text-orange-800" aria-hidden="true">IBAN copiado</span>}

@@ -273,3 +273,33 @@
 .body [aria-label="Faturas da viagem"] button{min-height:33px;padding:5px 9px}
 .body [aria-label="Faturas da viagem"] label{display:flex;align-items:center;gap:12px;font-size:12px}
 .body [aria-label="Faturas da viagem"] label select{width:auto;min-height:32px;padding-block:4px}
+
+.navActions > .linksButton {width:64px;gap:4px;font-size:13px}
+.linkPopup {max-width:284px}
+.linkPopup strong {display:block;padding:6px 12px;color:var(--crm-muted);font-size:13px}
+.linkPopup a:hover,.linkPopup a:focus-visible {background:var(--crm-raised)}
+.linkPopup [role=group] > button {border-top:1px solid var(--crm-border);margin-top:5px;color:var(--crm-accent)}
+.paymentFilters {display:flex;flex-wrap:wrap;gap:4px 16px;border-bottom:1px solid var(--crm-border)}
+.paymentFilters button {min-height:44px;font-size:14px;font-weight:550;padding:4px;border-bottom:2px solid transparent;cursor:pointer}
+.paymentFilters button[aria-pressed=true],.paymentFilters button:hover {border-color:currentColor;color:var(--crm-accent)}
+.leadActions {display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end;color:var(--crm-muted)}
+.leadActions button {min-height:38px;display:inline-flex;align-items:center;gap:5px;padding:6px 8px;font-size:13px;font-weight:500;cursor:pointer;border-radius:8px}
+.leadActions button:hover {background:var(--crm-raised)}
+.leadActions .deleteLead {color:#b33434}
+.root[data-theme=dark] .leadActions .deleteLead {color:#ffaaa5}
+.leadActions button:disabled {opacity:.5;cursor:default}
+.leadActions small {font-size:12px;padding:4px 8px;margin:0}
+article .leadActions,aside .leadActions {justify-content:flex-start;margin-top:8px}
+@media(min-width:640px) and (max-width:1199px){
+ .rail[data-compact=false] .navActions {flex-wrap:wrap;row-gap:4px}
+ .rail[data-compact=false] .linksButton {width:100%}
+}
+.rail[data-compact=true] .linksButton span {display:none}
+@media(max-width:639px){
+ .navActions .linksButton {width:100%}
+ .linksButton span {display:none}
+ .paymentFilters {gap:4px 8px}
+ .paymentFilters button {font-size:13px}
+}
+@media(max-width:1050px){.leadActions {justify-content:flex-start}}
+@media(pointer:coarse){.leadActions button {min-height:44px}}

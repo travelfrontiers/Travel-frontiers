@@ -76,22 +76,28 @@ export function CrmPaymentAlerts({authorizedFetch,onOpen}:{authorizedFetch:Autho
 function FinanceOverview({authorizedFetch,onOpen,onReceipt}:{onReceipt?:(id:string)=>void;authorizedFetch:AuthorizedFetch;onOpen:(id:string)=>void}) {
   const {trips,loading,error}=useFinanceList(authorizedFetch);
   const [query,setQuery]=useState("");
-  const [filter,setFilter]=useState("all");
-  const currencies=Array.from(new Set(trips.filter(trip=>trip.status!=="cancelled").map(trip=>trip.currency))).sort();
+  const [filter,setFilter]=useState("pending");
+  const filters=[["pending","Em falta"],["overdue","Em atraso"],["upcoming","A vencer em 7 dias"],["all","Todas"]] as const;
   const visible=trips.filter(trip=>{
     const text=tripLabel(trip).toLocaleLowerCase("pt-PT");
     if(!text.includes(query.trim().toLocaleLowerCase("pt-PT"))) return false;
-    if(filter==="overdue") return !trip.archived_at&&trip.status!=="cancelled"&&trip.overdue_amount>0;
-    if(filter==="upcoming") return !trip.archived_at&&trip.status!=="cancelled"&&trip.due_soon_amount>0;
-    if(filter==="pending") return trip.status!=="cancelled"&&Number(trip.balance)>0;
+    if(filter==="all")return true;
+    if(trip.archived_at||trip.status==="cancelled"||roundEuro(trip.balance??0)<=0)return false;
+    if(filter==="overdue")return trip.overdue_amount>0;
+    if(filter==="upcoming")return trip.due_soon_amount>0;
     return true;
   });
+  const currencies=Array.from(new Set(visible.filter(t=>t.status!=="cancelled").map(t=>t.currency))).sort();
   return <section className="space-y-5">
-    <div><h2 className="text-2xl font-bold">Pagamentos</h2>
-      <p className="text-sm text-slate-500">Recebimentos e saldos por reserva.</p></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">Pagamentos</h2>
+      <label className="w-full sm:max-w-sm"><span className="sr-only">Pesquisar viagem</span><input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Destino, cliente ou referência" className={input}/></label>
+    </div>
+    <nav aria-label="Filtrar pagamentos" className={styles.paymentFilters}>
+      {filters.map(([id,label])=><button type="button" key={id} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}
+    </nav>
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {currencies.map(currency=>{
-      const group=trips.filter(trip=>trip.currency===currency&&trip.status!=="cancelled");
+      const group=visible.filter(trip=>trip.currency===currency&&trip.status!=="cancelled");
       const total=(getValue:(trip:FinanceSummary)=>number)=>formatMoney(roundEuro(group.reduce((sum,trip)=>sum+getValue(trip),0)),currency);
       return <div key={currency} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MoneyCard label="Recebido de clientes" value={total(trip=>trip.customer_net)}/>
@@ -100,13 +106,8 @@ function FinanceOverview({authorizedFetch,onOpen,onReceipt}:{onReceipt?:(id:stri
         <MoneyCard label="Comissão recebida" value={total(trip=>trip.commission_net)}/>
       </div>;
     })}
-    <div className="grid gap-3 sm:grid-cols-2">
-      <label className={field}>Pesquisar viagem<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Destino, cliente ou referência" className={input}/></label>
-      <label className={field}>Situação<select value={filter} onChange={event=>setFilter(event.target.value)} className={input}>
-        <option value="all">Todas</option><option value="pending">Com saldo em falta</option><option value="overdue">Em atraso</option><option value="upcoming">A vencer em 7 dias</option>
-      </select></label>
-    </div>
-    {loading?<p role="status">A carregar pagamentos…</p>:!error&&visible.length===0?<p className={panel+" text-sm text-slate-500"}>{trips.length?"Sem viagens para estes filtros.":"Cria uma viagem em «Viagens e checklist» para começar."}</p>:
+    {!loading&&!error&&visible.length>0&&<p className="text-sm text-slate-500">{visible.length===1?"1 viagem":visible.length+" viagens"} · Totais da seleção, excluindo canceladas</p>}
+    {loading?<p role="status">A carregar pagamentos…</p>:!error&&visible.length===0?<p className={panel+" text-sm text-slate-500"}>{!trips.length?"Cria uma viagem em «Viagens» para começar.":filter==="pending"&&!query.trim()?"Não há pagamentos em falta. Consulta o histórico em «Todas».":"Sem viagens para estes filtros."}</p>:
       <ul className={styles.rows}>
         {visible.map(t=><li key={t.trip_id} className={styles.record}>
           <button className="text-left" onClick={()=>onOpen(t.trip_id)}><strong className={styles.name}>{tripLabel(t)}</strong>
@@ -115,7 +116,7 @@ function FinanceOverview({authorizedFetch,onOpen,onReceipt}:{onReceipt?:(id:stri
           <div><small>{Number(t.balance)<0?"Excedente":"Em falta"}</small><strong>{formatMoney(t.balance==null?null:Math.abs(t.balance),t.currency)}</strong>
           {!t.archived_at&&t.overdue_amount>0&&t.status!=="cancelled"&&<p className="text-xs text-red-700">{formatMoney(t.overdue_amount,t.currency)} em atraso</p>}</div>
           <div className={styles.actions}>
-          {onReceipt&&!t.archived_at&&t.status!=="cancelled"&&t.total_amount!=null&&<button onClick={()=>onReceipt(t.trip_id)}>Registar pagamento</button>}
+          {onReceipt&&!t.archived_at&&t.status!=="cancelled"&&t.total_amount!=null&&Number(t.balance)>0&&<button onClick={()=>onReceipt(t.trip_id)}>Registar pagamento</button>}
           <button onClick={()=>onOpen(t.trip_id)}>Detalhes</button></div>
         </li>)}
       </ul>}

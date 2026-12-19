@@ -8,6 +8,7 @@ import {
   Ellipsis,
   PanelLeft,
   Search,
+  Link2,
   X,
   Banknote,
   BadgePercent,
@@ -47,6 +48,7 @@ export default function CrmWorkspaceNavigation({
   onResult,
   onCreate,
   onNavigate,
+  links,
   children,
 }: {
   view: CrmView;
@@ -55,12 +57,14 @@ export default function CrmWorkspaceNavigation({
   onResult: (item: Result) => void;
   onCreate: (action: string) => void;
   onNavigate: (view: CrmView) => void;
+  links: ReactNode;
   children?: ReactNode;
 }) {
   const [compact, setCompact] = useState(false);
-  const [panel, setPanel] = useState<"search" | "more" | null>(null);
+  const [panel, setPanel] = useState<"search" | "links" | "more" | null>(null);
   const [query, setQuery] = useState("");
   const searchButton = useRef<HTMLButtonElement>(null);
+  const linksButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -90,7 +94,11 @@ export default function CrmWorkspaceNavigation({
   useEffect(() => {
     if (!panel) return;
     const trigger =
-      panel === "search" ? searchButton.current : moreButton.current;
+      panel === "search"
+        ? searchButton.current
+        : panel === "links"
+          ? linksButton.current
+          : moreButton.current;
     function dismiss(e: Event) {
       const target = e.target as Node;
       if (!popup.current?.contains(target) && !trigger?.contains(target))
@@ -176,6 +184,45 @@ export default function CrmWorkspaceNavigation({
             >
               <Search size={20} aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              ref={linksButton}
+              className={styles.linksButton}
+              aria-label="Links"
+              title="Links"
+              aria-expanded={panel === "links"}
+              aria-controls="crm-links"
+              onClick={() => (panel === "links" ? close() : setPanel("links"))}
+            >
+              <Link2 size={18} aria-hidden="true" />
+              <span>Links</span>
+            </button>
+            {panel === "links" && (
+              <div
+                id="crm-links"
+                ref={popup}
+                className={styles.searchPopup + " " + styles.linkPopup}
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest("a")) close();
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <strong>Links</strong>
+                  <button
+                    type="button"
+                    className="grid size-11 place-items-center"
+                    aria-label="Fechar links"
+                    onClick={() => {
+                      close();
+                      linksButton.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                {links}
+              </div>
+            )}
             {panel === "search" && (
               <div
                 ref={popup}

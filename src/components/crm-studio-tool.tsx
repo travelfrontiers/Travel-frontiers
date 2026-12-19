@@ -3,7 +3,7 @@
 import {scheduleCrmRead} from "./crm-read";
 import { type FormEvent, useCallback, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClient, useCurrentUser } from "sanity";
-import { ArrowUpRight, Check, Copy, Moon, Sun, CalendarDays, FileWarning, Inbox, ListTodo, Plane, Send, ShieldCheck, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2, ArrowUpRight, Check, Copy, Moon, Sun, CalendarDays, FileWarning, Inbox, ListTodo, Plane, Send, ShieldCheck, Users } from "lucide-react";
 import styles from "./crm-studio-tool.module.css";
 import CrmDriveDocuments from "./crm-drive-documents";
 import CrmNasMigration from "./crm-nas-migration";
@@ -1124,8 +1124,28 @@ export default function CrmStudioTool() {
     finally { setSaving(false); }
   }
 
+  const linkedLeadIds = new Set(trips.map(trip=>trip.lead_id).filter(Boolean));
+  function leadProtection(lead:Lead) {
+    if(linkedLeadIds.has(lead.id))return "Viagem associada";
+    const proposals=leadLinks[lead.id];
+    return proposals?.active || proposals?.recent.length ? "Proposta associada" : "";
+  }
+  function leadActions(lead:Lead) {
+    const reason=leadProtection(lead);
+    const ArchiveIcon=lead.archived_at?ArchiveRestore:Archive;
+    const archive=lead.archived_at?"Restaurar":"Arquivar";
+    const busy=saving || movingLeadId!==null;
+    return <div className={styles.leadActions}>
+      <button type="button" disabled={busy} aria-label={archive+" pedido de "+lead.full_name}
+        onClick={()=>void changeArchive(lead,"leads")}><ArchiveIcon aria-hidden="true" size={15}/>{archive}</button>
+      {reason?<small>{reason} · protegido</small>:
+        <button type="button" disabled={busy} aria-label={"Apagar pedido de "+lead.full_name} className={styles.deleteLead}
+          onClick={()=>void deleteLead(lead)}><Trash2 aria-hidden="true" size={15}/>Apagar</button>}
+    </div>;
+  }
   async function deleteLead(lead: Lead) {
-    if (!window.confirm(`Apagar definitivamente o pedido de “${lead.full_name}”? Esta ação não pode ser anulada.`)) return;
+    if (saving || movingLeadId!==null || leadProtection(lead)) return;
+    if (!window.confirm(`Apagar definitivamente o pedido de “${lead.full_name}”${lead.destination ? " para " + lead.destination : ""}? Esta ação não pode ser anulada. Para o manter no histórico, escolhe Cancelar e depois Arquivar.`)) return;
     setSaving(true);
     setError("");
     try {
@@ -1351,6 +1371,7 @@ export default function CrmStudioTool() {
   return (
     <main data-theme={theme} className={`${styles.root} ${styles.shell} min-h-screen bg-slate-50 text-slate-900`}>
         <CrmWorkspaceNavigation view={view} ready={Boolean(token)&&!loading}
+          links={<CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />}
           search={searchWorkspace}
           onResult={item=>{
             if(item.type==="lead")goToView("pipeline");
@@ -1374,9 +1395,8 @@ export default function CrmStudioTool() {
             goToView(next);
           }}>
 
-          <a href="/admin" target="_blank" rel="noopener noreferrer">Studio · Promoções ↗</a>
           <button type="button" onClick={toggleTheme} aria-pressed={theme==="dark"}>{theme==="dark"?<Sun size={16}/>:<Moon size={16}/>}{theme==="dark"?"Modo claro":"Modo escuro"}</button>
-          <div><CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />{token&&<NasTools authorizedFetch={authorizedFetch}/>}</div>
+          {token&&<div><NasTools authorizedFetch={authorizedFetch}/></div>}
           <p className="mt-3 text-xs">Sessão · {user?.email}</p>
         </CrmWorkspaceNavigation>
         <section id="crm-content" className={styles.body} data-view={view}>
@@ -1516,14 +1536,16 @@ export default function CrmStudioTool() {
             {visibleLeads.map(lead => <li key={lead.id}><button type="button" onClick={() => openTarget({ type: "lead", id: lead.id })} className="w-full rounded-xl border border-slate-200 bg-white p-4 text-left">
               <span className="block font-semibold">{lead.full_name}</span>
               <span className="block text-sm text-slate-600">{lead.destination || "Destino por definir"} · {leadStatuses.find(status => status.id === lead.status)?.label}</span>
-            </button></li>)}
+            </button>{leadActions(lead)}</li>)}
             {!visibleLeads.length && <li className="text-sm text-slate-600">Sem pedidos arquivados para estes filtros.</li>}
           </ul> : !leadBoard?<ul aria-label="Lista de pedidos" className={styles.rows}>
           {visibleLeads.map(lead=>{const action=leadNextAction(lead);return <li key={lead.id} className={styles.record}>
             <button type="button" className="text-left" onClick={()=>openTarget({type:"lead",id:lead.id})}><strong className={styles.name}>{lead.full_name}</strong><small>{lead.destination||"Destino por definir"} · {lead.adults+(lead.children_ages?.length??0)} {lead.adults+(lead.children_ages?.length??0)===1?"viajante":"viajantes"}</small></button>
             <div><small>Fase</small>{leadStatuses.find(stage=>stage.id===lead.status)?.label}</div>
             <div><small>Próximo contacto</small><span className={lead.follow_up_date&&lead.follow_up_date<=today?"font-bold text-orange-800":""}>{lead.follow_up_date?dateLabel(lead.follow_up_date):"Por marcar"}</span></div>
-            <div className={styles.actions}><button onClick={()=>openTarget({type:"lead",id:lead.id})}>Abrir</button>{action&&<button disabled={movingLeadId!==null} onClick={()=>runLeadAction(lead,action)}>{action.label}</button>}</div>
+            <div><div className={styles.actions}><button onClick={()=>openTarget({type:"lead",id:lead.id})}>Abrir</button>{action&&<button disabled={movingLeadId!==null} onClick={()=>runLeadAction(lead,action)}>{action.label}</button>}</div>
+              {leadActions(lead)}
+            </div>
           </li>})}
           {!visibleLeads.length&&leads.length>0&&<li>Sem pedidos para estes filtros.</li>}</ul> : <div ref={pipelineBoard} aria-label="Quadro Kanban de pedidos" className="grid auto-cols-[minmax(270px,310px)] grid-flow-col grid-rows-1 gap-4 overflow-x-auto pb-4">{leadStatuses.filter(stage=>stage.id!=="quote_sent").map((status) => {
             const columnLeads = visibleLeads.filter((lead) => lead.status === status.id || (status.id==="awaiting_reply" && lead.status==="quote_sent"));
@@ -1532,7 +1554,7 @@ export default function CrmStudioTool() {
               return action && <button type="button" disabled={movingLeadId !== null}
                 className="mt-3 min-h-10 rounded-lg border border-orange-200 bg-orange-50 px-3 text-left text-xs font-semibold text-orange-900 disabled:opacity-50"
                 onClick={() => runLeadAction(lead, action)}>{action.label}</button>;
-            })()}</article>)}{columnLeads.length === 0 && <div className={`rounded-xl border border-dashed p-4 text-center text-xs ${dropTargetStatus === status.id ? "border-orange-500 bg-white text-orange-800" : "border-slate-300 text-slate-400"}`}>{dropTargetStatus === status.id ? "Larga aqui para mover" : "Sem pedidos nesta fase"}</div>}</div></section>;
+            })()}{leadActions(lead)}</article>)}{columnLeads.length === 0 && <div className={`rounded-xl border border-dashed p-4 text-center text-xs ${dropTargetStatus === status.id ? "border-orange-500 bg-white text-orange-800" : "border-slate-300 text-slate-400"}`}>{dropTargetStatus === status.id ? "Larga aqui para mover" : "Sem pedidos nesta fase"}</div>}</div></section>;
           })}</div>}
         </>}
 
@@ -2004,6 +2026,7 @@ export default function CrmStudioTool() {
       {selected && <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null); }}><aside role="dialog" aria-modal="true" aria-labelledby="lead-title" className="h-full w-full max-w-xl overflow-y-auto bg-white p-6 shadow-2xl sm:p-8">
         <div className="flex items-start justify-between gap-4"><div><p className="text-sm text-slate-500">{selected.archived_at ? "Pedido arquivado" : "Pedido de viagem"}</p><h2 id="lead-title" tabIndex={-1} className="mt-1 text-2xl font-bold">{selected.full_name}</h2></div><button type="button" onClick={() => setSelected(null)} className="rounded-full border border-slate-300 px-3 py-1 text-sm" aria-label="Fechar detalhes">Fechar</button></div>
         {error && <p role="alert" className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {leadActions(selected)}
         <section aria-label="Tratar deste pedido" className="mt-4 space-y-3 rounded-xl border border-orange-200 bg-orange-50 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -2048,8 +2071,6 @@ export default function CrmStudioTool() {
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer font-semibold">Outras ações</summary>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className={archiveButton} disabled={saving} onClick={() => void changeArchive(selected, "leads")}>{selected.archived_at ? "Restaurar pedido" : "Arquivar pedido"}</button>
-            <button type="button" className={archiveButton + " border-red-200 text-red-700"} disabled={saving || trips.some(trip => trip.lead_id === selected.id)} onClick={() => void deleteLead(selected)}>Apagar pedido</button>
             {!selected.archived_at && !selected.client_id && <button type="button" className={archiveButton} disabled={saving} onClick={() => void createClientFromLead(selected)}>Criar cliente a partir do pedido</button>}
             {selected.client_id && <button type="button" className={archiveButton} onClick={() => openTarget({type:"client",id:selected.client_id!})}>Abrir ficha do cliente</button>}
           </div>
