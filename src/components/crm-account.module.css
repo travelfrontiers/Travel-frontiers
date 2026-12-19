@@ -1,0 +1,246 @@
+.sheet,
+.invoices {
+  container-type: inline-size;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 12px;
+}
+.sheet {
+  padding: 0 16px;
+}
+.sheet header,
+.sheet footer,
+.sheet header div,
+.sheet footer div,
+.sheet button,
+.sheet h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sheet header,
+.sheet footer {
+  justify-content: space-between;
+  padding: 9px 0;
+}
+.sheet h3 {
+  font-size: 17px;
+  font-weight: 650;
+}
+.sheet button {
+  font-weight: 550;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.sheet button:not([class]),
+.sheet summary {
+  color: var(--crm-accent);
+}
+.sheet button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.sheet button:not([class]):not(:disabled):hover {
+  background: var(--crm-raised);
+}
+.sheet summary {
+  cursor: pointer;
+  font-size: 12px;
+  padding-bottom: 8px;
+}
+.sheet textarea {
+  width: 100%;
+  border: 1px solid var(--crm-border);
+  padding: 10px;
+  border-radius: 8px;
+}
+.sheet p {
+  font-size: 13px;
+  color: var(--crm-muted);
+  padding: 6px 0;
+}
+.sheet [role="alert"],
+.sheet small {
+  display: block;
+  color: var(--crm-accent);
+}
+.columns,
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) repeat(3, minmax(0, 1fr)) minmax(
+      0,
+      0.96fr
+    ) minmax(0, 1.05fr) 34px;
+  gap: 10px;
+  align-items: center;
+  text-align: right;
+}
+.columns {
+  background: var(--crm-canvas);
+  border-radius: 8px;
+  padding: 7px 0;
+  color: var(--crm-muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+.columns > :first-child,
+.row strong {
+  text-align: left;
+  padding-left: 9px;
+}
+.row {
+  border-bottom: 1px solid var(--crm-border);
+  padding: 5px 0;
+}
+.row:hover {
+  background: var(--crm-canvas);
+}
+.row strong {
+  font-weight: 550;
+}
+.row b {
+  font-weight: 650;
+}
+.row label input[inputmode] {
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: 7px;
+  text-align: right;
+  padding: 3px 7px;
+  width: 100%;
+  font-size: 13px;
+  min-height: 32px;
+}
+.row button {
+  justify-self: end;
+  background: var(--crm-raised);
+  justify-content: center;
+  min-width: 32px;
+}
+.sheet footer strong {
+  font-size: 16px;
+}
+.sheet footer button:last-child {
+  border: 1px solid var(--crm-border);
+  padding-inline: 10px;
+}
+.history {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--crm-border);
+  gap: 24px;
+  padding-bottom: 10px;
+}
+.history header {
+  padding: 4px 0;
+}
+.history h4 {
+  font-weight: 650;
+}
+.history section > div,
+.history section > button {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 26px;
+  padding: 4px 0;
+  text-align: left;
+  font-size: 12px;
+}
+.history section > button:not([class]) {
+  color: inherit;
+  font-weight: 400;
+}
+.history time {
+  color: var(--crm-muted);
+}
+.history strong {
+  margin-left: auto;
+  font-weight: 600;
+}
+.history header button {
+  font-size: 12px;
+}
+.invoices {
+  padding: 14px 16px;
+}
+.invoices h3 {
+  font-weight: 650;
+  font-size: 16px;
+}
+.invoices button {
+  font-size: 12px;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+.invoices > header {
+  align-items: center;
+}
+.invoices ul > li {
+  padding-block: 7px;
+}
+@container (max-width:680px) {
+  .columns {
+    display: none;
+  }
+  .row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    text-align: left;
+    padding-block: 10px;
+  }
+  .row strong {
+    padding: 0;
+    grid-area: 1/1/2/5;
+  }
+  .row button {
+    grid-area: 1/5/2/6;
+  }
+  .row [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-weight: 400;
+    font-size: 11px;
+    color: var(--crm-muted);
+    margin-bottom: 4px;
+  }
+  .row label input[inputmode] {
+    text-align: left;
+  }
+  .history {
+    gap: 10px;
+  }
+}
+@container (max-width:530px) {
+  .history {
+    grid-template-columns: 1fr;
+  }
+  .row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .row strong {
+    grid-area: 1/1/2/3;
+  }
+  .row button {
+    grid-area: 1/3/2/4;
+  }
+}
+@media (pointer: coarse) {
+  .row button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .row label input[inputmode] {
+    min-height: 38px;
+  }
+}

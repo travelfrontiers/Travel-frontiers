@@ -13,7 +13,6 @@ import CrmNewClientForm from "./crm-new-client-form";
 import CrmClientDrawer from "./crm-client-drawer";
 import { activeClientTravel, clientPage, directoryDocumentFlags, latestDocumentExpiries, matchesClientSearch } from "@/lib/crm-client-directory";
 import CrmClientBillingFields from "./crm-client-billing-fields";
-import CrmBilling from "./crm-billing";
 import CrmInvoices from "./crm-invoices";
 import CrmPostTrip from "./crm-post-trip";
 import TripClientSelect from "./crm-trip-client-select";
@@ -244,6 +243,8 @@ export default function CrmStudioTool() {
     return () => { window.clearTimeout(initial); window.clearInterval(timer); };
   }, []);
   const [tripTab, setTripTab] = useState<TripTab>("summary");
+  // Keep the financial editors mounted when switching between these four views.
+  const accountTab = tripTab==="payments"||tripTab==="billing"||tripTab==="commission" ? tripTab : "summary";
   const [financeSummaries, setFinanceSummaries] = useState<FinanceSummary[]>([]);
   const [financeListStatus, setFinanceListStatus] = useState<"loading"|"ready"|"error">("loading");
   const [tripBalance, setTripBalance] = useState("");
@@ -298,7 +299,6 @@ export default function CrmStudioTool() {
   const [sentProposalCount, setSentProposalCount] = useState<number | null>(null);
   const [calendarKind, setCalendarKind] = useState("");
   const [calendarDay, setCalendarDay] = useState("");
-  const [visitedFinance, setVisitedFinance] = useState(false);
   const [tripListView,setTripListView]=useState<"trips"|"commissions">("trips");
   const [proposalContext, setProposalContext] = useState<EntityContext | null>(null);
   const [activityContext, setActivityContext] = useState<EntityContext | null>(null);
@@ -581,7 +581,7 @@ export default function CrmStudioTool() {
     else if (view !== "proposals" && focused?.type !== "trip") tripPosition.current = null;
     setTripItemFocus(""); setTripPaymentFocus(undefined); setReceiptRequest(null);
     setTripListView(backTo);
-    setSelected(null); setError(""); setTripTab(tab); setVisitedFinance(tab === "payments" || tab === "commission" || (focused?.type==="trip" && focused.id===id && visitedFinance));
+    setSelected(null); setError(""); setTripTab(tab);
     goToView("trips"); setFocused({ type: "trip", id, taskId });
   }
   function showSection(tab:TripTab, target?:string) {
@@ -590,7 +590,6 @@ export default function CrmStudioTool() {
     setReceiptRequest(null);
     setTripItemFocus(target || focused.id+"-panel-"+tab);
     setTripTab(tab);
-    if(tab==="payments"||tab==="commission") setVisitedFinance(true);
   }
   function reservationShortcut(id:string, action:ReservationAction) {
     const tab=action==="receipt"?"payments":action==="ocr"?"services":"documents";
@@ -679,7 +678,8 @@ export default function CrmStudioTool() {
     const panel=document.getElementById(focused.id+"-panel-"+tripTab);
     if(!panel) return;
     const requested=document.getElementById(tripItemFocus.id);
-    const node=requested && panel.contains(requested) ? requested : panel;
+    const topOfTrip=tripTab==="summary"&&requested===panel?document.getElementById("trip-"+focused.id):null;
+    const node=topOfTrip??(requested && panel.contains(requested) ? requested : panel);
     if(node instanceof HTMLDetailsElement) node.open=true;
     const target=node instanceof HTMLDetailsElement ? node.querySelector("summary") : node;
     target?.focus({preventScroll:true});
@@ -1717,7 +1717,13 @@ export default function CrmStudioTool() {
             }}>Atualizar</button>
           </div>}
           {trips.length === 0 ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Ainda não há viagens. Podes converter um pedido ganho ou adicionar uma viagem a um cliente.</p> :
-            tripLayout==="compact"?<CrmReservationIndex items={tripItems} open={openTrip} shortcut={reservationShortcut} quick={openTripQuickAction} invoice={id=>{openTrip(id,"billing");setTripItemFocus("add-invoice-"+id);}}/> : boardVisible ? <CrmTripBoard items={tripBoardItems} stages={tripStatuses} busy={saving}
+            tripLayout==="compact"?<CrmReservationIndex
+              account={id=><FinanceTrip key={id} tripId={id} authorizedFetch={authorizedFetch} theme={theme}
+                section="payments" onChanged={refreshAfterFinance} account={{
+                  visible:true,compact:true,dialog:true,upload:null,files:null,
+                  manage:target=>{openTrip(id,"payments");setTripItemFocus(target);}
+                }}/>}
+              items={tripItems} open={openTrip} shortcut={reservationShortcut} quick={openTripQuickAction} invoice={id=>{openTrip(id,"billing");setTripItemFocus("add-invoice-"+id);}}/> : boardVisible ? <CrmTripBoard items={tripBoardItems} stages={tripStatuses} busy={saving}
               onMove={(id, status) => void moveTrip(id, status)} onOpen={openTrip} onAlert={openTarget}
               onProposals={openTripProposals} onShortcut={reservationShortcut} onQuickAction={openTripQuickAction} /> : <CrmTripList mode="trips" onOpen={openTrip} onShortcut={reservationShortcut} onQuickAction={openTripQuickAction} items={tripItems} />}
           </>)}
@@ -1783,13 +1789,34 @@ export default function CrmStudioTool() {
                 insurance:trip.services.filter(isAdditionalInsurance).length,
               }} />
             <div className={tripStyles.content}>
-            <CrmTripPanel id={trip.id} tab="summary" active={tripTab}>
+            <CrmTripPanel id={trip.id} tab={accountTab} active={tripTab}>
+            <div hidden={tripTab!=="summary"}>
             {!trip.archived_at && trip.status !== "cancelled" &&
               <CrmTripAlerts finance={financeByTrip.get(trip.id)} flowAction={flowStep(trip).label}
                 returned={trip.status === "completed" || Boolean(trip.return_date && trip.return_date < today)}
                 onFollowUp={() => showSection("posttrip")} onReview={() => showSection("communications",flowStep(trip).anchor)} active={tripTab === "summary"} tripId={trip.id} today={today} authorizedFetch={authorizedFetch} onOpen={openTarget}
                 localAlerts={[...bookingAlerts(trip, today, tripClock), ...tripContextAlerts(trip, today, expiryAlertsForTrip(trip, clients, documents, today), followUpForTrip(trip, leads))]}/>}
 
+            </div>
+              <FinanceTrip authorizedFetch={authorizedFetch} tripId={trip.id}
+                section={tripTab==="commission"?"commission":"payments"}
+                scheduleFocus={tripTab==="payments"?tripPaymentFocus:undefined}
+                receiptFocus={tripTab==="payments"?receiptRequest:null}
+                onBackToReservation={tripTab==="payments"&&receiptRequest?.fromFlow?()=>showSection("communications","reservation-flow-"+trip.id):undefined}
+                onOpenServices={()=>showSection("services")} theme={theme} onChanged={refreshAfterFinance}
+                account={{
+                  visible:["summary","payments","billing"].includes(tripTab),
+                  focus:tripTab==="payments"?tripItemFocus?.id:undefined,
+                  compact:tripTab!=="payments"&&tripTab!=="commission",
+                  manage:target=>showSection("payments",target),
+                  upload:!trip.archived_at&&trip.status!=="cancelled"&&<details id={"add-invoice-"+trip.id} className={styles.uploadInvoice}><summary>Fatura em PDF · Fechar</summary>
+                  <CrmDriveDocuments startInvoice authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference||trip.destination||"Viagem"}
+                    invoiceClients={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))}
+                    onUploaded={()=>setInvoiceRevision(n=>n+1)} />
+                </details>,
+                  files:<CrmInvoices revision={invoiceRevision} key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={["summary","payments","billing"].includes(tripTab)} onOpenDocuments={()=>showSection("documents")}/>,
+                }}/>
+            <div hidden={tripTab!=="summary"}>
             <TripProgress trip={trip} finance={financeByTrip.get(trip.id)} messages={flowMessages} open={showSection}/>
             {!trip.archived_at&&trip.status!=="cancelled"&&trip.status!=="completed"&&<CancellationReview key={trip.id} id={trip.id} currency={trip.currency}
               travelers={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))} services={trip.services}
@@ -1837,36 +1864,16 @@ export default function CrmStudioTool() {
               <div className="sm:col-span-2"><button disabled={saving} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Guardar viagem</button></div>
             </form>
             </details>
-
-
-
-
+            </div>
             </CrmTripPanel>
-            <CrmTripPanel id={trip.id} tab={tripTab === "commission" ? "commission" : "payments"} active={tripTab}>
-              {visitedFinance && <FinanceTrip authorizedFetch={authorizedFetch} tripId={trip.id}
-                section={tripTab === "commission" ? "commission" : "payments"} scheduleFocus={tripTab === "payments" ? tripPaymentFocus : undefined}
-                receiptFocus={tripTab === "payments" ? receiptRequest : null}
-                onBackToReservation={tripTab === "payments" && receiptRequest?.fromFlow ? () => showSection("communications","reservation-flow-"+trip.id) : undefined}
-                onOpenServices={()=>showSection("services")} theme={theme} onChanged={refreshAfterFinance}/>}
-            </CrmTripPanel>
-            {tripTab !== "commission" && <CrmTripPanel id={trip.id} tab="commission" active={tripTab}>{null}</CrmTripPanel>}
-            {tripTab === "commission" && <CrmTripPanel id={trip.id} tab="payments" active={tripTab}>{null}</CrmTripPanel>}
+            {(["summary","payments","billing","commission"] as const).filter(tab=>tab!==accountTab).map(tab=>
+              <CrmTripPanel key={tab} id={trip.id} tab={tab} active={tripTab}>{null}</CrmTripPanel>
+            )}
             <CrmTripPanel id={trip.id} tab="posttrip" active={tripTab}>
               <CrmPostTrip key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} followup={
               trip.tasks.some(t=>t.title===contactTask)?<button type="button" className={archiveButton} onClick={()=>showSection("tasks")}>Ver tarefa de contacto</button>:
               <form onSubmit={event=>addTask(event,trip)}><input type="hidden" name="title" value={contactTask}/><input type="hidden" name="due_date" value={today}/><button disabled={saving} className={archiveButton}>Agendar contacto para hoje</button></form>
             }/>
-            </CrmTripPanel>
-            <CrmTripPanel id={trip.id} tab="billing" active={tripTab}>
-              <div className="space-y-4">
-                {!trip.archived_at&&trip.status!=="cancelled"&&<details id={"add-invoice-"+trip.id} className="rounded-xl border p-3"><summary className="cursor-pointer font-semibold">+ Associar fatura em PDF</summary>
-                  <CrmDriveDocuments startInvoice authorizedFetch={authorizedFetch} tripId={trip.id} title={trip.reference||trip.destination||"Viagem"}
-                    invoiceClients={clients.filter(c=>c.id===trip.client_id||trip.client_ids?.includes(c.id))}
-                    onUploaded={()=>setInvoiceRevision(n=>n+1)} />
-                </details>}
-                <CrmBilling key={trip.id} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"}/>
-                <CrmInvoices revision={invoiceRevision} key={trip.id+":invoices"} authorizedFetch={authorizedFetch} tripId={trip.id} active={tripTab==="billing"} onOpenDocuments={()=>showSection("documents")}/>
-              </div>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="travelers" active={tripTab}>
             <div className="mb-5 space-y-2">
@@ -2086,16 +2093,14 @@ function TripProgress({trip,finance,messages,open}:{
     events.some(m=>m.template_key===key)?"Confirmar envio":"Por enviar";
   const steps:[string,string,TripTab,string?][]=[
     ["Pré-contratual",state("precontract"),"communications","trip-precontract-"+trip.id],
-    ["Pagamentos",finance?.balance==null?"Por verificar":finance.balance===0?"Liquidado":finance.balance<0?"Rever excesso":formatMoney(finance.balance,finance.currency)+" em falta","payments"],
     ["Pós-contratual",state("booking"),"communications","trip-booking-"+trip.id],
     ["Roteiro",trip.tasks.some(t=>t.id===deliveryTaskId(trip.id)&&t.completed)?"Entregue":"Por entregar","communications","trip-itinerary-"+trip.id],
-    ["Faturação","Conferir por cliente","billing"],
     ["Comissão",trip.status!=="completed"?"Previsão":!finance?"A verificar":finance.commission_has_discrepancy?"Rever diferença":hasOpenCommission(finance)?"Por receber":"Conferir","commission"],
   ];
   const services=[...trip.services].sort((a,b)=>(a.starts_on||"9999").localeCompare(b.starts_on||"9999")||
     (a.booking?.departure_time||"").localeCompare(b.booking?.departure_time||"")||a.sort_order-b.sort_order);
   return <section className="mb-4 space-y-3">
-    {!trip.archived_at&&trip.status!=="cancelled"&&<div aria-label="Estado da viagem" className="grid grid-cols-2 gap-1 md:grid-cols-3">
+    {!trip.archived_at&&trip.status!=="cancelled"&&<div aria-label="Estado da viagem" className="grid grid-cols-2 gap-1 xl:grid-cols-4">
       {steps.map(([label,value,tab,anchor])=><button type="button" className="rounded-lg px-3 py-2 text-left hover:bg-slate-50" key={label} onClick={()=>open(tab,anchor)}>
         <span className="block text-xs text-slate-600">{label}</span><strong className="block text-sm">{value}</strong>
       </button>)}

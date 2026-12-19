@@ -106,6 +106,7 @@ const trip = {
 };
 const summary = {
   ...trip,
+  version: 1,
   trip_id: trip.id,
   customer_received: 2000,
   customer_net: 2000,
@@ -120,6 +121,8 @@ const summary = {
 const detail = {
   summary,
   adults: 4,
+  traveler_count: 4,
+  traveler_names: { c1: "Bruno" },
   receipts: [],
   schedule: [],
   files: [],
@@ -135,6 +138,10 @@ const clients = trip.client_ids.map((id, i) => ({
 const requests = [];
 global.fetch = async (url, options = {}) => {
   requests.push([url, options.method || "GET"]);
+  if (url.includes("billing=1")) return Response.json({
+    rows: clients.map(c => ({ id: c.id, name: c.full_name, paid: 50000, invoiced: 30000, pending: 20000, hasTaxId: true })),
+    currency: "EUR", unassigned: 0, splitRevision: 1, total: 80000, financeVersion: summary.version,
+  });
   if (url.includes("finance?")) return Response.json(detail);
   if (url.endsWith("/finance")) return Response.json({ trips: [summary] });
   const data = {
@@ -197,6 +204,11 @@ async function run() {
   const tab = (t) => sel('.ui_links button[aria-label="' + t + '"]');
   await click(tab("Resumo"));
   assert.equal(all(".ui_links button").length, 14);
+  assert(sel('[aria-label="Pagamentos e faturação"]'));
+  await click(sel('button[aria-label="Registar pagamento de Bruno"]'));
+  const individualAmount = sel('input[name=amount]');
+  assert.equal(individualAmount.value, "465.00");
+  await click(Array.from(individualAmount.closest("form").querySelectorAll("button")).find(b => b.textContent.trim() === "Cancelar"));
   assert(sel('header a[href="/admin/roteiros?viagem=trip1"]'));
   await click("Adicionar fatura");
   assert(sel("#add-invoice-trip1").open);

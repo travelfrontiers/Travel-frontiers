@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
+import styles from "./crm-account.module.css";
 import Image from "next/image";
 import {downloadNasFile,saveNasFile} from "@/lib/crm-nas-client";
 import {invoiceMaxBytes} from "@/lib/crm-invoice-template";
@@ -90,9 +91,9 @@ export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocumen
   }finally{end();}
  }
  if(!active)return null;
- return <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+ return <section aria-label="Faturas da viagem" className={styles.invoices+" space-y-2"}>
   <header className="flex flex-wrap items-start justify-between gap-3">
-   <div><h3 className="text-xl font-bold">Faturas da viagem</h3><p className="mt-1 text-sm text-slate-600">Seleciona as faturas a enviar. Cada email inclui apenas o PDF do respetivo cliente.</p></div>
+   <h3>Faturas em PDF {data&&"· "+data.files.length}</h3>
    <div className="flex flex-wrap gap-2">
     <button type="button" className={officeButton} disabled={loading||!!working||!unsent.length} onClick={()=>prepare(unsent)}
       title="Inclui as faturas por enviar de toda a viagem com email registado">Enviar a todos{unsent.length>0&&` (${unsent.length})`}</button>
@@ -110,12 +111,12 @@ export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocumen
   </div>}
   {data&&<>
    {data.locked&&<p className="text-sm text-slate-600">Viagem arquivada ou cancelada. Só podes consultar as faturas.</p>}
-   <label className="block space-y-1 text-sm font-semibold">Filtrar por cliente
+   {(data.files.length>0||clientId)&&<label className="block space-y-1 text-sm font-semibold">Filtrar por cliente
     <select value={clientId} className={officeInput} disabled={!!working} onChange={event=>{setClientId(event.target.value);setReview([]);setError("");}}>
      <option value="">Todos os clientes</option>
      {data.clients.map(c=><option key={c.id} value={c.id}>{c.full_name}{c.email?` · ${c.email}`:" · sem email"}</option>)}
     </select>
-   </label>
+   </label>}
    {!data.clients.length&&<p className="text-sm text-slate-600">Associa primeiro o cliente à viagem.</p>}
    {chosen.length>0&&<div className="flex flex-wrap items-center gap-2 rounded-lg bg-orange-50 p-2 text-sm">
     <button type="button" className={officeButton} disabled={!!working||loading} onClick={()=>prepare(chosen)}>Preparar envio ({chosen.length})</button>
@@ -141,7 +142,7 @@ export default function CrmInvoices({authorizedFetch,tripId,active,onOpenDocumen
       {eligible&&<button type="button" className={officeSecondary} disabled={!!working||loading} onClick={()=>prepare([file])}>Preparar email</button>}
      </div>
     </li>;
-   })}</ul>:<p className="text-sm text-slate-600">{client?"Ainda não há faturas para este cliente.":"Ainda não há faturas nesta viagem. Guarda ou marca o PDF em Documentos."}</p>}
+   })}</ul>:<p className="text-sm text-slate-600">{client?"Ainda não há faturas para este cliente.":"Ainda não há faturas nesta viagem. Usa «Adicionar fatura» ou associa um PDF em Documentos."}</p>}
    {review.length>0&&<div ref={reviewPanel} tabIndex={-1} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4" aria-label="Rever envio de faturas">
     <h4 className="font-semibold">{review.length===1?"Rever email":"Rever "+review.length+" emails separados"}</h4>
     <ul className="space-y-2">{review.map(entry=><li key={entry.invoiceId} className="break-words rounded-lg bg-white p-3 text-sm">

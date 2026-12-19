@@ -14,6 +14,7 @@ import CrmDriveDocuments from "./crm-drive-documents";
 import CrmStoredDocument from "./crm-stored-document";
 import { CrmTripDiscounts } from "./crm-trip-discounts";
 import { travelers } from "@/lib/crm-payment-split";
+import CrmBilling from "./crm-billing";
 import { PaymentSplit } from "./crm-payment-split";
 import CrmCommissionReview from "./crm-commission-review";
 
@@ -22,7 +23,7 @@ const field="block space-y-1 text-sm font-medium";
 const todayInLisbon=()=>lisbonDay(new Date().toISOString());
 const tripLabel=(trip:FinanceSummary)=>[trip.destination||"Destino por definir",trip.client_name,trip.reference].filter(Boolean).join(" · ");
 type Mutation=(action:string,data?:Record<string,unknown>)=>Promise<void>;
-type Editor={type:"total"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;payerId?:string;openingBalanceCents?:number|null;commission?:boolean};
+type Editor={type:"total"}|{type:"commission"}|{type:"schedule";item?:PaymentSchedule}|{type:"receipt";item?:Receipt;quick?:boolean;payerId?:string;openingBalanceCents?:number|null;commission?:boolean};
 
 function useFinanceList(authorizedFetch:AuthorizedFetch,alerts=false) {
   const [trips,setTrips]=useState<FinanceSummary[]>([]);
@@ -198,7 +199,16 @@ function QuickTravelerPayment({payerId,openingBalanceCents,detail,busy,error,onS
   </form>;
 }
 
-export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section,scheduleFocus,receiptFocus,onBackToReservation}:{authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab;scheduleFocus?: {due?: string;id?:string};receiptFocus?: object | null;onBackToReservation?:()=>void}) {
+type TripAccount = {
+  dialog?:boolean;
+  focus?:string;
+  compact:boolean;
+  visible:boolean;
+  manage:(target:string)=>void;
+  upload:React.ReactNode;
+  files:React.ReactNode;
+};
+export function FinanceTrip({account,authorizedFetch,tripId,theme,onChanged,onBack,onOpenTrip,onOpenServices,section,scheduleFocus,receiptFocus,onBackToReservation}:{account?:TripAccount;authorizedFetch:AuthorizedFetch;tripId:string;theme:"light"|"dark";onChanged:()=>Promise<void>;onBack?:()=>void;onOpenTrip?:()=>void;onOpenServices?:()=>void;section?:TripFinanceTab;scheduleFocus?: {due?: string;id?:string};receiptFocus?: object | null;onBackToReservation?:()=>void}) {
   const [detail,setDetail]=useState<FinanceDetail|null>(null);
   const [editor,setEditor]=useState<Editor|null>(null);
   const [loading,setLoading]=useState(true);
@@ -218,6 +228,16 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     return ()=>{cancel();controller.abort();};
   },[getDetail]);
 
+  const loaded=!!detail;
+  const deferredTarget=account?.focus;
+  useEffect(()=>{
+    if(loading||!loaded||!deferredTarget||deferredTarget===tripId+"-panel-payments")return;
+    const target=document.getElementById(deferredTarget);
+    if(target&&document.getElementById(tripId+"-account-start")?.contains(target)){
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"start"});
+    }
+  },[loading,loaded,deferredTarget,tripId]);
   const handledSchedule=useRef<object|null>(null);
   useEffect(() => {
     if (!detail || loading || section !== "payments" || !scheduleFocus || handledSchedule.current===scheduleFocus) return;
@@ -271,7 +291,13 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     finally{setLoading(false);}
   }
   const back=<div className="flex flex-wrap gap-2">{onBack&&<button className={secondary} onClick={onBack}>← Todos os pagamentos</button>}{onOpenTrip&&<button className={secondary} onClick={onOpenTrip}>Abrir viagem</button>}<button className={secondary} disabled={loading||busy} onClick={()=>void reload()}>Atualizar ficha</button></div>;
-  if(!detail) return <div className="space-y-4">{back}{loading?<p role="status">A carregar ficha…</p>:<p role="alert" className="text-red-700">{error}</p>}</div>;
+  const uploads=account&&<div hidden={!account.visible} className="empty:hidden">{account.upload}</div>;
+  if(!detail) return <section className="space-y-4">{uploads}{!loading&&back}
+    {loading?<p role="status">A carregar ficha…</p>:<>
+      <p role="alert" className="text-red-700">{error}</p>
+      <button type="button" className={secondary} onClick={()=>void reload()}>Tentar novamente</button>
+      {account?.visible&&account.files}
+    </>}</section>;
   const summary=detail.summary,currency=summary.currency;
   const hasOutstandingBalance=(summary.balance??0)>0;
   const isSettled=summary.balance!==null&&!hasOutstandingBalance;
@@ -311,19 +337,37 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
   const lastCommissionReceipt = detail.receipts.filter(item => item.kind === "commission_payment")
     .reduce<string | null>((latest, item) => latest && latest > item.paid_on ? latest : item.paid_on, null);
   const receiptGroups=([false,true] as const).map(commission=>({commission,items:detail.receipts.filter(item=>item.kind.startsWith("commission_")===commission)}));
-  return <section className="space-y-5">
-    {back}
-    <div><h2 className="text-2xl font-bold">{section==="commission"?"Comissão":section==="payments"?"Pagamentos":tripLabel(summary)}</h2><p className="text-sm text-slate-500">Ficha financeira · {currency}{summary.archived_at?" · Viagem arquivada":summary.status==="cancelled"?" · Viagem cancelada":""}</p></div>
+  const travelerEditor=payerEditor?<QuickTravelerPayment key={payerEditor} payerId={payerEditor} openingBalanceCents={editor?.type==="receipt" ? editor.openingBalanceCents??null : null} detail={detail} busy={busy} error={error} onSubmit={mutate} onClose={()=>{setEditor(null);setError("");}}/>:null;
+  const quickPayer=editor?.type==="receipt"&&editor.quick;
+  const directEditor=editor?.type==="total" || (editor?.type==="schedule"&&!editor.item) || (editor?.type==="receipt"&&!editor.item&&editor.commission===undefined&&!payerEditor);
+  return <section id={tripId+"-account-start"} className="space-y-4">
+    {uploads}
+    {!account&&<>{back}<h2 className="text-2xl font-bold">{tripLabel(summary)}</h2></>}
+    {account&&section==="commission"&&back}
+    <div hidden={section!=="payments"||!account||(!directEditor&&!quickPayer)}>
+      {account&&directEditor&&inlineEditor}
+      {quickPayer&&travelerEditor}
+    </div>
     {error&&!inlineEditor&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {message&&<p role="status" className="text-sm text-orange-800">{message}</p>}
+    {account&&<div hidden={!account.visible} className="mb-5">
+      <CrmBilling tripId={tripId} authorizedFetch={authorizedFetch} active={account.visible}
+        detail={detail} manage={account.manage} onReload={reload}
+        onPay={(payerId,openingBalanceCents)=>{setError("");setEditor({type:"receipt",quick:true,payerId,openingBalanceCents});}}
+        onSchedule={canSchedule&&!summary.archived_at&&summary.status!=="cancelled"?()=>{setEditor({type:"schedule"});document.getElementById(tripId+"-account-start")?.scrollIntoView({block:"start"});}:undefined}
+        editing={busy||loading||!!editor}/>
+      {account.files}
+    </div>}
+    {!account?.dialog&&<div hidden={account?.compact} className="space-y-4">
     <div hidden={section==="commission"} className="space-y-5">
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div hidden={!!account}><div className="grid gap-3 sm:grid-cols-3">
       <MoneyCard label="Total a cobrar ao cliente" value={formatMoney(summary.payable_total ?? summary.total_amount,currency)}/>
       <MoneyCard label="Já recebido após reembolsos" value={formatMoney(summary.customer_net,currency)}/>
       <MoneyCard label={summary.balance!==null&&summary.balance<0?"Recebido a mais":"Em falta"} value={formatMoney(summary.balance===null?null:Math.abs(summary.balance),currency)}/>
     </div>
+    </div>
     {nextPayment && <p className="text-sm font-semibold">Próximo prazo · {formatFinanceDate(nextPayment.due_on)} · {formatMoney(nextPayment.amount_remaining,currency)} ainda por receber</p>}
-    <div className="flex flex-wrap gap-2">
+    <div id={tripId+"-management"} tabIndex={-1} className="flex flex-wrap gap-2">
       {currency==="EUR" && section==="payments" && !summary.archived_at && <button type="button" className={detail.commission ? secondary : primary} disabled={busy} aria-expanded={editor?.type==="commission"} onClick={()=>setEditor(editor?.type==="commission"?null:{type:"commission"})}>{editor?.type==="commission"?"Fechar calculadora":detail.commission?"Rever custo e comissão":"Definir custo e comissão"}</button>}
       <button className={summary.total_amount===null && currency!=="EUR" ? primary : secondary} disabled={busy} onClick={()=>setEditor({type:"total"})}>{summary.total_amount===null?"Definir total da reserva":"Editar total da reserva"}</button>
       <button className={primary} disabled={busy||summary.total_amount===null} onClick={()=>setEditor({type:"receipt"})}>Registar pagamento</button>
@@ -332,8 +376,9 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
     </div>
     {section==="payments" && detail.commission && <p className="text-sm">Custo net da reserva · <strong>{formatMoney(tripPrices(detail.commission.inputs).netPrice,currency)}</strong> · Comissão prevista da reserva · <strong>{formatMoney(summary.commission_expected,currency)}</strong></p>}
     {section==="payments" && calculator}
-    {(editor?.type==="total" || (editor?.type==="schedule" && !editor.item) || (editor?.type==="receipt" && !editor.item && editor.commission===undefined && !payerEditor)) && inlineEditor}
-    <PaymentSplit key={tripId} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy||loading} onRefresh={reload} activePayer={payerEditor} paymentEditor={payerEditor?<QuickTravelerPayment key={payerEditor} payerId={payerEditor} openingBalanceCents={editor?.type==="receipt" ? editor.openingBalanceCents??null : null} detail={detail} busy={busy} error={error} onSubmit={mutate} onClose={()=>{setEditor(null);setError("");}}/>:null}
+    {!account&&directEditor&&inlineEditor}
+    <div id={tripId+"-allocation"} tabIndex={-1}>
+    <PaymentSplit key={tripId} onSettings={settings=>setDetail(current=>current?{...current,split_settings:settings}:current)} detail={detail} authorizedFetch={authorizedFetch} nextPayment={nextPayment} busy={busy||loading} onRefresh={reload} activePayer={quickPayer?undefined:payerEditor} paymentEditor={!quickPayer?travelerEditor:null}
       scheduleRemainder={canSchedule && unscheduledReservation > 0 ? {
         balance:unscheduledReservation, earliest:latestPendingDate,
         save:due_on=>mutate("schedule_save",{label:"Pagamento",amount:remainingPlanAmount,due_on}),
@@ -341,7 +386,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       if(busy)return;
       setError("");
       setEditor(current=>current?.type==="receipt"&&current.payerId===payerId?null:{type:"receipt",payerId,openingBalanceCents});
-    }}/>
+    }}/></div>
     <details className={panel}><summary className="cursor-pointer font-semibold">Ver detalhe do total a cobrar</summary>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <MoneyCard label="Reserva" value={formatMoney(summary.total_amount,currency)}/>
@@ -412,7 +457,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       {detail.commission && detail.commission.rules_version !== commissionRulesVersion && <p className="text-sm text-amber-800">A comissão guardada foi calculada com a fórmula anterior. Abre a calculadora e guarda o cálculo revisto para atualizar a estimativa.</p>}
       {detail.commission&&<button className={secondary} disabled={busy} onClick={()=>remove("commission_clear")}>Remover cálculo guardado</button>}
     </section>
-    {receiptGroups.map(({commission,items})=><section key={String(commission)} hidden={!!section && commission!==(section==="commission")} className={panel}>
+    {receiptGroups.map(({commission,items})=><section key={String(commission)} tabIndex={-1} id={commission?undefined:tripId+"-receipts"} hidden={!!section && commission!==(section==="commission")} className={panel}>
       <div className="flex flex-wrap justify-between gap-3">
         <h3 className="text-lg font-bold">{commission?"Movimentos de comissão":"Pagamentos e reembolsos do cliente"}</h3>
         <button className={secondary} disabled={busy||(commission&&summary.status!=="completed")||(!commission&&summary.total_amount===null)} onClick={()=>setEditor({type:"receipt",commission})}>{commission?"Registar comissão":"Adicionar movimento"}</button>
@@ -441,6 +486,7 @@ export function FinanceTrip({authorizedFetch,tripId,theme,onChanged,onBack,onOpe
       <p className="text-sm text-slate-500">Carrega um comprovativo e seleciona-o no movimento.</p>
       <CrmDriveDocuments authorizedFetch={authorizedFetch} tripId={tripId} title={summary.destination||"Viagem"} onUploaded={()=>void reload()}/>
     </section>
+    </div>}
   </section>;
 }
 

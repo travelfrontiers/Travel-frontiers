@@ -10,7 +10,8 @@ type HistoryPage={revisions:HistoryRevision[];nextOffset:number|null;names:Recor
 const asFields = (shares:Shares) => Object.fromEntries(Object.entries(shares).map(([id,cents])=>[id,(cents/100).toFixed(2)]));
 
 type ScheduleRemainder = {balance:number; earliest?:string; save:(date:string)=>Promise<void>};
-export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy,activePayer,paymentEditor,onRefresh}:{
+export function PaymentSplit({onSettings,detail:parent,authorizedFetch,onPay,scheduleRemainder,nextPayment,busy:financeBusy,activePayer,paymentEditor,onRefresh}:{
+  onSettings?:(settings:SplitSettings)=>void;
   detail:FinanceDetail;authorizedFetch:AuthorizedFetch;onPay:(id:string,balanceCents:number|null)=>void;
   scheduleRemainder?:ScheduleRemainder;nextPayment?:{due_on:string;amount_remaining:number};busy:boolean;activePayer?:string;paymentEditor?:ReactNode;onRefresh:()=>Promise<void>;
 }) {
@@ -66,7 +67,7 @@ export function PaymentSplit({detail:parent,authorizedFetch,onPay,scheduleRemain
           action:receipt?"split_receipt":"split_quotas",id:receipt?.id ?? null,shares,prices})});
       const result=await response.json();
       if(!response.ok) throw new Error(result.error || "Não foi possível guardar.");
-      setLocalSplit({parent,settings:result.settings});setEdit(null);setHistory(null);return true;
+      setLocalSplit({parent,settings:result.settings});onSettings?.(result.settings);setEdit(null);setHistory(null);return true;
     }catch(cause){setError(cause instanceof Error ? cause.message : "Não foi possível guardar.");return false;}
     finally{setBusy(false);}
   }

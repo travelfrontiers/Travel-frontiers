@@ -13,7 +13,9 @@ export default function CrmReservationIndex({
   shortcut,
   quick,
   invoice,
+  account,
 }: {
+  account: (id:string)=>React.ReactNode;
   items: TripListItem[];
   open: (id: string, tab?: TripTab) => void;
   shortcut: (id: string, action: ReservationAction) => void;
@@ -125,7 +127,7 @@ export default function CrmReservationIndex({
             </small>
             <h2>{current.destination}</h2>
             <p>{current.client}</p>
-            <dl className="my-6 grid grid-cols-2 gap-5 sm:grid-cols-3">
+            <dl className="my-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {[
                 ["Datas", current.dates],
                 ["Operador", current.operator],
@@ -153,6 +155,7 @@ export default function CrmReservationIndex({
               ))}
             </dl>
             {actions(current)}
+            {account(current.id)}
             <div className={styles.actions}>
               <button onClick={() => open(id)}>Ver ficha completa</button>
               <button onClick={() => shortcut(id, "ocr")}>
