@@ -13,7 +13,7 @@ const translations = {
         },
         hero: {
             title: 'Consultor de Viagens Personalizadas | Portugal',
-            subtitle: 'Descubra novos horizontes com a Travel Frontiers. Planeie a sua próxima aventura com um consultor especializado em experiências personalizadas, ou junte-se à nossa equipa como consultor de viagem.',
+            subtitle: "Planeio viagens à medida em todo o mundo, com especial atenção à Ásia. Diz-me para onde queres ir e quanto queres gastar.",
             cta: 'Pedir Orçamento',
             stats: {
                 experience: '15 anos de experiência',
@@ -154,7 +154,7 @@ const translations = {
         },
         hero: {
             title: 'Personalized Travel Consultant | Worldwide Trips',
-            subtitle: 'Discover new horizons with Travel Frontiers. Plan your next adventure anywhere in the world — or join our team as a travel consultant in your country.',
+            subtitle: "I plan tailor-made trips worldwide, with a special focus on Asia. Tell me where you want to go and what you want to spend.",
             cta: 'Get Quote',
             stats: {
                 experience: '15 years of experience',
@@ -295,7 +295,7 @@ const translations = {
         },
         hero: {
             title: 'Consultant en Voyages Personnalisés | Voyages Mondiaux',
-            subtitle: 'Découvrez de nouveaux horizons avec Travel Frontiers. Planifiez votre prochaine aventure partout dans le monde — ou rejoignez notre équipe en tant que consultant voyage dans votre pays.',
+            subtitle: "Je prépare des voyages sur mesure dans le monde entier, avec une spécialité en Asie. Parlez-moi de votre destination et de votre budget.",
             cta: 'Demander un Devis',
             stats: {
                 experience: '15 ans d\'expérience',
@@ -440,7 +440,7 @@ function initializeLanguageSelector() {
 
   if (langButton) {
     langButton.addEventListener('click', () => {
-      if (langDropdown) langDropdown.classList.toggle('show');
+      if (langDropdown) langButton.setAttribute('aria-expanded', String(langDropdown.classList.toggle('show')));
     });
   }
 
@@ -449,32 +449,9 @@ function initializeLanguageSelector() {
         !langButton.contains(event.target) &&
         !langDropdown.contains(event.target)) {
       langDropdown.classList.remove('show');
+      langButton.setAttribute('aria-expanded', 'false');
     }
   });
-}
-
-function changeLanguage(lang) {
-  currentLanguage = lang;
-  const langCode = document.getElementById('langCode');
-  const langDropdown = document.getElementById('langDropdown');
-  if (langCode) langCode.textContent = lang.toUpperCase();
-  if (langDropdown) langDropdown.classList.remove('show');
-  document.documentElement.lang = lang;
-
-  // Update URL so it's shareable and indexable by Google
-  const urlMap = { pt: '/', en: '/en/', fr: '/fr/' };
-  const targetUrl = urlMap[lang] || '/';
-  if (window.location.pathname !== targetUrl) {
-    history.pushState({ lang }, '', targetUrl);
-  }
-
-  updateContent();
-  renderServices(translations[currentLanguage].services);
-  updateTestimonials();
-  createTestimonialDots();
-
-  // Idempotente: não duplica handlers nem markup
-  setTimeout(() => { initializeLightbox(); }, 50);
 }
 
 function updateContent() {
@@ -501,15 +478,6 @@ function updateContent() {
   });
 
   // Synchronize floating action button (FAB) href and tooltip title
-  const promoFab = document.getElementById('promotions-fab');
-  if (promoFab) {
-    promoFab.href = `https://promo.travelfrontiers.pt/${currentLanguage}`;
-    const promoTitle = translations[currentLanguage]?.promotions?.title;
-    if (promoTitle) {
-      promoFab.setAttribute('title', promoTitle);
-    }
-  }
-
   // Synchronize consultant WhatsApp recruitment CTA message according to language
   const whatsappConsultantMsgs = {
     pt: 'Quero%20saber%20mais%20sobre%20ser%20consultor%20de%20viagens!',
@@ -541,7 +509,7 @@ function initializeMobileMenu() {
 
   if (mobileMenuBtn && mobileMenu) {
     mobileMenuBtn.addEventListener('click', () => {
-      mobileMenu.classList.toggle('show');
+      mobileMenuBtn.setAttribute('aria-expanded', String(mobileMenu.classList.toggle('show')));
       mobileMenuBtn.classList.toggle('active');
     });
 
@@ -549,6 +517,7 @@ function initializeMobileMenu() {
     mobileLinks.forEach(link => {
       link.addEventListener('click', () => {
         mobileMenu.classList.remove('show');
+        mobileMenuBtn.setAttribute('aria-expanded', 'false');
         mobileMenuBtn.classList.remove('active');
       });
     });
@@ -581,11 +550,14 @@ function renderServices(services) {
   const container = document.querySelector('#services .services-grid');
   if (!container || !services?.items) return;
   container.innerHTML = services.items.map(service => {
+    const preview = container.dataset.previews && service.image.startsWith('/img/')
+      ? service.image.replace('/img/', container.dataset.previews).replace(/\.jpeg$/, '.webp')
+      : service.image.replace('fm=jpg&ixlib=rb-4.1.0&q=85', 'auto=format&w=800&q=78');
     return `
       <div class="service-card">
         <div class="service-image">
           <a href="${service.image}" data-lightbox="services" data-title="${service.title}">
-            <img src="${service.image}" alt="${service.title}" loading="lazy">
+            <img src="${preview}" alt="${service.title}" loading="lazy">
           </a>
           <div class="service-overlay"></div>
           <h3 class="service-title">${service.title}</h3>
@@ -889,7 +861,14 @@ function initializeCarousel() {
 
   function showSlide(index) {
     slides.forEach((slide, i) => {
-      slide.style.display = (i === index) ? 'block' : 'none';
+      const link = slide.closest('a');
+      link.hidden = i !== index;
+      if (!link.hidden && slide.dataset.src) {
+        const source = link.querySelector('source');
+        source.srcset = source.dataset.srcset;
+        slide.src = slide.dataset.src;
+        delete slide.dataset.src;
+      }
     });
     updateCarouselInfo(index);
   }
@@ -908,13 +887,18 @@ function initializeCarousel() {
   // Init first slide
   showSlide(currentIndex);
 
-  // Prevent multiple intervals
-  if (!carousel.dataset.bound) {
-    carousel.dataset.bound = 'true';
-    setInterval(() => {
-      currentIndex = (currentIndex + 1) % totalSlides;
-      showSlide(currentIndex);
-    }, 4000);
+  // Pause off-screen and during interaction. A focused link must stay on its slide.
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+    let timer;
+    new IntersectionObserver(([entry]) => {
+      clearInterval(timer);
+      if (!entry.isIntersecting) return;
+      timer = setInterval(() => {
+        if (document.hidden || carousel.matches(':hover, :focus-within') || document.querySelector('.lightbox-overlay')) return;
+        currentIndex = (currentIndex + 1) % totalSlides;
+        showSlide(currentIndex);
+      }, 4000);
+    }).observe(carousel);
   }
 }
 
@@ -1012,19 +996,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const langCode = document.getElementById('langCode');
   if (langCode) langCode.textContent = currentLanguage.toUpperCase();
   document.documentElement.lang = currentLanguage;
-
-  // Handle the browser back/forward buttons
-  window.addEventListener('popstate', (e) => {
-    const lang = (e.state && e.state.lang) || 'pt';
-    currentLanguage = lang;
-    const langCode = document.getElementById('langCode');
-    if (langCode) langCode.textContent = lang.toUpperCase();
-    document.documentElement.lang = lang;
-    updateContent();
-    renderServices(translations[currentLanguage].services);
-    updateTestimonials();
-    createTestimonialDots();
-  });
 
   initializeLanguageSelector();
   initializeMobileMenu();

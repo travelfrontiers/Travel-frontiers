@@ -196,6 +196,34 @@ def static_page(template, post, lang, body, routes, image):
                         f'<div id="postBody" class="post-text">{article_html(body)}</div>')
     return page
 
+def landing_previews(root, out):
+    """Resize the card and slide sources only in the Pages bundle. Leave lightbox URLs intact."""
+    folder = out / "img/previews"
+    folder.mkdir(exist_ok=True)
+
+    def preview(name, width):
+        target = folder / (Path(name).stem + ".webp")
+        if not target.exists():
+            with Image.open(root / "img" / name) as original:
+                image = ImageOps.exif_transpose(original)
+                image.thumbnail((width, width), Image.Resampling.LANCZOS)
+                image.save(target, "WEBP", quality=80)
+        return "/img/previews/" + target.name
+
+    for name in set(re.findall(r"image: '/img/([A-Za-z0-9_-]+\.jpeg)'", (root/"script.js").read_text())):
+        preview(name, 800)
+
+    for path in ["index.html", "en/index.html", "fr/index.html"]:
+        page = out / path
+        markup = page.read_text(encoding="utf-8")
+        markup = replace_once(markup, '<div class="services-grid">', '<div class="services-grid" data-previews="/img/previews/">')
+        before, gallery = markup.split('<section id="gallery">', 1)
+        slides, after = gallery.split("</section>", 1)
+        slides = re.sub(r'srcset="/?img/([A-Za-z0-9_-]+\.webp)"',
+                        lambda m: 'srcset="' + preview(m[1], 1200) + '"', slides)
+        write(page, before + '<section id="gallery">' + slides + "</section>" + after)
+
+
 def build(root, out):
     if out.exists():
         raise ValueError(f"Use a fresh output directory to avoid mixing revisions: {out}")
@@ -204,6 +232,7 @@ def build(root, out):
         shutil.copy2(root / name,out / name)
     for name in SITE_TREES:
         shutil.copytree(root / name,out / name)
+    landing_previews(root, out)
     src = root / "forum"
     forum = out / "forum"
     forum.mkdir()

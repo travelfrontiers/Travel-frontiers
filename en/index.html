@@ -42,8 +42,6 @@
   <link rel="preconnect" href="https://images.unsplash.com" crossorigin>
 
   <!-- Preload critical assets (absolute paths) -->
-  <link rel="preload" as="image" href="/img/logo-new-TF2.png">
-  <link rel="preload" as="image" href="/img/Japao.jpg">
   <link rel="preload" as="style" href="/style.css?v=20261115-nav">
 
   <!-- Fonts -->
@@ -53,7 +51,7 @@
   <link rel="stylesheet" href="/style.css?v=20261115-nav">
   <script src="/public/site-theme.js?v=20261115"></script>
   <link rel="stylesheet" href="/public/site-theme.css?v=20261115">
-  <link rel="stylesheet" href="/landing-theme.css?v=20261115">
+  <link rel="stylesheet" href="/landing-theme.css?v=20261220">
 </head>
 
 <body class="landing-page">
@@ -63,7 +61,7 @@
     <div class="container">
       <div class="nav-wrapper">
         <div class="logo">
-          <a href="https://www.travelfrontiers.pt/">
+          <a href="https://www.travelfrontiers.pt/en/">
             <picture>
               <source srcset="/img/TF_globnobg2.webp" type="image/webp">
               <img src="/img/logo-new-TF2.png" alt="Travel Frontiers Logo" class="logo-image">
@@ -90,18 +88,18 @@
                 <span class="theme-light"><span aria-hidden="true">☀︎</span><span class="theme-action-label" data-translate="theme.light">Switch to light mode</span></span>
             </button>
           <div class="language-selector">
-            <button class="lang-button" id="currentLang">
+            <button class="lang-button" id="currentLang" aria-expanded="false" aria-controls="langDropdown" aria-label="Choose language (EN)">
               <span>🌐</span>
               <span id="langCode">EN</span>
             </button>
             <div class="lang-dropdown" id="langDropdown">
-              <button onclick="changeLanguage('pt')">Português</button>
-              <button onclick="changeLanguage('en')">English</button>
-              <button onclick="changeLanguage('fr')">Français</button>
+              <a href="/" hreflang="pt" lang="pt">Português</a>
+              <a href="/en/" hreflang="en" lang="en">English</a>
+              <a href="/fr/" hreflang="fr" lang="fr">Français</a>
             </div>
           </div>
 
-          <button class="mobile-menu-btn" id="mobileMenuBtn">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Main menu" aria-expanded="false" aria-controls="mobileMenu">
             <span></span><span></span><span></span>
           </button>
         </div>
@@ -128,9 +126,23 @@
         <div class="hero-content">
           <div class="hero-left">
             <h1 data-translate="hero.title">Personalized Travel Consultant | Worldwide Trips</h1>
-            <p data-translate="hero.subtitle">Discover new horizons with Travel Frontiers. Plan your next adventure anywhere in the world — or join our team as a travel consultant in your country.</p>
-            <button class="cta-button" onclick="window.location.href='https://promo.travelfrontiers.pt/en/pedido'" data-translate="hero.cta">Get Quote</button>
+            <p data-translate="hero.subtitle">I plan tailor-made trips worldwide, with a special focus on Asia. Tell me where you want to go and what you want to spend.</p>
+            <a class="cta-button" href="https://promo.travelfrontiers.pt/en/pedido" data-request-form-link data-translate="hero.cta">Get Quote</a>
           </div>
+          <div id="cookieBanner" class="cookie-banner" style="display: none;">
+    <div class="cookie-content">
+      <div class="cookie-text">
+        <h3>🍪 We use cookies</h3>
+        <p>This website uses cookies to improve your browsing experience, analyse traffic and personalise content.</p>
+      </div>
+      <div class="cookie-buttons">
+        <button id="cookieAcceptAll" class="cookie-btn cookie-accept">Accept All</button>
+        <button id="cookieRejectAll" class="cookie-btn cookie-reject">Reject All</button>
+        <button id="cookieSettings" class="cookie-btn cookie-settings">Settings</button>
+        <a href="/politica-cookies.html" class="cookie-link" target="_blank">Cookie Policy</a>
+      </div>
+    </div>
+  </div>
           <div class="hero-right">
             <div class="stats-card">
               <div class="stat">
@@ -151,10 +163,7 @@
           </div>
         </div>
       </div>
-      <a href="https://promo.travelfrontiers.pt/en" id="promotions-fab" title="View Special Offers">
-        <span class="promo-icon">🔥</span>
-        <span class="promo-text" data-translate="promotions.cta">SPECIAL OFFERS</span>
-      </a>
+
     </section>
 
     <!-- About Section -->
@@ -193,15 +202,15 @@
       <div class="container">
         <div class="photo-carousel" id="travelCarousel">
           <button class="pc-arrow carousel-prev" aria-label="Previous">‹</button>
-          <a href="/img/Japao.webp" data-lightbox="carousel" data-title="Japan"><picture><source srcset="/img/Japao.webp" type="image/webp"><img class="carousel-img active" src="/img/Japao.jpg" alt="Trip to Japan - personalized travel itinerary by Travel Frontiers" data-caption="Japan" loading="lazy"></picture></a>
-          <a href="/img/Bangkok.webp" data-lightbox="carousel" data-title="Thailand"><picture><source srcset="/img/Bangkok.webp" type="image/webp"><img class="carousel-img active" src="/img/Bangkok.jpg" alt="Trip to Thailand, Bangkok - customized travel packages" data-caption="Thailand" loading="lazy"></picture></a>
-          <a href="/img/Dinamarca.webp" data-lightbox="carousel" data-title="Denmark"><picture><source srcset="/img/Dinamarca.webp" type="image/webp"><img class="carousel-img active" src="/img/Dinamarca.jpg" alt="Trip to Denmark - European travel itineraries by Travel Frontiers" data-caption="Denmark" loading="lazy"></picture></a>
-          <a href="/img/Marrocos.webp" data-lightbox="carousel" data-title="Morocco"><picture><source srcset="/img/Marrocos.webp" type="image/webp"><img class="carousel-img active" src="/img/Marrocos.jpg" alt="Trip to Morocco - North Africa travel experiences" data-caption="Morocco" loading="lazy"></picture></a>
-          <a href="/img/Fiordes.webp" data-lightbox="carousel" data-title="Fjords Cruise"><picture><source srcset="/img/Fiordes.webp" type="image/webp"><img class="carousel-img active" src="/img/Fiordes.jpg" alt="Norwegian Fjords cruise - best cruise packages worldwide" data-caption="Fjords Cruise" loading="lazy"></picture></a>
-          <a href="/img/Escocia.webp" data-lightbox="carousel" data-title="Scotland"><picture><source srcset="/img/Escocia.webp" type="image/webp"><img class="carousel-img active" src="/img/Escocia.jpg" alt="Trip to Scotland - personalized northern Europe itineraries" data-caption="Scotland" loading="lazy"></picture></a>
-          <a href="/img/China.webp" data-lightbox="carousel" data-title="China"><picture><source srcset="/img/China.webp" type="image/webp"><img class="carousel-img active" src="/img/China.jpg" alt="Trip to China - Asia travel packages by Travel Frontiers" data-caption="China" loading="lazy"></picture></a>
-          <a href="/img/Veneza.webp" data-lightbox="carousel" data-title="Venice"><picture><source srcset="/img/Veneza.webp" type="image/webp"><img class="carousel-img active" src="/img/Veneza.jpg" alt="Trip to Venice, Italy - personalized European holidays" data-caption="Venice" loading="lazy"></picture></a>
-          <a href="/img/Egipto.webp" data-lightbox="carousel" data-title="Egypt"><picture><source srcset="/img/Egipto.webp" type="image/webp"><img class="carousel-img active" src="/img/Egipto.jpg" alt="Trip to Egypt - Nile cruise and North Africa tours" data-caption="Egypt" loading="lazy"></picture></a>
+          <a href="/img/Japao.webp" data-lightbox="carousel" data-title="Japan" aria-label="Japan"><picture><source srcset="/img/Japao.webp" type="image/webp"><img class="carousel-img active" src="/img/Japao.jpg" alt="Trip to Japan - personalized travel itinerary by Travel Frontiers" data-caption="Japan" loading="lazy"></picture></a>
+          <a href="/img/Bangkok.webp" data-lightbox="carousel" data-title="Thailand" aria-label="Thailand" hidden><picture><source data-srcset="/img/Bangkok.webp" type="image/webp"><img class="carousel-img active" data-src="/img/Bangkok.jpg" alt="Trip to Thailand, Bangkok - customized travel packages" data-caption="Thailand" loading="lazy"></picture></a>
+          <a href="/img/Dinamarca.webp" data-lightbox="carousel" data-title="Denmark" aria-label="Denmark" hidden><picture><source data-srcset="/img/Dinamarca.webp" type="image/webp"><img class="carousel-img active" data-src="/img/Dinamarca.jpg" alt="Trip to Denmark - European travel itineraries by Travel Frontiers" data-caption="Denmark" loading="lazy"></picture></a>
+          <a href="/img/Marrocos.webp" data-lightbox="carousel" data-title="Morocco" aria-label="Morocco" hidden><picture><source data-srcset="/img/Marrocos.webp" type="image/webp"><img class="carousel-img active" data-src="/img/Marrocos.jpg" alt="Trip to Morocco - North Africa travel experiences" data-caption="Morocco" loading="lazy"></picture></a>
+          <a href="/img/Fiordes.webp" data-lightbox="carousel" data-title="Fjords Cruise" aria-label="Fjords Cruise" hidden><picture><source data-srcset="/img/Fiordes.webp" type="image/webp"><img class="carousel-img active" data-src="/img/Fiordes.jpg" alt="Norwegian Fjords cruise - best cruise packages worldwide" data-caption="Fjords Cruise" loading="lazy"></picture></a>
+          <a href="/img/Escocia.webp" data-lightbox="carousel" data-title="Scotland" aria-label="Scotland" hidden><picture><source data-srcset="/img/Escocia.webp" type="image/webp"><img class="carousel-img active" data-src="/img/Escocia.jpg" alt="Trip to Scotland - personalized northern Europe itineraries" data-caption="Scotland" loading="lazy"></picture></a>
+          <a href="/img/China.webp" data-lightbox="carousel" data-title="China" aria-label="China" hidden><picture><source data-srcset="/img/China.webp" type="image/webp"><img class="carousel-img active" data-src="/img/China.jpg" alt="Trip to China - Asia travel packages by Travel Frontiers" data-caption="China" loading="lazy"></picture></a>
+          <a href="/img/Veneza.webp" data-lightbox="carousel" data-title="Venice" aria-label="Venice" hidden><picture><source data-srcset="/img/Veneza.webp" type="image/webp"><img class="carousel-img active" data-src="/img/Veneza.jpg" alt="Trip to Venice, Italy - personalized European holidays" data-caption="Venice" loading="lazy"></picture></a>
+          <a href="/img/Egipto.webp" data-lightbox="carousel" data-title="Egypt" aria-label="Egypt" hidden><picture><source data-srcset="/img/Egipto.webp" type="image/webp"><img class="carousel-img active" data-src="/img/Egipto.jpg" alt="Trip to Egypt - Nile cruise and North Africa tours" data-caption="Egypt" loading="lazy"></picture></a>
           <button class="pc-arrow carousel-next" aria-label="Next">›</button>
           <div class="pc-caption"><span class="pc-counter" id="currentSlide">1/9</span><span class="pc-text" id="currentSubtitle">Japan</span></div>
         </div>
@@ -215,7 +224,7 @@
           <div class="cta-card">
             <h3 data-translate="services.cta.title">Ready for your next adventure?</h3>
             <p data-translate="services.cta.subtitle">Every trip is unique. Let us create an unforgettable experience just for you.</p>
-            <button class="cta-button" onclick="window.location.href='https://promo.travelfrontiers.pt/en/pedido'" data-translate="services.cta.button">Start Now</button>
+            <a class="cta-button" href="https://promo.travelfrontiers.pt/en/pedido" data-request-form-link data-translate="services.cta.button">Start Now</a>
           </div>
         </div>
       </div>
@@ -230,14 +239,14 @@
             <img src="/img/Jessica.webp" alt="Jéssica Ferreira - Travel Consultant" style="width: 150px; height: 150px; border-radius: 50%; object-fit: cover;">
             <div>
               <h3 data-translate="team.name" style="margin: 0; font-size: 1.6rem; color: var(--landing-heading, #1f2937);">Jéssica Ferreira</h3>
-              <p data-translate="team.role" style="margin: 5px 0 0; color: var(--landing-accent, #f97316); font-weight: bold; font-size: 1.1rem;">Travel Consultant</p>
+              <p data-translate="team.role" style="margin: 5px 0 0; color: var(--landing-accent, #a7440a); font-weight: bold; font-size: 1.1rem;">Travel Consultant</p>
             </div>
           </div>
         </div>
         <div style="background: var(--landing-warm, #fff7ed); padding: 40px; border-radius: 24px; border: 2px dashed #f97316; max-width: 800px; margin: 0 auto;">
           <h3 data-translate="team.ctaTitle" style="font-size: 1.8rem; color: var(--landing-heading, #1f2937); margin-bottom: 15px;">Want to join our team?</h3>
           <p data-translate="team.ctaText" style="color: var(--landing-muted, #4b5563); font-size: 1.1rem; margin-bottom: 25px;">Become a Travel Frontiers travel consultant and help others explore the world.</p>
-          <a href="https://wa.me/351918376604?text=I%20want%20to%20know%20more%20about%20being%20a%20travel%20consultant!" target="_blank" class="btn" style="background: #25D366; color: white; padding: 14px 30px; border-radius: 12px; text-decoration: none; font-weight: bold; display: inline-flex; align-items: center; gap: 10px; margin-top: 20px; transition: 0.3s;">
+          <a href="https://wa.me/351918376604?text=I%20want%20to%20know%20more%20about%20being%20a%20travel%20consultant!" target="_blank" class="btn" style="background: #137043; color: white; padding: 14px 30px; border-radius: 12px; text-decoration: none; font-weight: bold; display: inline-flex; align-items: center; gap: 10px; margin-top: 20px; transition: 0.3s;">
             <span data-translate="team.ctaBtn">Request Information</span>
           </a>
         </div>
@@ -285,9 +294,9 @@
               <div class="contact-icon"><div class="plane-icon"><picture><source srcset="/img/logo-newTF.webp" type="image/webp"><img src="/img/logo-newTF.png" alt="Travel Frontiers" class="plane-logo"></picture></div></div>
               <h4 data-translate="contact.form.ready">Ready for the adventure?</h4>
               <p data-translate="contact.form.description">Fill in the form and we’ll reply by email within 24 hours.</p>
-              <button class="cta-button full-width" onclick="window.location.href='https://promo.travelfrontiers.pt/en/pedido'">
+              <a class="cta-button full-width" href="https://promo.travelfrontiers.pt/en/pedido" data-request-form-link>
                 <span>🔗</span><span data-translate="contact.cta">Contact Now</span>
-              </button>
+              </a>
               <p class="redirect-note" data-translate="contact.form.redirect">You will be redirected to a secure form</p>
             </div>
           </div>
@@ -390,23 +399,23 @@
   </footer>
 
   <!-- Main JS (absolute path) -->
-  <script src="/script.js?v=20261115-landing-theme"></script>
+  <script src="/script.js?v=20261220-journey"></script>
 
   <!-- Cookie Banner -->
-  <div id="cookieBanner" class="cookie-banner" style="display: none;">
-    <div class="cookie-content">
-      <div class="cookie-text">
-        <h3>🍪 We use cookies</h3>
-        <p>This website uses cookies to improve your browsing experience, analyse traffic and personalise content.</p>
-      </div>
-      <div class="cookie-buttons">
-        <button id="cookieAcceptAll" class="cookie-btn cookie-accept">Accept All</button>
-        <button id="cookieRejectAll" class="cookie-btn cookie-reject">Reject All</button>
-        <button id="cookieSettings" class="cookie-btn cookie-settings">Settings</button>
-        <a href="/politica-cookies.html" class="cookie-link" target="_blank">Cookie Policy</a>
-      </div>
+
+  <dialog id="cookieModal" aria-labelledby="cookieTitle">
+    <div class="cookie-modal-content">
+      <button type="button" id="cookieModalClose" aria-label="Close">×</button>
+      <h3 id="cookieTitle">Cookie settings</h3>
+      <label><input id="essential" type="checkbox" checked disabled> Essential for the site to work</label>
+      <label><input id="analytics" type="checkbox"> Website usage analytics</label>
+      <label><input id="marketing" type="checkbox"> Marketing and ad measurement</label>
+      <button type="button" id="cookieSaveSettings" class="cookie-btn cookie-accept">Save choices</button>
     </div>
+  </dialog>
+  <div id="cookieSettings-float" style="display: none;">
+    <button id="reviewCookies">Cookie settings</button>
   </div>
-  <script src="/privacy.js?v=20261111-consent"></script>
+  <script src="/privacy.js?v=20261220-consent"></script>
 </body>
 </html>
