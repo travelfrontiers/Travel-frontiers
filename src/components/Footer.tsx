@@ -46,12 +46,13 @@ export default function Footer({ lang }: FooterProps) {
 
     const t = content[lang];
 
+    const home = `https://www.travelfrontiers.pt/${lang === "pt" ? "" : lang + "/"}`;
     const navLinks = [
-        { href: "https://www.travelfrontiers.pt/#home", label: { pt: "Início", en: "Home", fr: "Accueil" } },
-        { href: "https://www.travelfrontiers.pt/#about", label: { pt: "Sobre", en: "About", fr: "À propos" } },
-        { href: "https://www.travelfrontiers.pt/#services", label: { pt: "Serviços", en: "Services", fr: "Services" } },
+        { href: `${home}#home`, label: { pt: "Início", en: "Home", fr: "Accueil" } },
+        { href: `${home}#about`, label: { pt: "Sobre", en: "About", fr: "À propos" } },
+        { href: `${home}#services`, label: { pt: "Serviços", en: "Services", fr: "Services" } },
         { href: `https://www.travelfrontiers.pt/forum/?lang=${lang}`, label: { pt: "Fórum", en: "Forum", fr: "Forum" } },
-        { href: "https://www.travelfrontiers.pt/#testimonials", label: { pt: "Testemunhos", en: "Testimonials", fr: "Témoignages" } },
+        { href: `${home}#testimonials`, label: { pt: "Testemunhos", en: "Testimonials", fr: "Témoignages" } },
         { href: `https://promo.travelfrontiers.pt/${lang}/pedido`, label: { pt: "Contacto", en: "Contact", fr: "Contact" } },
     ];
 
@@ -106,7 +107,7 @@ export default function Footer({ lang }: FooterProps) {
                             </li>
                             <li>
                                 <a
-                                    href="https://www.instagram.com/travel.frontiers.pt"
+                                    href="https://www.instagram.com/tf.travel.frontiers"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="text-gray-400 hover:text-orange-500 transition-colors duration-300 flex items-center gap-2"

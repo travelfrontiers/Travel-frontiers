@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Menu, X, Globe } from "lucide-react";
 
 type HeaderProps = {
@@ -19,16 +19,18 @@ const languageNames = {
 
 export default function Header({ lang, alternatePaths }: HeaderProps) {
     const pathname = usePathname();
+    const params = useSearchParams();
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [languageOpen, setLanguageOpen] = useState(false);
 
     // Navigation links matching travelfrontiers.pt
+    const home = `https://www.travelfrontiers.pt/${lang === "pt" ? "" : lang + "/"}`;
     const navLinks = [
-        { href: "https://www.travelfrontiers.pt/#home", label: { pt: "Início", en: "Home", fr: "Accueil" } },
-        { href: "https://www.travelfrontiers.pt/#about", label: { pt: "Sobre", en: "About", fr: "À propos" } },
-        { href: "https://www.travelfrontiers.pt/#services", label: { pt: "Serviços", en: "Services", fr: "Services" } },
+        { href: `${home}#home`, label: { pt: "Início", en: "Home", fr: "Accueil" } },
+        { href: `${home}#about`, label: { pt: "Sobre", en: "About", fr: "À propos" } },
+        { href: `${home}#services`, label: { pt: "Serviços", en: "Services", fr: "Services" } },
         { href: `https://www.travelfrontiers.pt/forum/?lang=${lang}`, label: { pt: "Fórum", en: "Forum", fr: "Forum" } },
-        { href: "https://www.travelfrontiers.pt/#testimonials", label: { pt: "Testemunhos", en: "Testimonials", fr: "Témoignages" } },
+        { href: `${home}#testimonials`, label: { pt: "Testemunhos", en: "Testimonials", fr: "Témoignages" } },
         { href: `https://promo.travelfrontiers.pt/${lang}/pedido`, label: { pt: "Contacto", en: "Contact", fr: "Contact" } },
         { href: `/${lang}`, label: { pt: "Promoções", en: "Promotions", fr: "Promotions" } },
     ];
@@ -37,14 +39,15 @@ export default function Header({ lang, alternatePaths }: HeaderProps) {
         if (pathname.includes("/promo/")) return alternatePaths?.[locale] ?? `/${locale}`;
         const segments = pathname.split("/");
         segments[1] = locale;
-        return segments.join("/");
+        const idea = pathname.endsWith("/pedido") ? params.get("destination") : null;
+        return segments.join("/") + (idea ? "?destination=" + encodeURIComponent(idea.slice(0, 240)) : "");
     }
 
     return (
         <header className="sticky top-0 z-50 w-full backdrop-blur-md bg-white/90 public-dark:bg-[#141c2a]/95 border-b border-gray-100 public-dark:border-slate-700 shadow-sm">
             <div className="container mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-2">
                 {/* Logo - Official Image + Brand name */}
-                <Link href="https://www.travelfrontiers.pt/" className="flex items-center gap-2 sm:gap-3 group">
+                <Link href={home} className="flex items-center gap-2 sm:gap-3 group">
                     <div className="relative w-9 h-9 sm:w-12 sm:h-12 shrink-0 group-hover:scale-105 transition-transform duration-300">
                         <Image width={48} height={48} unoptimized
                             src="/logo.png"

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { lisbonDay } from "@/lib/lisbon-day";
 import nodemailer from "nodemailer";
 import { createHmac } from "node:crypto";
 import { supabaseAdminConfig } from "@/lib/crm-api";
@@ -82,7 +83,9 @@ export async function POST(request: NextRequest) {
     console.warn("Trip request rejected: missing privacy consent");
     return NextResponse.json({ error: "invalid_request", field: "privacy" }, { status: 400 });
   }
-  if ((departure_date && !validDate(departure_date)) || (return_date && !validDate(return_date)) ||
+  const today = lisbonDay();
+  if ((departure_date && (!validDate(departure_date) || departure_date < today)) ||
+      (return_date && (!validDate(return_date) || return_date <= today)) ||
       travel_period !== null && (travel_period.length < 3 || travel_period.length > 120) ||
       (!departure_date || !return_date) && !travel_period ||
       departure_date && return_date && return_date <= departure_date) {

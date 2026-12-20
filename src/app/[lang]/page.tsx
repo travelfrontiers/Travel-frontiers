@@ -19,7 +19,7 @@ async function getPromotions(lang: string) {
     );
   } catch (error) {
     console.error("Sanity fetch failed:", error);
-    return [];
+    return null;
   }
 }
 
@@ -32,6 +32,11 @@ export default async function Home({
   const locale = lang as Locale;
   const dict = getDictionary(locale);
   const promotions = await getPromotions(lang);
+  const offer = {
+    pt: ["Não foi possível carregar as promoções.", "Tens um destino em mente? Posso preparar uma viagem à tua medida.", "Pedir orçamento"],
+    en: ["We couldn’t load the offers.", "Have a destination in mind? I can plan a trip around your dates and budget.", "Request a quote"],
+    fr: ["Impossible de charger les offres.", "Une destination en tête ? Je peux préparer un voyage adapté à vos dates et à votre budget.", "Demander un devis"],
+  }[locale];
 
   return (
     <div className="container mx-auto px-4">
@@ -44,7 +49,7 @@ export default async function Home({
       </section>
 
       {/* Grid */}
-      {promotions.length > 0 ? (
+      {promotions && promotions.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {promotions.map((promo) => (
             <Link
@@ -82,16 +87,19 @@ export default async function Home({
         </div>
       ) : (
         /* Empty State */
-        <div className="text-center py-20 bg-white public-dark:bg-[#1b2535] rounded-3xl border border-dashed border-gray-200 public-dark:border-slate-700">
+        <div className="text-center px-5 py-10 bg-white public-dark:bg-[#1b2535] rounded-3xl border border-dashed border-gray-200 public-dark:border-slate-700">
           <div className="bg-gray-50 public-dark:bg-slate-800 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6">
             <Flame className="w-10 h-10 text-gray-400" />
           </div>
-          <h3 className="text-xl font-bold text-gray-900 public-dark:text-slate-100 mb-2">
-            {dict.promo.noPromotions}
-          </h3>
+          <h2 className="text-xl font-bold text-gray-900 public-dark:text-slate-100 mb-2">
+            {promotions === null ? offer[0] : dict.promo.noPromotions}
+          </h2>
           <p className="text-gray-500 public-dark:text-slate-300">
-            {dict.promo.stayTuned}
+            {offer[1]}
           </p>
+          <Link href={`/${lang}/pedido`} className="mt-6 inline-flex items-center gap-2 rounded-full bg-teal-800 px-6 py-3 font-semibold text-white hover:bg-teal-900">
+            {offer[2]} <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
         </div>
       )}
     </div>

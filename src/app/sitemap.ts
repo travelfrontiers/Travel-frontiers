@@ -1,4 +1,4 @@
-import { isSiteLocale, promotionDay, visiblePromotion } from "@/lib/promotions";
+import { locales, isSiteLocale, promotionDay, visiblePromotion } from "@/lib/promotions";
 import { MetadataRoute } from "next";
 import { client } from "@/sanity/client";
 
@@ -27,6 +27,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             priority: 0.9,
         },
     ];
+
+    for (const locale of locales) {
+        routes.push({ url: new URL(`/${locale}/pedido`, siteUrl).href, priority: 0.8 });
+    }
 
     try {
         const promotions = await client.fetch<Array<{

@@ -1,3 +1,4 @@
+import { lisbonDay } from "./lisbon-day";
 import { cache } from "react";
 import { client } from "@/sanity/client";
 
@@ -9,7 +10,7 @@ export function isSiteLocale(value: string): value is SiteLocale {
 }
 
 export function promotionDay() {
-    return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Lisbon" }).format(new Date());
+    return lisbonDay();
 }
 
 export const visiblePromotion = `_type == "promotion"

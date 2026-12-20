@@ -1,5 +1,6 @@
 """Fail before upload if the Pages artifact can't serve its guide URLs."""
 import json
+import re
 from html.parser import HTMLParser
 from pathlib import Path
 import sys
@@ -62,4 +63,15 @@ assert not any((out/x).exists() for x in (".git", "src", "n8n", "nas", "supabase
 for name in ("index.html","en/index.html","fr/index.html","seguros/index.html","forum/post.html",
              "public/site-theme.js","public/site-theme.css","privacy.html","terms.html","robots.txt"):
     assert (out/name).is_file()
+for locale, file in [("pt", "index.html"), ("en", "en/index.html"), ("fr", "fr/index.html")]:
+    html = (out / file).read_text(encoding="utf-8")
+    assert html.count(f'href="https://promo.travelfrontiers.pt/{locale}/pedido" data-request-form-link') >= 6
+    assert 'id="cookieModal"' in html and 'id="cookieSaveSettings"' in html
+    assert "promotions-fab" not in html and 'onclick="changeLanguage' not in html
+    slides = re.findall(r'srcset="(/img/previews/[^"]+)"', html)
+    assert len(slides) == html.count('data-lightbox="carousel"') > 0
+    assert html.count('data-srcset=') == len(slides) - 1
+    assert all((out / image.lstrip("/")).is_file() for image in slides)
+for thumbnail in ("IMG_7336.webp", "IMG_8984.webp"):
+    assert (out / "img/previews" / thumbnail).stat().st_size < 350000
 print(f"Verified {len(cards)} index entries and {len(reachable)} article URLs plus home and legal pages.")
