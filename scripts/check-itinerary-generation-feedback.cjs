@@ -50,7 +50,7 @@ const click = name => act(async () => {
 let jumps=0;
 const open = async (id,hasDraft=false,protectedDraft=false) => act(async () => root.render(React.createElement(mod.exports.ItineraryGenerationSteps,{
     key:id,id,title:"Japão de exemplo",notes:"",allowGeneration:true,hasDraft,protectedDraft,onGoToEditor:()=>jumps++,outerBusy:false,
-    onDraft:d=>{assert.equal(d.itinerary.days.length,17);drafts++},onFactsDirty:()=>{},onBusy:()=>{},
+    onDraft:(d,fresh)=>{assert.equal(fresh,true);assert.equal(d.itinerary.days.length,17);drafts++},onFactsDirty:()=>{},onBusy:()=>{},
 })));
 const bar = () => document.querySelector("progress");
 const alert = () => document.querySelector('[role="alert"]');

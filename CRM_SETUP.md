@@ -2,6 +2,8 @@
 
 Atualizado em **20 de novembro de 2026**. O CRM está publicado em `https://promo.travelfrontiers.pt/admin/crm`, dentro do Studio existente. O [guia de utilização](GUIA_UTILIZADOR_CRM.md) descreve o funcionamento para o utilizador. Este documento reúne a configuração necessária para manter ou instalar o serviço.
 
+Para o editor de roteiros, consulta [Modelos Gemini, quotas e revisão do programa](docs/roteiros-ia.md).
+
 ## 1. Supabase
 
 1. Criar um projeto Supabase no plano Free, sem adicionar recursos pagos.

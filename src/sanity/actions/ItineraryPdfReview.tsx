@@ -2,6 +2,7 @@ import { Save, ClipboardCheck, Eye, FileDown, FileText, Smartphone, HardDrive, L
 import { applyExcursion, excursionDays, reviewSnapshot, review, states, uniqueTips, routeSummary, mapPlace, mapLegs, norm } from "@/lib/itinerary-guide";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "sanity";
+import type { QualityIssue } from "@/lib/itinerary-quality";
 import type { ItineraryDraft } from "@/lib/itinerary-draft";
 import { studioFetch } from "../studio-fetch";
 import { ItineraryGenerationSteps } from "@/components/itinerary-generation-steps";
@@ -12,6 +13,13 @@ import type { ItineraryTarget } from "@/lib/itinerary-workspace";
 import type { ItineraryFacts } from "@/lib/crm-itinerary-facts";
 
 const languages:Record<string,string>={"pt-PT":"Português",en:"Inglês",fr:"Francês",es:"Espanhol",de:"Alemão",it:"Italiano",nl:"Neerlandês",sv:"Sueco",da:"Dinamarquês",no:"Norueguês",fi:"Finlandês",id:"Indonésio",ja:"Japonês",ko:"Coreano",zh:"Chinês"};
+
+function qualityKey(id:string,draft:ItineraryDraft,source?:ItineraryFacts|null){
+    // Saving can reorder object keys without changing the programme.
+    const days=draft.itinerary.days.map(d=>[d.date,d.base,d.excursions,Boolean(d.locked),d.morning,d.afternoon,d.evening,
+        d.logistics,d.transports?.map(t=>[t.route,t.departure,t.arrival,t.duration,t.status])??[]]);
+    return JSON.stringify([id,days,draft.stays.map(s=>[s.nome,s.entrada,s.saida]),draft.transitDates,source]);
+}
 
 type Props = {
     deletion?: { target: ItineraryTarget; onDeleted: () => void };
@@ -102,6 +110,36 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [accepted,setAccepted]=useState("");
     const [crmFailed,setCrmFailed]=useState(false);
     const [verified,setVerified]=useState("");
+    const [quality,setQuality]=useState<{key:string;issues?:QualityIssue[];error?:string}>();
+    const [showQuality,setShowQuality]=useState(false);
+    const qualityRequest=useRef<AbortController|null>(null);
+    useEffect(()=>()=>qualityRequest.current?.abort(),[id]);
+    const currentKey=useMemo(()=>draft?qualityKey(id,draft,reviewed):"",[id,draft,reviewed]);
+    const assessment=!factsDirty&&quality?.key===currentKey?quality:undefined;
+    const pendingReview=Boolean(assessment&&!assessment.error&&!assessment.issues);
+
+    async function checkQuality(value:ItineraryDraft){
+        qualityRequest.current?.abort();
+        const controller=new AbortController();
+        qualityRequest.current=controller;
+        const key=qualityKey(id,value,reviewed);
+        setQuality({key});
+        setShowQuality(false);
+        try{
+            const response=await studioFetch(client,"/api/generate-itinerary",{
+                method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,
+                body:JSON.stringify({operation:"quality-review",draftId:id,draft:value})
+            });
+            if(!response.ok)throw new Error(String(response.status));
+            const data=await response.json();
+            if(!Array.isArray(data.issues))throw new Error();
+            if(!controller.signal.aborted)setQuality({key,issues:data.issues});
+        }catch(error){
+            if(!controller.signal.aborted)setQuality({key,error:error instanceof Error&&error.message==="429"?
+                "Limite da IA atingido. Podes rever mais tarde.":"Revisão por IA indisponível. Podes continuar."});
+        }
+    }
+
     const [feedback,setFeedback]=useState<{snapshot:string;text:string}>();
     const facts=useMemo(()=>crm?{...reviewed,...crm}:reviewed,[reviewed,crm]);
     const issues=useMemo(()=>draft?review(draft,facts):[],[draft,facts]);
@@ -476,6 +514,15 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 <button type="button" className={actionClass} disabled={locked||factsDirty||reviewed===undefined} onClick={()=>void check()}>
                     <ClipboardCheck/>{busy==="check"?"A validar…":"Validar roteiro"}
                 </button>
+                {assessment?.issues?.length?
+                    <button type="button" className={actionClass+" border-orange-500"} aria-expanded={showQuality}
+                        onClick={()=>{setShowQuality(!showQuality);if(!showQuality)jump("quality");}}>
+                        <WandSparkles/>Sugestões da IA ({assessment.issues.length})
+                    </button>:
+                    <button type="button" className={actionClass} disabled={locked||factsDirty||reviewed===undefined||pendingReview}
+                        onClick={()=>void checkQuality(draft)}>
+                        <WandSparkles/>{pendingReview?"A rever…":assessment?"Repetir revisão por IA":"Rever roteiro com IA"}
+                    </button>}
                 {validated&&<span role="status" className="rounded-full bg-emerald-500/15 px-2 py-1 text-sm font-medium">Roteiro validado ✓</span>}
                 {issues.length>0&&<>
                     <button type="button" className={actionClass} aria-expanded={showIssues} onClick={()=>{setShowIssues(!showIssues);if(!showIssues)jump("review");}}>
@@ -527,6 +574,10 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 </details>}
             </div>}
             </>}
+            {assessment&&<p role="status" className="px-3 py-1 text-sm">
+                {assessment.error??(pendingReview?"A IA está a rever o programa. Podes continuar.":assessment.issues?.length?
+                    "Revê as sugestões da IA antes de enviares o guia.":"A IA não encontrou sugestões. Confirma os horários nas fontes oficiais.")}
+            </p>}
             {draft&&factsDirty&&<p className="px-3 py-1 text-sm">Guarda os dados revistos para validar.</p>}
             {crmFailed&&<p role="status" className="px-3 py-1 text-sm">Não foi possível comparar com o CRM. Podes voltar a validar ou exportar.</p>}
             {feedback?.snapshot===snapshot&&!factsDirty&&<p role="status" className="px-3 py-1 text-sm">{feedback.text}</p>}
@@ -558,6 +609,15 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
                 })}
             </div>
         </div>}
+        {draft&&showQuality&&Boolean(assessment?.issues?.length)&&<section data-jump="quality" className="space-y-3 rounded-xl border border-slate-400/30 p-4 text-sm">
+            <h2 className="font-semibold">Sugestões da IA</h2>
+            <p>As sugestões são apenas para ti. Confirma os horários e as reservas nas fontes oficiais.</p>
+            {assessment?.issues?.map(({day,problem,suggestion},i)=><div key={i} className="flex flex-wrap items-start gap-3 border-t border-slate-400/25 pt-2">
+                <button type="button" className={actionClass} disabled={locked} onClick={()=>selectSection(String(day-1))}>Dia {day} →</button>
+                <div className="min-w-0 flex-1 break-words"><p className="font-medium">{problem}</p><p>{suggestion}</p></div>
+            </div>)}
+            <button type="button" className={actionClass} disabled={locked} onClick={()=>void checkQuality(draft)}>Repetir revisão por IA</button>
+        </section>}
         {loaded&&<div className="flex flex-wrap items-center gap-1.5">
             <span className={groupLabel+" mr-2"}>Preparação</span>
             {([["facts","Dados da viagem",CalendarDays],["generate","Gerar roteiro",WandSparkles],["health","Estado da IA",Activity]] as const).map(([anchor,label,Icon])=>
@@ -565,7 +625,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
         </div>}
         {loaded && <ItineraryGenerationSteps onGoToEditor={()=>jump("editor")} languagePicker={picker(true)} onReviewedFacts={setReviewed} protectedDraft={draft?.itinerary.days.some(d=>d.locked)} id={id} title={title} notes={notes} source={source} importCrmFacts={importCrmFacts}
             noSourceMessage={noSourceMessage} allowGeneration={!tripId || Boolean(importCrmFacts)} hasDraft={Boolean(draft)} outerBusy={Boolean(busy||suggestion)} onFactsDirty={setFactsDirty} onBusy={setGenerationBusy}
-            onDraft={value=>{setReadyLang("pt-PT");setProgress("");setPendingTexts([]);setResuming(false);if(language!=="pt-PT")void translateGuide(value,language);setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");jump("editor");}}/>}
+            onDraft={(value,fresh)=>{if(fresh)void checkQuality(value);setReadyLang("pt-PT");setProgress("");setPendingTexts([]);setResuming(false);if(language!=="pt-PT")void translateGuide(value,language);setDraft(value);setDirty(true);setEdited([]);setPreview(null);setSection("cover");setMessage("");jump("editor");}}/>}
         {draft && <div className="grid items-start gap-4 lg:grid-cols-[minmax(13rem,18rem)_minmax(0,1fr)]">
             <nav aria-label="Secções do roteiro" className="min-w-0 space-y-3 rounded-xl border border-slate-400/30 p-3 lg:sticky lg:top-[var(--tools)] lg:max-h-[calc(100vh-var(--tools)-6rem)] lg:overflow-auto">
                 <h2 className={groupLabel}>Viagem</h2>

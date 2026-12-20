@@ -4,13 +4,17 @@ import { createHash } from "node:crypto";
 // Explicit project free-tier allowlist. Never discover and enable a new model automatically.
 const lite="gemini-3.5-flash-lite", legacy="gemini-3.1-flash-lite";
 const flash="gemini-3.8-flash", backup="gemini-3.6-flash", hydrogen="gemini-4-hydrogen";
+const helium="gemini-helium";
+// Local per-instance ceilings, not a reading of the project's remaining quota.
 const limits:Record<string,[number,number]>={
-    [lite]:[15,500],[legacy]:[15,500],[flash]:[5,20],[backup]:[5,20],[hydrogen]:[5,20]
+    [lite]:[15,500],[legacy]:[15,500],[flash]:[5,20],[backup]:[5,20],[hydrogen]:[5,20],[helium]:[5,20]
 };
 const policy={
-    outline:[hydrogen,flash,backup,lite,legacy],
-    writing:[flash,backup,lite,legacy,hydrogen],
-    excursion:[flash,backup,lite,legacy,hydrogen],
+    outline:[helium,hydrogen,flash,backup,lite,legacy],
+    writing:[helium,flash,backup,lite,legacy,hydrogen],
+    excursion:[helium,flash,backup,lite,legacy,hydrogen],
+    extraction:[lite,helium,legacy,backup,flash,hydrogen],
+    quality:[helium],
     light:[lite,legacy,backup,flash,hydrogen],
 };
 type Task=keyof typeof policy;
@@ -54,15 +58,15 @@ export function aiStatus(){
             reason:m.until>now?m.reason:"",retryAt:m.until>now&&m.until<Number.MAX_SAFE_INTEGER?m.until:null};
     })};
 }
-function paused(){
-    const states=Object.keys(limits).map(k=>meter(k));
+function paused(pool:string[]){
+    const states=pool.map(k=>meter(k));
     const retryAt=Math.min(...states.map(s=>s.until));
     const status=states.some(s=>s.reason.startsWith("Limite"))?429:503;
     return Object.assign(new Error("Modelos em pausa."),{status,retryAt});
 }
 export function modelsFor(task:Task){
     const available=policy[task].filter(name=>meter(name).until<=Date.now());
-    if(!available.length)throw paused();
+    if(!available.length)throw paused(policy[task]);
     return available;
 }
 function failure(model:string,error:unknown){
@@ -102,7 +106,7 @@ async function request(prompt:string,o:Options){
         try{
             const response=await client.models.generateContent({model,contents:prompt,config:{
                 maxOutputTokens:o.maxTokens,
-                ...(model===hydrogen?{thinkingConfig:{thinkingLevel:ThinkingLevel.LOW}}:{}),
+                ...(model===hydrogen||model===helium?{thinkingConfig:{thinkingLevel:ThinkingLevel.LOW}}:{}),
                 ...(o.json||o.schema?{responseMimeType:"application/json"}:{}),
                 ...(o.schema?{responseJsonSchema:o.schema}:{})
             }});
@@ -121,7 +125,7 @@ async function request(prompt:string,o:Options){
             console.warn("gemini_retryable",{model,status:Number((error as {status?:number})?.status)||0});
         }
     }
-    if(Object.keys(limits).every(k=>meter(k).until>Date.now()))throw paused();
+    if(!o.model&&pool.every(k=>meter(k).until>Date.now()))throw paused(policy[o.task??"light"]);
     throw last??Object.assign(new Error("Modelo em pausa."),{status:503});
 }
 

@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from 'next/server';
 import { authorizeTool, studioJson } from "@/lib/studio-request";
 import { loadPrivateSource, privateReview, privateItineraryDraft, privateItineraryFacts, privateItineraryRun, sourceExtension } from "@/lib/itinerary-source";
+import { reviewQuality } from "@/lib/itinerary-quality";
 import { aiStatus, modelsFor, generateText } from "@/lib/gemini";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -326,6 +327,21 @@ export async function POST(request: Request) {
                 { status: error instanceof TypeError ? 422 : 502, headers: privateHeaders });
         }
     }
+    if(operation==="quality-review"){
+        if(!stagedId)return NextResponse.json({error:"Roteiro inválido."},{status:400,headers:privateHeaders});
+        let draft;
+        try { draft=parseItineraryDraft(input.draft); }
+        catch { return NextResponse.json({error:"Revê os dados do roteiro."},{status:422,headers:privateHeaders}); }
+        try {
+            const stored=await privateItineraryFacts(stagedId);
+            const issues=await reviewQuality(draft,stored?parseStagedFacts(stored):null);
+            return NextResponse.json({issues},{headers:privateHeaders});
+        } catch(error) {
+            const quota=(error as {status?:number})?.status===429;
+            return NextResponse.json({error:quota?"Limite da IA atingido.":"Revisão por IA indisponível."},
+                {status:quota?429:503,headers:privateHeaders});
+        }
+    }
     if(operation==="check-excursion"){
         try{
             const check=checkExcursion(textField(input.base,90),textField(input.place,80),textField(input.pins??"",1600));
@@ -456,7 +472,7 @@ ${extractedText.substring(0, 30000)}
 
             facts = JSON.parse(await generateText(extractionPrompt, {
                 schema: travelFactsSchema, maxTokens: extractFacts ? 4200 : 2600,
-                task:"light",
+                task:"extraction",
             }));
             if (extractFacts && stagedId) {
                 stage = "save-facts";

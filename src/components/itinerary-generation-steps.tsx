@@ -49,7 +49,7 @@ export function ItineraryGenerationSteps({onGoToEditor,languagePicker,id,title,s
     onGoToEditor:()=>void;
     languagePicker?:React.ReactNode;
     protectedDraft?:boolean; onReviewedFacts?:(value:Facts|null)=>void;
-    allowGeneration:boolean; hasDraft:boolean; outerBusy:boolean; onDraft:(draft:ItineraryDraft)=>void; onFactsDirty:(dirty:boolean)=>void; onBusy:(busy:boolean)=>void;
+    allowGeneration:boolean; hasDraft:boolean; outerBusy:boolean; onDraft:(draft:ItineraryDraft,fresh:boolean)=>void; onFactsDirty:(dirty:boolean)=>void; onBusy:(busy:boolean)=>void;
 }) {
     const client = useClient({apiVersion:"2024-01-18"});
     const [health,setHealth]=useState<ReturnType<typeof import("@/lib/gemini").aiStatus>>();
@@ -181,7 +181,7 @@ export function ItineraryGenerationSteps({onGoToEditor,languagePicker,id,title,s
                 setProgress(current);
                 if (result.draft) {
                     setDayByDay(false);
-                    onDraft(result.draft);
+                    onDraft(result.draft,!opening);
                     setGenerationStatus("Roteiro gerado. Revê o resultado e guarda o rascunho quando estiver pronto.");
                     return;
                 }
