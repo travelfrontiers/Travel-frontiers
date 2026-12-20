@@ -33,7 +33,7 @@ export function generateStructuredData(lang: "pt" | "en" | "fr") {
                     availableLanguage: ["pt", "en", "fr"],
                 },
                 sameAs: [
-                    "https://www.instagram.com/travel.frontiers.pt",
+                    "https://www.instagram.com/tf.travel.frontiers",
                 ],
             },
             {

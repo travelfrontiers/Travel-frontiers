@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { lisbonDay } from "@/lib/lisbon-day";
 import type { Locale } from "@/i18n/dictionaries";
 
 const inputClass = "w-full rounded-xl border border-slate-300 public-dark:border-slate-600 bg-white public-dark:bg-[#101622] px-4 py-3 text-slate-900 public-dark:text-slate-100 outline-none transition focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20";
@@ -39,15 +40,21 @@ const copy = {
   },
 } satisfies Record<Locale, { [key: string]: string | string[] }>;
 
-type Props = { lang: Locale };
+type Props = { lang: Locale; initialDestination?: string; today?: string };
 
-export default function TripRequestForm({ lang }: Props) {
+export default function TripRequestForm({ lang, initialDestination = "", today = lisbonDay() }: Props) {
   const t = copy[lang];
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
   const confirmationRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (success) confirmationRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [success]);
+  useEffect(() => {
+    if (!message) return;
+    confirmationRef.current?.focus({ preventScroll: true });
+    confirmationRef.current?.scrollIntoView({ block: "center" });
+  }, [message, success]);
+  const [minimum, setMinimum] = useState(today);
+  const refreshMinimum = () => setMinimum(lisbonDay());
   const [childrenCount, setChildrenCount] = useState(0);
   const [dateFlexible, setDateFlexible] = useState(false);
   const [email, setEmail] = useState("");
@@ -60,6 +67,14 @@ export default function TripRequestForm({ lang }: Props) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    const currentDay = lisbonDay();
+    setMinimum(currentDay);
+    if ((departureDate && departureDate < currentDay) || (returnDate && returnDate <= currentDay)) {
+      setSuccess(false);
+      setMessage(t.invalidDates);
+      return;
+    }
     setBusy(true);
     setMessage("");
     setSuccess(false);
@@ -86,13 +101,19 @@ export default function TripRequestForm({ lang }: Props) {
       const response = await fetch("/api/trip-requests", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => null);
       if (!response.ok) {
         const fieldMessages: Record<string, string> = {
           contact: t.invalidContact, destination: t.invalidDestination, travelers: t.invalidTravelers,
           budget: t.invalidBudget, privacy: t.invalidPrivacy, dates: t.invalidDates,
         };
-        throw new Error(result.error === "rate_limited" ? t.rateLimited : result.error === "invalid_request" ? fieldMessages[result.field] || t.invalid : t.failed);
+        setMessage(response.status === 429 || result?.error === "rate_limited" ? t.rateLimited
+          : result?.error === "invalid_request" ? fieldMessages[result.field] || t.invalid : t.failed);
+        return;
+      }
+      if (result?.ok !== true) {
+        setMessage(t.failed);
+        return;
       }
       form.reset();
       setChildrenCount(0);
@@ -103,9 +124,8 @@ export default function TripRequestForm({ lang }: Props) {
       setReturnDate("");
       setMessage(t.sent);
       setSuccess(true);
-    } catch (error) {
-      setSuccess(false);
-      setMessage(error instanceof Error ? error.message : t.failed);
+    } catch {
+      setMessage(t.failed);
     } finally {
       setBusy(false);
     }
@@ -113,15 +133,14 @@ export default function TripRequestForm({ lang }: Props) {
 
   return (
     <form onSubmit={submit} className="space-y-7">
-      {message && <div ref={confirmationRef} id="trip-request-confirmation" role="status" aria-live="polite" tabIndex={-1} className={`rounded-xl border p-4 text-sm font-medium outline-none ${success ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>{message}</div>}
       <div className="grid gap-5 sm:grid-cols-2">
         <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.fullName} *<input className={inputClass} name="full_name" autoComplete="name" required minLength={2} maxLength={160} /></label>
         <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.email} *<input className={`${inputClass} ${emailTouched && email.length > 0 && !emailValid ? "border-red-600 focus:border-red-600 focus:ring-red-600/20" : ""}`} name="email" type="email" inputMode="email" autoComplete="email" required maxLength={254} pattern="[^\s@]+@[^\s@]+\.[^\s@]{2,}" value={email} aria-invalid={emailTouched && email.length > 0 && !emailValid} onChange={(event) => setEmail(event.target.value)} onBlur={() => setEmailTouched(true)} /></label>
         {emailTouched && email.length > 0 && !emailValid && <p role="alert" className="-mt-4 text-sm text-red-700 public-dark:text-red-300">{t.emailInvalid}</p>}
         <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.phone}<input className={inputClass} name="phone" type="tel" autoComplete="tel" maxLength={40} /></label>
-        <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.destination} *<input className={inputClass} name="destination" maxLength={240} placeholder={t.destinationHint} required /></label>
-        <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.departure}{dateFlexible ? "" : " *"}<input className={inputClass} name="departure_date" type="date" value={departureDate} onChange={(event) => setDepartureDate(event.target.value)} required={!dateFlexible} /></label>
-        <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.returning}{dateFlexible ? "" : " *"}<input className={inputClass} name="return_date" type="date" value={returnDate} min={departureDate ? nextDate(departureDate) : undefined} onChange={(event) => setReturnDate(event.target.value)} required={!dateFlexible} /></label>
+        <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.destination} *<input className={inputClass} name="destination" defaultValue={initialDestination} maxLength={240} placeholder={t.destinationHint} required /></label>
+        <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.departure}{dateFlexible ? "" : " *"}<input className={inputClass} name="departure_date" type="date" min={minimum} onFocus={refreshMinimum} value={departureDate} onChange={(event) => setDepartureDate(event.target.value)} required={!dateFlexible} /></label>
+        <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.returning}{dateFlexible ? "" : " *"}<input className={inputClass} name="return_date" type="date" value={returnDate} onFocus={refreshMinimum} min={nextDate(departureDate > minimum ? departureDate : minimum)} onChange={(event) => setReturnDate(event.target.value)} required={!dateFlexible} /></label>
       </div>
       <div className="space-y-2">
         <label className="flex items-center gap-3 text-sm text-slate-700 public-dark:text-slate-200"><input name="date_flexible" type="checkbox" checked={dateFlexible} onChange={(event) => setDateFlexible(event.target.checked)} className="size-4 accent-teal-800" />{t.flexible}</label>
@@ -174,6 +193,7 @@ export default function TripRequestForm({ lang }: Props) {
       </div>
       <label className="hidden" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
       <label className="flex items-start gap-3 text-sm leading-6 text-slate-700 public-dark:text-slate-200"><input name="consent_privacy" type="checkbox" required className="mt-1 size-4 accent-teal-800" /><span>{t.privacy} <a href="https://www.travelfrontiers.pt/privacy.html" target="_blank" rel="noreferrer" className="underline">{t.privacyLink}</a> {t.privacyEnd}</span></label>
+      {message && <div ref={confirmationRef} id="trip-request-confirmation" role={success ? "status" : "alert"} tabIndex={-1} className={`rounded-xl border p-4 text-sm font-medium outline-none ${success ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>{message}</div>}
       <button className="rounded-full bg-teal-800 px-7 py-3 font-semibold text-white transition hover:bg-teal-900 disabled:cursor-wait disabled:opacity-60" type="submit" disabled={busy}>{busy ? t.sending : t.send}</button>
     </form>
   );

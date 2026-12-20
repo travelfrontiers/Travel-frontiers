@@ -438,7 +438,8 @@ if (currentPage === 'forum' && postsContainer) {
 
         noResults.classList.add('hidden');
         postsContainer.replaceChildren(...posts.map(post => {
-            const title = getLocalizedField(post, 'title');
+            const fallback = guideRoutes?.[post.id] && !guideRoutes[post.id][currentForumLang];
+            const title = fallback ? post.title_pt : getLocalizedField(post, 'title');
             const card = forumElement('a', 'post-card');
             card.href = forumPostLink(post.id);
             const image = forumElement('div', 'post-card-image-wrapper');
@@ -450,9 +451,14 @@ if (currentPage === 'forum' && postsContainer) {
                 forumElement('span', 'post-card-author', '✍ ' + (post.author || '').split(' ')[0]),
                 forumElement('span', 'post-card-date', formatRelativeDate(post.date))
             );
+            if (fallback) {
+                card.hreflang = 'pt';
+                content.append(forumElement('strong', 'guide-language',
+                    currentForumLang === 'fr' ? 'Article en portugais' : 'Article in Portuguese'));
+            }
             content.append(forumElement('div', 'post-card-destination', '📍 ' + post.destination),
                 forumElement('h3', 'post-card-title', title),
-                forumElement('p', 'post-card-excerpt', getLocalizedField(post, 'excerpt')), meta);
+                forumElement('p', 'post-card-excerpt', fallback ? post.excerpt_pt : getLocalizedField(post, 'excerpt')), meta);
             card.append(image, content);
             return card;
         }));
@@ -722,6 +728,14 @@ if (currentPage === 'post' && postContent) {
             document.getElementById('postImage').src = safeForumUrl(post.thumbnail) || '/img/TF_MINI.webp';
             document.getElementById('postImage').alt = title;
             document.getElementById('postBody').innerHTML = renderForumMarkdown(content);
+        }
+
+        const quote = document.getElementById('guideQuote');
+        if (quote && post.destination) {
+            const labels = { pt: 'Pedir orçamento', en: 'Request a quote', fr: 'Demander un devis' };
+            quote.href = `https://promo.travelfrontiers.pt/${currentForumLang}/pedido?destination=${encodeURIComponent(post.destination)}`;
+            quote.textContent = `${labels[currentForumLang]} · ${post.destination}`;
+            quote.hidden = false;
         }
 
         // Tags

@@ -258,7 +258,7 @@ export default async function PromotionPage({
 
                             <div className="pt-4 space-y-4">
                                 <Link
-                                    href={`/${lang}/pedido`}
+                                    href={`/${lang}/pedido?destination=${encodeURIComponent([promo.title, promo.location].filter(Boolean).join(" · "))}`}
                                     className="block w-full bg-primary hover:bg-orange-600 text-white font-black py-5 rounded-2xl transition-all shadow-xl shadow-orange-200 public-dark:shadow-none active:scale-[0.98] text-center"
                                 >
                                     {dict.nav.contact}

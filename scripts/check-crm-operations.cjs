@@ -279,9 +279,16 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  const alternative=read("PASSAPORTE\nSobrenome / Surname\nCOSTA TESTE\nGiven name(s): MARTA JOANA\nPassport No.\nXY123456\nD.O.B. 12/09/1990\nDate of expiration 25/09/2035");
  assert.deepEqual(alternative,{document_type:"passport",full_name:"Marta Joana Costa Teste",birth_date:"1990-09-12",expires_on:"2035-09-25",document_number:"XY123456"});
 
+ const {lisbonDay}=load("src/lib/lisbon-day.ts");
+ assert.equal(lisbonDay(new Date("2026-07-01T23:30:00Z")),"2026-07-02");
+ assert.equal(lisbonDay(new Date("2026-12-01T23:30:00Z")),"2026-12-01");
  const form=load("src/app/api/trip-requests/route.ts");
  const lead={full_name:"Synthetic Test",email:"synthetic@example.invalid",destination:"Synthetic",adults:2,children_count:2,children_ages:[1,7],budget:"1500_2000",date_flexible:true,travel_period:"Segunda quinzena de abril",consent_privacy:true};
  calls=[];
+ for (const dates of [{departure_date:"2020-01-03",return_date:"2020-01-10"},{return_date:"2020-01-10"}]) {
+   result=await form.POST(request({...lead,...dates}));
+   assert.equal(result.status,400);assert.equal(result.body.field,"dates");assert.equal(calls.length,0);
+ }
  result=await form.POST(request({...lead,travel_period:" "}));
  assert.equal(result.status,400);assert.equal(result.body.field,"dates");assert.equal(calls.length,0);
  calls=[];reply={ok:false,status:400,data:{message:"rate_limited"}};
@@ -289,7 +296,9 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  reply={ok:true,status:200,data:{duplicate:true}};result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(mails,0);
  reply={ok:true,status:200,data:{duplicate:false}};result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(mails,1);assert.match(lastMail.text,/Período aproximado: Segunda quinzena de abril/);
  reply={ok:true,status:200,data:{duplicate:true}};
- result=await form.POST(request({...lead,travel_period:null,departure_date:"2027-04-06",return_date:"2027-04-17"}));
+ const today=lisbonDay();
+ const later=lisbonDay(new Date(Date.now()+3*86400000));
+ result=await form.POST(request({...lead,travel_period:null,departure_date:today,return_date:later}));
  assert.equal(result.status,200);
  const cron=load("src/app/api/crm/checkin-reminders/route.ts");
  calls=[];result=await cron.GET(request({},{"x-vercel-cron":"1"}));assert.equal(result.status,401);assert.equal(calls.length,0);

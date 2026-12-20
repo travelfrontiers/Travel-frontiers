@@ -16,7 +16,7 @@
     border-color: var(--border-color);
 }
 
-[data-public-theme="dark"] .landing-page :is(.logo-text, .nav-desktop a, .nav-mobile a, .lang-button, .lang-dropdown button) {
+[data-public-theme="dark"] .landing-page :is(.logo-text, .nav-desktop a, .nav-mobile a, .lang-button, .lang-dropdown a) {
     color: var(--text-color);
 }
 
@@ -29,7 +29,7 @@
     border-color: var(--border-color);
 }
 
-[data-public-theme="dark"] .landing-page .lang-dropdown button:hover {
+[data-public-theme="dark"] .landing-page .lang-dropdown a:hover {
     background: var(--landing-warm);
 }
 
@@ -91,4 +91,72 @@
     .landing-page .nav-wrapper .logo-image {
         height: 38px;
     }
+}
+
+.landing-page .lang-dropdown a {
+    display: block;
+    padding: 10px 16px;
+    color: #273344;
+    text-decoration: none;
+}
+.landing-page .lang-dropdown a:is(:hover, :focus-visible) {
+    background: var(--landing-warm, #fff4e8);
+}
+.landing-page .cta-button {
+    text-decoration: none;
+    justify-content: center;
+    background: #b3440b;
+    line-height: 1.3;
+}
+.landing-page .cta-button:hover { background: #953708; }
+.landing-page .hero-bg { background-color: #203143; }
+.landing-page .hero { min-height: calc(100svh - 80px); }
+.landing-page .author-location,
+.landing-page .cookie-text h3,
+.landing-page .cookie-link { color: var(--landing-accent, #984210); }
+.landing-page #travelCarousel a:not([hidden]) { display: block; position: absolute; inset: 0; }
+.landing-page #travelCarousel a:focus-visible { outline: 3px solid white; outline-offset: -5px; }
+.landing-page .pc-caption { pointer-events: none; }
+
+/* Consent sits in the hero grid, so no page content is obscured by it. */
+.landing-page #cookieBanner {
+    position: static;
+    animation: none;
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: none;
+    z-index: auto;
+    text-align: left;
+}
+.landing-page .cookie-accept, .landing-page .cookie-reject {
+    color: white;
+    background: #19584f;
+}
+.landing-page .cookie-buttons { align-items: center; }
+.landing-page .cookie-text p { font-size: 0.9rem; }
+.landing-page .cookie-settings { color: #172335; background: #e2e8ef; }
+.landing-page #cookieModal {
+    padding: 0;
+    border: 0;
+    border-radius: 16px;
+    width: min(94vw, 430px);
+    margin: auto;
+}
+.landing-page #cookieModal::backdrop { background: #071321a6; }
+.landing-page .cookie-modal-content { padding: 24px; }
+.landing-page .cookie-modal-content label { display: block; padding: 14px 0; }
+.landing-page .cookie-modal-content input { accent-color: #19584f; }
+.landing-page #cookieModalClose { float: right; cursor: pointer; font-size: 22px; background: transparent; color: inherit; border: 0; padding: 0 6px; }
+.landing-page #reviewCookies { padding: 12px; cursor: pointer; background: transparent; color: inherit; text-decoration: underline; border: none; }
+.landing-page #cookieSettings-float { text-align: center; }
+@media (min-width: 769px) {
+    .landing-page #cookieBanner { order: 2; }
+    .landing-page .cookie-content { flex-direction: row; align-items: center; gap: 24px; }
+    .landing-page .cookie-content > * { flex: 1; }
+}
+@media (max-width: 768px) {
+    .landing-page .hero-content { gap: 20px; grid-template-columns: minmax(0, 1fr); }
+    .landing-page .hero-left h1 { font-size: clamp(1.9rem, 8.5vw, 2.5rem); margin-bottom: 16px; }
+    .landing-page .hero-left p { font-size: 1.08rem; margin-bottom: 22px; }
+    .landing-page .cta-button { padding: 15px 20px; }
 }
