@@ -1814,3 +1814,16 @@ a {
         height: 38px;
     }
 }
+
+.guide-quote:not([hidden]) {
+    display: inline-block;
+    margin: 1.5rem 0;
+    border-radius: 2rem;
+    padding: 0.8rem 1.3rem;
+    background: #19584f;
+    color: white;
+    text-decoration: none;
+    font-weight: 600;
+}
+.guide-quote:hover { text-decoration: underline; }
+.guide-language { font-size: 0.85rem; }

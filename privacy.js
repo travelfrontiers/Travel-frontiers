@@ -75,24 +75,21 @@ class CookieManager {
         if (modal) {
             // Carregar configurações atuais
             this.loadCurrentSettings();
-            modal.style.display = 'flex';
+            modal.showModal();
         }
     }
 
     hideModal() {
         const modal = document.getElementById('cookieModal');
         if (modal) {
-            modal.style.display = 'none';
+            modal.close();
         }
     }
 
     loadCurrentSettings() {
         const consent = this.getConsent();
-        if (consent) {
-            document.getElementById('essential').checked = true; // sempre true
-            document.getElementById('analytics').checked = consent.analytics || false;
-            document.getElementById('marketing').checked = consent.marketing || false;
-        }
+        document.getElementById('analytics').checked = Boolean(consent?.analytics);
+        document.getElementById('marketing').checked = Boolean(consent?.marketing);
     }
 
     acceptAll() {
