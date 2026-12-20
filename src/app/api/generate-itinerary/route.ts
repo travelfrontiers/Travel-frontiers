@@ -337,9 +337,13 @@ export async function POST(request: Request) {
             const issues=await reviewQuality(draft,stored?parseStagedFacts(stored):null);
             return NextResponse.json({issues},{headers:privateHeaders});
         } catch(error) {
-            const quota=(error as {status?:number})?.status===429;
-            return NextResponse.json({error:quota?"Limite da IA atingido.":"Revisão por IA indisponível."},
-                {status:quota?429:503,headers:privateHeaders});
+            const limit=error as {status?:number;retryAt?:number;daily?:boolean};
+            const quota=limit?.status===429;
+            const headers=new Headers(privateHeaders);
+            if(quota && limit.retryAt && !limit.daily)
+                headers.set("Retry-After",String(Math.max(1,Math.ceil((limit.retryAt-Date.now())/1000))));
+            return NextResponse.json({error:quota?"Limite da IA atingido.":"Revisão por IA indisponível.",
+                ...(quota?{daily:limit.daily,retryAt:limit.retryAt}:{})},{status:quota?429:503,headers});
         }
     }
     if(operation==="check-excursion"){

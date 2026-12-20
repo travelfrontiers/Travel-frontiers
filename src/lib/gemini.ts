@@ -62,7 +62,7 @@ function paused(pool:string[]){
     const states=pool.map(k=>meter(k));
     const retryAt=Math.min(...states.map(s=>s.until));
     const status=states.some(s=>s.reason.startsWith("Limite"))?429:503;
-    return Object.assign(new Error("Modelos em pausa."),{status,retryAt});
+    return Object.assign(new Error("Modelos em pausa."),{status,retryAt,daily:states.every(s=>s.reason==="Limite diário")});
 }
 export function modelsFor(task:Task){
     const available=policy[task].filter(name=>meter(name).until<=Date.now());

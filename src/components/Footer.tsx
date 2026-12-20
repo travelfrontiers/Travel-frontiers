@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 
 type FooterProps = {
@@ -62,7 +63,7 @@ export default function Footer({ lang }: FooterProps) {
                     <div>
                         <div className="flex items-center gap-3 mb-4">
                             <div className="w-10 h-10 relative">
-                                <img
+                                <Image width={40} height={40} unoptimized
                                     src="/logo-footer.png"
                                     alt="Travel Frontiers"
                                     className="w-full h-full object-contain"

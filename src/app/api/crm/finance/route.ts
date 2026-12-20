@@ -1,9 +1,9 @@
 import {NextRequest} from "next/server";
 import {loadInsuranceSales, includeInsurance, loadFinanceSummaries} from "@/lib/crm-finance-summary";
-import {calculateCommission, roundEuro, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
+import {calculateCommission, commissionRulesVersion, type CommissionInputs} from "@/lib/commission";
 import {crmConfig, payload, failure, privateJson, rpc, rows, uuid, nullableId, dateOnly, CrmError} from "@/lib/crm-office-api";
 import {lisbonDay} from "@/lib/crm-calendar";
-import {paymentScheduleLabel, receiptKinds, receiptMethods, receiptParties, type FinanceDetail, type FinanceSummary,type Receipt} from "@/lib/crm-finance";
+import {paymentScheduleLabel, receiptKinds, receiptMethods, receiptParties, type FinanceDetail,type Receipt} from "@/lib/crm-finance";
 
 import {matchesPlan,customerReceipt, payableCents, travelers, validQuotas, validShares} from "@/lib/crm-payment-split";
 import {readSplit, writeSplit, readSplitHistory, readSplitRevision, splitForCurrency} from "@/lib/crm-payment-split-store";

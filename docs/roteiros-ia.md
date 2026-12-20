@@ -31,7 +31,7 @@ Não é necessário ativar faturação, ferramentas de pesquisa ou uma nova chav
 
 1. Abre **Estado da IA** no editor. O CRM limita localmente o Helium, o Hydrogen e cada Flash a 5 pedidos por minuto e 20 por dia por modelo. Cada Flash-Lite tem tetos locais de 15 e 500. Estes contadores pertencem a uma instância do servidor e podem reiniciar. O CRM deixa de selecionar o Flash-Lite 3.1 a 7 de maio de 2027, segundo a regra local.
 2. Um erro 429 do fornecedor coloca o modelo em pausa. A pausa diária termina à meia-noite do Pacífico. A pausa temporária dura pelo menos um minuto e respeita a espera pedida pelo fornecedor. Os erros de modelo inexistente ou retirado suspendem o modelo por 24 horas. Falhas temporárias podem ativar uma alternativa. Erros de autenticação interrompem as tentativas.
-3. Na geração, usa **Retomar geração** para aproveitar os dias guardados. Se apenas a revisão falhar, usa **Repetir revisão por IA** mais tarde. Uma revisão consome no máximo um pedido adicional e pode ser recusada pelo limite do próprio CRM.
+3. Na geração, usa **Retomar geração** para aproveitar os dias guardados. Se apenas a revisão falhar, usa **Repetir revisão por IA** mais tarde. Se a revisão receber um limite temporário com espera de 1 a 60 segundos, o editor mostra a hora de Lisboa e volta a tentar uma única vez. Editar o programa ou fechar o editor cancela a espera. A quota diária não desencadeia novas tentativas. Guardar e exportar continuam disponíveis.
 4. Nos registos do servidor, procura `gemini_success` com a tarefa e o modelo, ou `gemini_retryable` com o estado. Para confirmar o uso real do Helium, verifica o modelo da tarefa e a atividade do projeto no AI Studio. Não publiques a chave nem o texto de clientes.
 
 ## Verificação e reversão

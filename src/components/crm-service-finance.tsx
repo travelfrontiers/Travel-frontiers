@@ -47,7 +47,7 @@ export function CrmServiceFinanceSummary({ tripId, services, currency, contracte
       <strong>{entry.snapshot.title}</strong> · {entry.action === "removed" ? "Serviço removido" : "Versão " + entry.snapshot.version} · {new Date(entry.recorded_at).toLocaleString("pt-PT", {timeZone: "Europe/Lisbon"})}
       <div>{amountFields.filter(([field]) => entry.snapshot[field] !== null).map(([field, label]) =>
         <span key={field} className="mr-3">{label} {formatMoney(entry.snapshot[field], entry.snapshot.finance_currency ?? currency)}</span>)}</div>
-      <div className="text-slate-600">{[entry.snapshot.finance_source, entry.snapshot.finance_basis === "person" ? "Por pessoa × " + entry.snapshot.finance_quantity : entry.snapshot.finance_basis === "booking" ? "Por reserva" : "", entry.snapshot.commission_method && commissionMethodLabels[entry.snapshot.commission_method], serviceStatusLabels[entry.snapshot.service_status]].filter(Boolean).join(" · ")}</div>
+      <div className="text-slate-600">{[entry.snapshot.commission_paid_on && "Comissão recebida em "+entry.snapshot.commission_paid_on, entry.snapshot.finance_source, entry.snapshot.finance_basis === "person" ? "Por pessoa × " + entry.snapshot.finance_quantity : entry.snapshot.finance_basis === "booking" ? "Por reserva" : "", entry.snapshot.commission_method && commissionMethodLabels[entry.snapshot.commission_method], serviceStatusLabels[entry.snapshot.service_status]].filter(Boolean).join(" · ")}</div>
     </li>)}</ul> : <p className="text-sm text-slate-600">Sem alterações financeiras registadas.</p>)}
   </section>;
 }

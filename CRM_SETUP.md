@@ -59,6 +59,10 @@ O painel de email usa SMTP para envio e IMAP para sincronizar respostas do Round
 
 ## 6. Manutenção e verificações
 
+- Executa `npm run verify` com as dependências de desenvolvimento. O mesmo comando integra o pré-build. Inclui testes de interface, faturação, automações, migração PostgreSQL em memória, TypeScript e ESLint. Os processos de teste não recebem credenciais de produção.
+- Antes de ativar esta versão aplica `supabase/migrations/20261220151500_crm_review_safeguards.sql` numa transação. Não há atualização dos registos existentes. O vínculo dos emails impede apagar pedidos associados. O recebimento de seguros ganha data opcional com histórico. Para reverter a interface, mantém a coluna e a proteção dos emails.
+- O processamento diário de check-in das 09h UTC inclui um pré-aviso se a partida ocorrer até 25 horas depois e a janela só abrir entretanto. A mensagem identifica a abertura em hora de Lisboa. O bloqueio por tarefa impede repetir o aviso já concluído.
+
 - A ligação Google Drive permite guardar ficheiros e escolher documentos existentes nas fichas. O consentimento Google é solicitado no uso da integração.
 - A proteção do formulário é aplicada no servidor. Revê as quotas Free e os limites da aplicação ao aumentar o volume de utilização.
 - Confirma a política de retenção, a privacidade e a recuperação da base com a agência. A conclusão dessas decisões exige validação própria.

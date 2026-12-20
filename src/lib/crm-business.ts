@@ -14,12 +14,13 @@ export function businessMonths(today: string) {
   return [current, prior.toISOString().slice(0, 7)] as const;
 }
 
-export type BusinessPeriod = "month" | "previous" | "year" | "all";
+export type BusinessPeriod = "month" | "previous" | "year" | "all" | "history";
 type BusinessRange = { from: string | null; through: string };
 
 export function businessRange(period: BusinessPeriod, today: string): BusinessRange {
   const [current, previous] = businessMonths(today);
-  if (period === "all") return { from: null, through: today };
+  if (period === "all") return { from: "2026-09-01", through: today };
+  if (period === "history") return { from: null, through: today };
   if (period === "year") return { from: today.slice(0, 4) + "-01-01", through: today };
   if (period === "previous") return { from: previous + "-01", through: addDays(current + "-01", -1) };
   return { from: current + "-01", through: today };
@@ -71,6 +72,15 @@ export function summarizeBusiness(rows: FinanceSummary[], data: BusinessData, {f
       else add(expected,product.currency,product.amount);
     }
   }
+  const undatedInsurance: Money = new Map();
+  for (const row of rows) {
+    for (const product of row.additional_commissions ?? []) {
+      if (!product.received) continue;
+      if (!product.paid_on) add(undatedInsurance,product.currency,product.received);
+      else if ((!from || product.paid_on >= from) && product.paid_on <= through)
+        add(received,product.currency,product.received);
+    }
+  }
   let unknownMovement = false;
   for (const receipt of data.receipts ?? []) {
     if ((from && receipt.paid_on < from) || receipt.paid_on > through) continue;
@@ -78,6 +88,6 @@ export function summarizeBusiness(rows: FinanceSummary[], data: BusinessData, {f
     if (!trip) { unknownMovement = true; continue; }
     add(received,trip.currency,receipt.amount * (receipt.kind === "commission_refund" ? -1 : 1));
   }
-  return { sold, sales, expected, received: data.receipts && !unknownMovement ? received : null,
+  return { sold, undatedInsurance, sales, expected, received: data.receipts && !unknownMovement ? received : null,
     missingAmounts, missingCommissions, undated, pending: balances(rows) };
 }

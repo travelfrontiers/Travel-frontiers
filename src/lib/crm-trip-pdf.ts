@@ -12,6 +12,7 @@ export type TripPdfService = {
 };
 
 export type TripPdfFields = {
+  warnings?: string[];
   reference: string;
   destination: string;
   departure_date: string;
@@ -49,7 +50,7 @@ function isValidDateOnly(value: string) {
 
 function extractDateRange(text: string) {
   const departureLabeled = extractLabeledDate(text, /(?:data de )?(?:partida|sa[ií]da|in[ií]cio|departure|outbound|d[ée]part)\b/i);
-  const returnLabeled = extractLabeledDate(text, /(?:data de )?(?:regresso|retorno|volta|chegada|return|inbound|retour)\b/i);
+  const returnLabeled = extractLabeledDate(text, /(?:data de )?(?:regresso|retorno|volta|return|inbound|retour)\b/i);
   if (departureLabeled && returnLabeled && returnLabeled >= departureLabeled) {
     return { departure_date: departureLabeled, return_date: returnLabeled };
   }
@@ -142,7 +143,7 @@ function extractPassengerCount(text: string, kind: "adults" | "children") {
   return before || after || "";
 }
 
-function extractPrice(text: string) {
+function extractPrice(text: string, warnings: string[]) {
   const lines = text.split(/\r?\n/).map(line => line.replace(/\p{Co}/gu, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
   const totalHeading = /^(?:(?:pre[cç]o|valor|importe|montante|price|amount|cost|prix)\s+total|grand\s+total|total(?:\s+(?:da\s+viagem|da\s+reserva|del\s+viaje|du\s+voyage|package|trip|booking|price|amount|cost|a\s+pagar|due))?|valor\s+final)\b/i;
   const spacedTotal = /^(?:p\s+r\s+e\s+[cç]\s+o|v\s+a\s+l\s+o\s+r|p\s+r\s+i\s+c\s+e|i\s+m\s+p\s+o\s+r\s+t\s+e)?\s*t\s+o\s+t\s+a\s+l\b/i;
@@ -151,6 +152,8 @@ function extractPrice(text: string) {
   const readAmount = (value: string, requireCurrency = false) => {
     const match = money.exec(value.trim());
     if (!match || (requireCurrency && !match[1] && !match[3])) return null;
+    if (!/^(?:\d+|\d{1,3}([., '])\d{3}(?:\1\d{3})*)(?:[.,]\d{1,2})?$/.test(match[2]) ||
+        /([.,])\d{3}\1\d{1,2}$/.test(match[2])) return null;
     const raw = match[2].replace(/[\s'\u00a0]/g, "");
     const decimal = raw.search(/[.,]\d{1,2}$/);
     const normalized = decimal < 0 ? raw.replace(/[.,]/g, "") :
@@ -163,16 +166,34 @@ function extractPrice(text: string) {
 
   // Match a total on its label's line or in the immediately following cell.
   const perPerson = /^(?:por\s+(?:pessoa|adulto|crian[cç]a)|per\s+(?:person|adult|child)|par\s+(?:personne|adulte|enfant))\b/i;
-  for (const heading of [[totalHeading, spacedTotal], [genericHeading]]) {
-    for (const [index, line] of lines.entries()) {
-      const label = heading.map(pattern => pattern.exec(line)?.[0]).find(Boolean);
+  const booking = /^(?:(?:pre[cç]o|valor)\s+)?(?:total\s+(?:da\s+(?:reserva|viagem)|del\s+viaje|du\s+voyage|package|trip|booking)|(?:booking|trip|package)\s+total|grand\s+total)\b/i;
+  const excluded = /^(?:total\s+)?(?:a pagar|due|saldo|sinal|entrada|dep[oó]sito|deposit|balance|amount due)\b/i;
+  const blank = {amount:"",currency:"EUR"};
+  for (const heading of [[booking], [totalHeading, spacedTotal], [genericHeading]]) {
+    const found = [];
+    for (const [index,line] of lines.entries()) {
+      if (excluded.test(line)) continue;
+      const label = heading.map(pattern=>pattern.exec(line)?.[0]).find(Boolean);
       if (!label) continue;
       const value = line.slice(label.length).replace(/^\s*[:–—-]\s*|^\s+/, "").trim();
-      if (heading[0] === genericHeading && perPerson.test(lines[index + (value ? 1 : 2)] || "")) continue;
-      const price = readAmount(value || lines[index + 1] || "");
-      if (price) return price;
+      const raw = value || lines[index+1] || "";
+      if (perPerson.test(lines[index+(value?1:2)]||"") || perPerson.test(raw) || excluded.test(raw)) continue;
+      const price = readAmount(raw);
+      if (price) found.push({...price,label});
+      else if (/\d/.test(raw) && (heading[0]===booking || /^[€£$\d]/.test(raw))) {
+        warnings.push("Confirma o valor de «"+label+"» no PDF. Formato ambíguo.");
+        return blank;
+      }
     }
+    const first = found[0];
+    if (!first) continue;
+    if (found.some(x=>x.currency!==first.currency || Number(x.amount)!==Number(first.amount))) {
+      warnings.push("Totais diferentes no PDF · "+found.slice(0,4).map(x=>x.label+" "+x.amount+" "+x.currency).join(" / "));
+      return blank;
+    }
+    return first;
   }
+  if (lines.some(line=>excluded.test(line))) return blank;
 
   // Some builders omit the labels. Only suggest a package total when the
   // two amounts are nearby and the passenger count corroborates the total.
@@ -197,8 +218,10 @@ function extractPrice(text: string) {
 function extractLabeledDate(text: string, label: RegExp) {
   const lines = text.split(/\r?\n/).map((line) => line.replace(/\s+/g, " ").trim()).filter(Boolean);
   for (let index = 0; index < lines.length; index += 1) {
-    if (!label.test(lines[index])) continue;
-    const date = extractSingleDate(lines[index]) || extractSingleDate(lines[index + 1] || "");
+    const match=label.exec(lines[index]);
+    if (!match) continue;
+    const suffix=lines[index].slice(match.index+match[0].length);
+    const date = extractSingleDate(suffix) || (/^[\s:–—-]*$/.test(suffix) ? extractSingleDate(lines[index + 1] || "") : "");
     if (date) return date;
   }
   return "";
@@ -633,12 +656,22 @@ export function extractTripFieldsFromPdfText(text: string, ticketPages: TicketTe
         (!flight.starts_on || !service.starts_on || flight.starts_on === service.starts_on)))].slice(0, 40)
     : extracted;
   const flightDates = [...new Set(services.filter((service) => service.service_type === "flight").flatMap((service) => [service.starts_on, service.ends_on]).filter(isValidDateOnly))].sort();
-  const price = extractPrice(cleanText);
+  const warnings:string[]=[];
+  const price = extractPrice(cleanText,warnings);
+  const explicit = extractLabeledDate(cleanText,/(?:regresso|retorno|volta|return|inbound|retour)\b/i);
+  const range = extractItineraryDateRange(cleanText);
+  const departure = dates.departure_date || extractLabeledDate(cleanText,/(?:partida|departure)\b/i) || flightDates[0] || "";
+  const lastFlight = flightDates.at(-1);
+  const end = explicit || dates.return_date || (flightDates.length>1 && services.filter(s=>s.service_type==="flight").length>1 ? lastFlight : "") || "";
+  if (end && ((lastFlight && lastFlight>end) || (range.return_date && range.return_date!==end && range.departure_date!==range.return_date) || end<departure))
+    warnings.push("Confirma o regresso · sugestão "+end+" · fim do programa "+(range.return_date||"—")+" · último voo "+(lastFlight||"—"));
+  if (!end && departure) warnings.push("Confirma o regresso. A chegada de um único trajeto pode corresponder à ida.");
   return {
     reference,
     destination: extractDestination(cleanText),
-    departure_date: dates.departure_date || flightDates[0] || "",
-    return_date: dates.return_date || flightDates.at(-1) || "",
+    ...(warnings.length ? {warnings} : {}),
+    departure_date: departure,
+    return_date: end >= departure ? end : "",
     adults,
     children_count: children,
     total_amount: price.amount,

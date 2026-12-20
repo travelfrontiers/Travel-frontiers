@@ -31,7 +31,8 @@ export async function GET(request: NextRequest) {
     const related = "crm_proposals!crm_proposals_lead_id_fkey(id,title,status,current_version,trip_id,updated_at)";
     const query = new URLSearchParams({ select: "*", order: "created_at.desc,id" });
     const withProposals = new URLSearchParams(query);
-    withProposals.set("select", "*,recent_proposals:" + related + ",active_proposals:" + related);
+    withProposals.set("select", "*,recent_proposals:" + related + ",active_proposals:" + related + ",email_links:crm_emails!crm_emails_lead_id_fkey(id)");
+    withProposals.set("email_links.limit","1");
     withProposals.set("recent_proposals.order", "updated_at.desc,id");
     withProposals.set("recent_proposals.limit", "8");
     withProposals.set("active_proposals.status", "in.(draft,sent,accepted)");

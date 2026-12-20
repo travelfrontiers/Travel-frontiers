@@ -1,29 +1,33 @@
 # Guia de utilização do CRM Travel Frontiers
 
-Atualizado em **20 de novembro de 2026**.
+Atualizado em **20 de dezembro de 2026**.
 
 Abre o [CRM](https://promo.travelfrontiers.pt/admin/crm) e entra com a conta Google que já usas no Studio. O botão no cabeçalho alterna entre modo claro e escuro.
 
-O menu principal reúne **Início**, **Pedidos**, **Viagens**, **Clientes** e **Comissões**. A segunda linha dá acesso a **Calendário**, **Propostas**, **Modelos de email**, **Histórico**, **Templates e checklists**, **Duplicados** e **Pagamentos**.
+Usa o menu lateral para abrir **Início**, **Pedidos**, **Viagens**, **Clientes** e **Financeiro**. Pagamentos e Comissões ficam em Financeiro. Em **Mais** encontras as ferramentas de apoio e as propostas antigas. A lupa abre a pesquisa.
 
-No topo, **Airmet**, **Cotur** e **Gupi** abrem os respetivos portais num novo separador. **Copiar IBAN GupiTravel** copia o IBAN para o colares onde precisares. O botão confirma quando a cópia termina.
+O botão **Links** junto à lupa reúne Airmet, Cotur, Gupi, Promoções e a opção de copiar o IBAN da GupiTravel.
 
-Na ficha da viagem, o **Resumo** reúne datas, estado, valor da reserva, referência e acompanhamento da proposta. Em **Ir para**, escolhe a área que queres trabalhar. Num ecrã maior tens também atalhos para **Resumo**, **Voos**, **Hotéis** e **Pagamentos**. Os detalhes de reconciliação ficam em **Financeiro → Comissão** no seletor.
+Pedidos e Viagens abrem em lista. O Kanban continua disponível para acompanhar fases. Na ficha da viagem, consulta o **Resumo** e os próximos prazos. Usa **Registar pagamento**, **Adicionar fatura** ou **Abrir roteiro** para ir diretamente à tarefa disponível. Abrir um roteiro guardado conserva o programa.
 
 Para registar o **GBN** numa viagem existente, abre **Viagens → ficha da viagem → Resumo**. Introduz o código em **Referência da reserva (GBN ou outra)** e carrega em **Guardar referência**. Se já existir um código, escolhe **Editar**. O localizador da companhia aérea para check-in fica no separador **Voos**, no campo **PNR**.
 
 ## 1. Começar o dia em Início
 
+- Em **Negócio**, compara as vendas confirmadas e as comissões previstas com os recebimentos líquidos do período. Os recebimentos usam a data do movimento, mesmo que a venda seja anterior.
+- **Desde o início** conta a partir de 1 de setembro de 2026. **Histórico completo** inclui também as datas anteriores. Os saldos em aberto são atuais e independentes do período.
+- Se uma secção estiver indisponível, usa **Tentar novamente** junto do aviso. As outras secções continuam acessíveis.
+
 - Abre **Novos pedidos** para ver os contactos que chegaram pelo formulário.
 - Consulta **À espera do cliente** e a agenda dos próximos 14 dias para decidir quem contactar.
 - Revê **Tarefas atrasadas**, **Documentos a verificar** e **Pagamentos a acompanhar**. Os cartões levam-te às fichas ou às listas respetivas.
 
-## 2. Trabalhar um pedido no Kanban
+## 2. Trabalhar um pedido
 
-1. Abre **Pedidos** e clica no cartão. A ficha mostra destino, datas ou período aproximado, flexibilidade, viajantes, orçamento e notas do formulário.
-2. Move o cartão pela coluna ou pelo seletor de fase. Na ficha, guarda a **Próximo contacto** e as notas internas para aparecerem no calendário e no resumo.
+1. Abre **Pedidos** e seleciona uma linha. A ficha mostra destino, datas ou período aproximado, flexibilidade, viajantes, orçamento e notas do formulário.
+2. No Kanban, move o cartão pela coluna ou pelo seletor de fase. Na ficha, guarda o **Próximo contacto** e as notas internas para aparecerem no calendário e no resumo.
 3. Usa **Criar cliente a partir do pedido** para copiar nome, email, telefone e idioma. Se começares por **Nova proposta**, o CRM pode criar ou associar o cliente quando guardas a proposta.
-4. Para tirar um pedido da vista ativa, usa **Arquivar pedido**. Podes encontrá-lo nos filtros e restaurá-lo. A eliminação está condicionada às ligações do pedido.
+4. **Arquivar** retira o pedido da lista ativa e permite restaurá-lo. Se já houver emails, propostas ou viagens associados, conserva o histórico com esta opção. **Apagar** pede confirmação e só está disponível para pedidos sem ligações protegidas.
 
 Para um pedido recebido por WhatsApp, telefone, email ou referência, abre **Pedidos → Novo pedido**. Escolhe a origem, introduz o nome ou seleciona um cliente existente e guarda com os dados que já tiveres. O email é opcional. Se indicares a data de **Próximo contacto**, aparece no calendário. O pedido entra em **Novos pedidos**. Na ficha podes editar os detalhes quando tiveres mais informação.
 
@@ -34,12 +38,16 @@ Para um pedido recebido por WhatsApp, telefone, email ou referência, abre **Ped
 3. Carrega em **Ler documento** para um ficheiro do dispositivo. Se o documento já estiver no Drive, usa **Escolher do Google Drive** dentro do leitor. A leitura começa depois da seleção. Confirma o nome completo, a data de nascimento, o tipo, o número e a validade. Preenche os campos que ficaram vazios e acrescenta o email, o telefone e o idioma.
 4. Assinala **Confirmei os dados da ficha e do documento** e carrega em **Guardar cliente e documento**. Podes usar **Retirar documento da ficha** para guardar apenas os dados do cliente.
 
-A leitura é feita no navegador. O CRM guarda os campos revistos. Para guardar também o ficheiro original, usa a secção Google Drive da ficha. Para um cliente existente, abre **Clientes → Documentação → Ler passaporte ou Cartão de Cidadão**. O mesmo botão do Drive está disponível no leitor dos clientes existentes. Na ficha, usa **Copiar** junto ao nome, ao nascimento, ao número do documento ou à validade. As datas são copiadas no formato DD/MM/AAAA. Na secção Documentação também podes editar ou remover documentos individuais. O resumo mostra documentos vencidos e a vencer nos próximos 30 dias.
+Confirma os campos após a leitura. A escolha de um documento e a decisão de arquivar o ficheiro são passos separados. Usa a ficha do cliente para rever os documentos e a sua validade.
 
-## 4. Enviar uma proposta e transformar a aceitação em viagem
+## 4. Reaproveitar o PDF do operador
+
+Podes enviar o PDF diretamente ao cliente por email ou WhatsApp. Em **Viagens**, importa os dados se forem úteis. Confirma o regresso, o total da reserva, a moeda e os serviços. Quando vários totais da mesma categoria divergem, preenche o valor após comparar as indicações do PDF. A criação de proposta, o envio pelo CRM e o arquivo do orçamento são opcionais.
+
+### Se quiseres acompanhar uma proposta no CRM
 
 1. Abre **Nova proposta** no pedido ou em **Propostas**. Em **Preencher a partir do PDF**, escolhe o orçamento do operador. Confirma destino, datas, valor total, moeda e os serviços extraídos. O importador lê PDFs com texto selecionável.
-2. Guarda a versão. Para arquivar o PDF, usa **Guardar no Drive** e associa o documento à versão. Podes consultar versões anteriores e criar uma nova quando o orçamento mudar.
+2. Guarda a versão. Podes consultar versões anteriores e criar uma nova quando o orçamento mudar.
 3. Na proposta, abre **Email e modelos → Antes da reserva · enviar orçamento**. Revê o texto e seleciona o orçamento. O PDF importado nessa sessão pode aparecer já selecionado. Também podes usar o PDF associado no Drive. Os links configurados da FIN e das condições gerais de venda aparecem junto à assinatura. Revê os documentos indicados no rascunho. O limite de anexos é 3,8 MB no total.
 4. Revê **Destinatários** e o campo **Para**, onde podes acrescentar ou retirar endereços. Assinala **Enviar cópia para geral@gupitravel.pt** apenas quando quiseres essa cópia. Carrega em **Enviar email**. A mensagem segue pela tua caixa do Roundcube, com a assinatura de Tiago Ferreira / Travel Frontiers / GupiTravel. O envio do orçamento marca a proposta como enviada.
 5. Quando o cliente responder, abre **Sincronizar respostas**. Uma resposta direta fica ligada à versão enviada. Se a mensagem aparecer por associar, revê o assunto e escolhe a ficha correta.
@@ -59,8 +67,10 @@ A leitura é feita no navegador. O CRM guarda os campos revistos. Para guardar t
 
 ## 6. Acompanhar pagamentos e descontos
 
-1. Abre a viagem em **Viagens** e escolhe **Pagamentos**, ou abre **Pagamentos** no menu e seleciona a viagem.
-2. Confirma o **Total da reserva**. Regista os pagamentos efetivamente confirmados, os reembolsos, a referência e, quando aplicável, o comprovativo já guardado no Drive.
+1. Abre **Financeiro → Pagamentos**. A vista **Em falta** inclui apenas saldos positivos de viagens ativas, incluindo as concluídas por liquidar. A ligação do Telegram abre a prestação indicada. Se entretanto foi paga, confirma o estado antes de registar um movimento.
+   - Um movimento sem pagador é atribuído ao único viajante identificado, salvo se removeste a atribuição. Num grupo, escolhe a repartição.
+   - Se já definiste extras individuais, **Rever diferença · preços e extras** abre o respetivo editor. Confirma os prazos e os preços por pessoa após uma mudança do grupo.
+2. Confirma o **Total da reserva**. Regista os pagamentos efetivamente confirmados, os reembolsos, a referência e, quando aplicável, o comprovativo associado.
 3. Para indicar um prazo, seleciona **Agendar pagamento**, confirma o montante e escolhe a data. Para um valor já recebido, usa **Registar pagamento** e escolhe o viajante. Os pagamentos abatem às prestações por ordem de vencimento.
 4. Quando o saldo chega a zero, a secção **Plano de prestações** mostra **Reserva liquidada**. Os botões para criar prestações deixam de aparecer. O histórico de prestações existentes continua consultável.
 5. O aviso **em falta sem prazo definido** refere-se ao saldo ainda por pagar que está fora das prestações. Consulta **Pagamentos a acompanhar** em Início para ver atrasos e prazos nos próximos sete dias.
@@ -135,11 +145,13 @@ Podes voltar a **Definir comissão manual** para corrigir o valor. **Retirar val
 
 ### Confirmar e receber a comissão
 
-A ficha distingue a comissão **Prevista**, a **Confirmada pela agência** e a **Recebida líquida**. Usa **Registar confirmação da agência** para registar a confirmação e **Registar comissão** para um recebimento efetivo.
+Abre **Financeiro → Comissões**. A comissão fica prevista até à conclusão da viagem. Regista a confirmação da agência separadamente do recebimento.
 
-As diferenças aparecem na reconciliação. Quando o valor confirmado estiver recebido, podes usar **Regularizar com comprovativo**. Uma correção da confirmação pede o motivo. A opção **Comissões** no menu principal reúne as viagens e os respetivos estados.
+Na ficha do seguro adicional, ao selecionar **Recebida na íntegra**, confirma a data real. Um seguro antigo sem data continua assinalado como recebido e aparece fora dos totais por período até indicares a data. Para uma transferência de 70 € que inclua 20 € de seguro, regista 50 € na reserva e 20 € no seguro. Não repitas o total na reserva.
 
-## 8. Usar os modelos de email e o Drive
+As diferenças aparecem na reconciliação. Quando o valor confirmado estiver recebido, podes usar **Regularizar com comprovativo**. Uma correção da confirmação pede o motivo.
+
+## 8. Usar os modelos de email e gerir ficheiros
 
 - **Email e modelos** aparece em pedidos, propostas e viagens. Escolhe o modelo da etapa, confirma os campos assinalados e revê antes de enviar. Há modelos em português, inglês e francês, conforme o idioma da ficha.
 - Usa **Editar modelo** para alterar o texto reutilizável no idioma apresentado. Alterar o assunto ou a mensagem no rascunho serve apenas para aquele envio.
@@ -147,7 +159,7 @@ As diferenças aparecem na reconciliação. Quando o valor confirmado estiver re
 - O modelo de informações pré-contratuais usa o texto atualizado e os anexos padrão configurados, apresentados no rascunho em **Anexos incluídos automaticamente**. Para enviar o orçamento, usa o modelo de envio de orçamento. Podes juntar ficheiros adicionais às condições pré-contratuais em **Outro documento**. Os campos da viagem disponíveis preenchem o modelo; completa os campos assinalados antes do envio.
 - A assinatura aparece na pré-visualização do rascunho e é incluída no envio. Revê os destinatários e a opção de cópia para a agência em cada mensagem.
 - Na viagem, usa os modelos de confirmação da reserva e de acompanhamento antes, durante e depois da viagem. O histórico mostra as mensagens registadas. **Sincronizar respostas** consulta o Roundcube quando precisas.
-- Na ficha do cliente ou da viagem, **Escolher do Google Drive** permite navegar pelas pastas e associar um PDF, JPG ou PNG existente. O original fica na mesma pasta. Para enviar um ficheiro do dispositivo, usa **Guardar no Drive** (até 20 MB). Na primeira utilização, confirma a ligação à tua conta Google. **Retirar ligação** desassocia o ficheiro da ficha e o original continua no Drive.
+- Guarda ficheiros no NAS a partir da ficha correspondente. O Google Drive continua disponível como origem quando surge **Escolher do Google Drive**. Guarda as faturas na área de faturação da viagem.
 - **Histórico** ajuda a seguir alterações e notas internas. Em **Duplicados**, revê as duas fichas e os dados finais antes de confirmar uma junção.
 
 

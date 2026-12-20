@@ -1,4 +1,6 @@
 # Pós-viagem
+
+Se a verificação de elegibilidade falhar antes do envio, o CRM tenta libertar o convite para a próxima execução. Depois de chamar o servidor de correio, uma resposta incerta ou uma falha ao guardar mantém o envio em revisão. Confirma a entrega antes de intervir para evitar duplicados.
 - Na ficha: Acompanhamento → Pós-viagem (também há atalho no topo).
 - Pausar trava os convites e lembretes ainda não entregues ao serviço de email. Não retira emails já enviados. Regista opcionalmente um motivo interno. Usa a pausa para tratar o incidente e retoma depois, não para selecionar apenas clientes satisfeitos.
 - Um único convite por viagem para o contacto principal. Duas ligações independentes: Trustpilot (perfil público, sem transmitir a lista de contactos) e feedback privado (token de uso único, válido 60 dias).

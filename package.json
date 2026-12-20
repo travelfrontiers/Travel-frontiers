@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "prebuild": "node scripts/prepare-ocr-assets.mjs",
+    "verify": "node scripts/verify-release.cjs",
+    "prebuild": "node scripts/prepare-ocr-assets.mjs && node scripts/verify-release.cjs",
     "predev": "node scripts/prepare-ocr-assets.mjs"
   },
   "dependencies": {
@@ -41,6 +42,7 @@
     "tesseract.js": "7.0.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@tailwindcss/postcss": "^4",
     "@types/mailparser": "3.9.0",
     "@types/node": "^20",
@@ -50,6 +52,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "jsdom": "29.1.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   },

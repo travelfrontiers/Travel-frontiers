@@ -24,7 +24,7 @@ export function buildBilling(detail:FinanceDetail, split:SplitSettings, clients:
     if (!customerReceipt(receipt)) continue;
     const cents=Math.round(Number(receipt.amount)*100);
     const sign=receipt.kind==="customer_refund"?-1:1;
-    const shares=attributed(receipt,split,ids) ?? (ids.length===1 && !receipt.payer_id && !split.receipts[receipt.id] && known.has(ids[0]) ? {[ids[0]]:cents}:null);
+    const shares=attributed(receipt,split,ids);
     if(!shares) { unassigned+=cents; continue; }
     for(const [id,part] of Object.entries(shares)) {
       if(!part)continue;

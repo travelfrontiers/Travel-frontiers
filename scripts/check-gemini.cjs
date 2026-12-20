@@ -49,9 +49,16 @@ const opts={maxTokens:100,json:true};
  assert.equal(h.calls.length,4);
  const q=manager();
  q.errors.push(fail(429,"requestsPerDay"));
- await assert.rejects(q.generateText("check",{...opts,task:"quality"}),{status:429});
+ await assert.rejects(q.generateText("check",{...opts,task:"quality"}),{status:429,daily:true});
  assert.deepEqual(q.calls,["gemini-helium"]);
  assert.equal(q.modelsFor("writing")[0],"gemini-3.8-flash");
+ for(const days of [15,18,24]){
+   const local=manager();
+   for(let block=0;block<days/3;block++) await local.generateText("day"+block,{...opts,task:"writing"});
+   assert.throws(()=>local.modelsFor("quality"),{status:429,daily:false,retryAt:now+60000});
+   now+=61000;
+   assert.equal(local.modelsFor("quality")[0],"gemini-helium");
+ }
  const b=manager();
  for(let i=0;i<6;i++)await b.generateText("p"+i,{...opts,task:"writing"});
  assert.equal(b.calls[5],"gemini-3.8-flash");

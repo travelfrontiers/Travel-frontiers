@@ -73,7 +73,7 @@ const getPromotion = cache(async (slug: string, lang: string) => {
       }`,
             { slug, lang, today: promotionDay() }
         );
-    } catch (error) {
+    } catch {
         return null;
     }
 });
@@ -118,7 +118,7 @@ export default async function PromotionPage({
                 className="inline-flex items-center text-gray-500 public-dark:text-slate-300 hover:text-primary public-dark:hover:text-orange-300 mb-10 transition-colors group"
             >
                 <ChevronLeft className="w-5 h-5 mr-1 group-hover:-translate-x-1 transition-transform" />
-                {(dict as any).promo.back}
+                {dict.promo.back}
             </Link>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
@@ -175,7 +175,7 @@ export default async function PromotionPage({
                                     {promo.validUntil && (
                                         <div className="flex items-center gap-2 bg-white/10 backdrop-blur-md px-4 py-2 rounded-xl text-sm md:text-base border border-white/20">
                                             <Calendar className="w-5 h-5 text-green-400" />
-                                            <span>{(dict as any).promo.validUntil} {promo.validUntil}</span>
+                                            <span>{dict.promo.validUntil} {promo.validUntil}</span>
                                         </div>
                                     )}
                                 </div>
@@ -199,10 +199,10 @@ export default async function PromotionPage({
                         /* Premium Fallback Style */
                         <div className="p-8 rounded-3xl bg-gradient-to-r from-gray-50 public-dark:from-[#222e41] to-white public-dark:to-[#1b2535] border border-gray-100 public-dark:border-slate-700">
                             <p className="text-sm font-bold text-primary uppercase tracking-widest mb-1">
-                                {(dict as any).promo.exclusive}
+                                {dict.promo.exclusive}
                             </p>
                             <p className="text-gray-500 public-dark:text-slate-300 italic">
-                                {(dict as any).promo.contactPremium}
+                                {dict.promo.contactPremium}
                             </p>
                         </div>
                     )}
@@ -212,7 +212,7 @@ export default async function PromotionPage({
                         <div className="flex items-center gap-3 mb-8">
                             <div className="w-1.5 h-8 bg-primary rounded-full" />
                             <h2 className="text-2xl font-bold text-gray-900 public-dark:text-slate-100">
-                                {(dict as any).promo.programDetails}
+                                {dict.promo.programDetails}
                             </h2>
                         </div>
                         <div className="prose prose-lg prose-orange max-w-none text-gray-600 public-dark:text-slate-200 leading-relaxed marker:text-primary public-dark:marker:text-orange-300">
@@ -228,7 +228,7 @@ export default async function PromotionPage({
                         <div className="bg-white public-dark:bg-[#1b2535] rounded-3xl p-8 shadow-2xl border border-gray-100 public-dark:border-slate-700 space-y-8">
                             <div>
                                 <span className="text-gray-500 public-dark:text-slate-300 text-sm block mb-1 font-medium">
-                                    {(dict as any).promo.finalPrice}
+                                    {dict.promo.finalPrice}
                                 </span>
                                 <div className="flex items-baseline gap-2">
                                     <span className="text-5xl font-black text-gray-900 public-dark:text-slate-100">€{promo.price}</span>
@@ -241,7 +241,7 @@ export default async function PromotionPage({
                                 <div className="space-y-4">
                                     <h4 className="font-bold text-gray-900 public-dark:text-slate-100 flex items-center gap-2 border-b border-gray-100 public-dark:border-slate-700 pb-2">
                                         <CheckCircle2 className="w-5 h-5 text-primary" />
-                                        {(dict as any).promo.inclusions}
+                                        {dict.promo.inclusions}
                                     </h4>
                                     <ul className="space-y-3">
                                         {promo.inclusions.map((item: string, i: number) => (
@@ -279,7 +279,7 @@ export default async function PromotionPage({
                                 </a>
                                 <p className="text-center text-xs text-gray-400 public-dark:text-slate-300 font-medium flex items-center justify-center gap-2">
                                     <Info className="w-3.5 h-3.5" />
-                                    {(dict as any).promo.proposalResponse}
+                                    {dict.promo.proposalResponse}
                                 </p>
                             </div>
                         </div>
@@ -287,9 +287,9 @@ export default async function PromotionPage({
                         {/* Simple Help Card */}
                         <div className="bg-dark text-white rounded-3xl p-8 shadow-xl relative overflow-hidden">
                             <div className="relative z-10">
-                                <h4 className="text-lg font-bold mb-4">{(dict as any).promo.interested}</h4>
+                                <h4 className="text-lg font-bold mb-4">{dict.promo.interested}</h4>
                                 <p className="text-gray-300 text-sm mb-6 leading-relaxed">
-                                    {(dict as any).promo.contactText}
+                                    {dict.promo.contactText}
                                 </p>
                                 <div className="h-px bg-white/10 w-full mb-6" />
                                 <span className="text-orange-400 font-bold text-sm block">Travel Frontiers • 15+ years</span>

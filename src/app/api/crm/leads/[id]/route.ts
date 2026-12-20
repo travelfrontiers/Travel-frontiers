@@ -84,8 +84,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     });
     if (!response.ok) {
       const error = await response.json().catch(() => null) as { message?: string; code?: string } | null;
-      if (error?.message?.includes("lead_has_links") || error?.code === "23503") {
-        throw new CrmError("Este pedido tem uma proposta ou viagem associada. Podes arquivá-lo para conservar o histórico.", 409);
+      if (error?.message?.includes("lead_has_links") || error?.code === "23503" || error?.code === "23001") {
+        throw new CrmError("Este pedido tem emails, propostas ou viagens associados. Podes arquivá-lo para conservar o histórico.", 409);
       }
       throw new CrmError("Não foi possível apagar o pedido.", 502);
     }

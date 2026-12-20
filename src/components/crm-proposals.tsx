@@ -80,7 +80,7 @@ export default function CrmProposals({authorizedFetch,clients,leads,trips,initia
        total_amount: fields.total_amount || current.total_amount, currency: fields.total_amount ? fields.currency : current.currency,
        title: current.title || "Proposta · " + (fields.destination || file.name),
      } : current);
-     setMessage("PDF lido. Confirma os dados preenchidos antes de guardar.");
+     setMessage(["PDF lido. Confirma os dados preenchidos antes de guardar.", ...fields.warnings ?? []].join(" "));
    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível ler o PDF."); }
    finally { setBusy(false); }
  }

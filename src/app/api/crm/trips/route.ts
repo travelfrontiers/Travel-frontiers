@@ -172,7 +172,7 @@ async function previewTripPdf(request: NextRequest) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") return NextResponse.json({ error: "O ficheiro selecionado não parece ser um PDF válido." }, { status: 400 });
-    const pdfParse = require("pdf-parse") as (input: Uint8Array, options: {
+    const pdfParse = (await import("pdf-parse")).default as (input: Uint8Array, options: {
       pagerender: (page: { getTextContent: () => Promise<{ items: TicketTextItem[] }> }) => Promise<string>;
     }) => Promise<{ text?: string; numpages?: number }>;
     const ticketPages: TicketTextItem[][] = [];
@@ -191,7 +191,7 @@ async function previewTripPdf(request: NextRequest) {
     if (text.trim().length < 40 && parsed.numpages && formData.get("text_only") !== "true") text = await tryLocalOcr(Buffer.from(bytes.buffer), Math.min(parsed.numpages, 10));
     if (text.trim().length < 40) return NextResponse.json({ error: "Não consegui ler texto neste PDF. Confirma que não está protegido por palavra-passe e que a leitura OCR local está disponível." }, { status: 422 });
     const fields = extractTripFieldsFromPdfText(text, ticketPages);
-    const found = Object.entries(fields).filter(([key, value]) => key !== "currency" && key !== "operator" && key !== "trip_notes" && (key !== "services" || Array.isArray(value) && value.length > 0) && value !== "" && value !== null).length;
+    const found = Object.entries(fields).filter(([key, value]) => key !== "warnings" && key !== "currency" && key !== "operator" && key !== "trip_notes" && (key !== "services" || Array.isArray(value) && value.length > 0) && value !== "" && value !== null).length;
     if (found === 0) return NextResponse.json({ error: "Não encontrei campos de viagem reconhecíveis. Podes preencher os dados manualmente nesta ficha." }, { status: 422 });
     return NextResponse.json({ fields, message: "Confirma e corrige todos os campos antes de criar a viagem. O texto original do PDF não é guardado nem devolvido." }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

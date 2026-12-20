@@ -48,7 +48,7 @@ test("separates dated sales, monthly receipts and outstanding amounts; never mix
   assert.deepEqual(Object.fromEntries(result.sales), {EUR:110000,USD:110000});
   assert.deepEqual(Object.fromEntries(result.expected), {EUR:8000,USD:10000});
   assert.deepEqual(Object.fromEntries(result.received), {EUR:2000});
-  assert.deepEqual(Object.fromEntries(result.pending.result), {EUR:25000});
+  assert.deepEqual(Object.fromEntries(result.pending.result), {});
   assert.equal(result.undated,1);
   assert.equal(result.missingAmounts,1);
   assert.equal(result.missingCommissions,1);
@@ -59,7 +59,7 @@ test("separates dated sales, monthly receipts and outstanding amounts; never mix
 test("renders the panel months, labels and empty / unavailable states", () => {
   const props = {today:"2026-12-12",finance:[trip("a")],data:{confirmedOn:{a:"2026-12-01"},receipts:[]},loading:false};
   const html = renderToStaticMarkup(React.createElement(Overview,props));
-  for (const visible of ["Negócio","Vendas confirmadas","Comissão das vendas","Comissão recebida","Comissão por receber","1 reserva confirmada","Mês anterior","Este ano","Desde o início","Ver reservas confirmadas"]) assert.ok(html.includes(visible),visible);
+  for (const visible of ["Negócio","Vendas confirmadas","Comissão prevista","Comissão recebida","Comissão por receber","1 reserva confirmada","Mês anterior","Este ano","Desde o início","Ver reservas confirmadas"]) assert.ok(html.includes(visible),visible);
   assert.match(renderToStaticMarkup(React.createElement(Overview,{...props,data:null})),/Não foi possível carregar/);
   assert.match(renderToStaticMarkup(React.createElement(Overview,{...props,finance:[]})),/0 reservas confirmadas/);
 });
@@ -107,8 +107,9 @@ test("current year begins on 1 January; all time includes older history but not 
   const year = summarizeBusiness(rows,data,businessRange("year",today));
   const all = summarizeBusiness(rows,data,businessRange("all",today));
   assert.deepEqual(year.sold.map(row=>row.trip_id),["a"]);
-  assert.deepEqual(all.sold.map(row=>row.trip_id),["a","last","old"]);
+  assert.deepEqual(all.sold.map(row=>row.trip_id),["a","last"]);
+  assert.deepEqual(summarizeBusiness(rows,data,businessRange("history",today)).sold.map(row=>row.trip_id),["a","last","old"]);
   assert.equal(year.received.get("EUR"),3000);
-  assert.equal(all.received.get("EUR"),6000);
+  assert.equal(all.received.get("EUR"),5000);
   assert.deepEqual(year.pending,all.pending);
 });

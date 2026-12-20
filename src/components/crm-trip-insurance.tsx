@@ -1,3 +1,4 @@
+import {lisbonDay} from "@/lib/crm-calendar";
 import { useState, type FormEvent } from "react";
 import { officeButton, officeInput, officeSecondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { formatMoney } from "@/lib/crm-finance";
@@ -56,6 +57,8 @@ function InsuranceEditor({ completed, tripId, title, service, draft, onDraftSave
   const [sale, setSale] = useState(service?.sale_price == null ? "" : String(service.sale_price));
   const [saved, setSaved] = useState(service);
   const [showDrive, setShowDrive] = useState(false);
+  const [paidOn,setPaidOn] = useState(service?.commission_paid_on ?? "");
+  const today = lisbonDay(new Date().toISOString());
   const [settled, setSettled] = useState(service?.service_status === "completed");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -91,14 +94,15 @@ function InsuranceEditor({ completed, tripId, title, service, draft, onDraftSave
       setSaved(current);
       await request("/api/crm/service-finance", "POST", {
         id: current.id, trip_id: tripId, version: current.finance_version ?? 0,
+        ...(settled && paidOn ? {commission_paid_on: paidOn} : {}),
         service_status: settled ? "completed" : "confirmed",
         sale_price: amount(cents(sale)), net_cost: amount(cost), service_commission: amount(margin),
         service_adjustment: null, finance_currency: "EUR", finance_basis: "booking",
         finance_quantity: 1, commission_method: "markup", finance_source: financeSource,
       });
-      setSaved({ ...current, finance_version: (current.finance_version ?? 0) + 1, finance_source: financeSource, service_status: settled ? "completed" : "confirmed", sale_price: salePrice / 100, net_cost: cost / 100, service_commission: margin / 100 });
+      setSaved({ ...current, commission_paid_on: settled && paidOn || null, finance_version: (current.finance_version ?? 0) + 1, finance_source: financeSource, service_status: settled ? "completed" : "confirmed", sale_price: salePrice / 100, net_cost: cost / 100, service_commission: margin / 100 });
       setNotice("Seguro guardado.");
-      if (!service) { setSaved(undefined); setPlan(""); setReference(""); setNet(""); setSale(""); setSettled(false); }
+      if (!service) { setSaved(undefined); setPlan(""); setReference(""); setNet(""); setSale(""); setSettled(false); setPaidOn(""); }
       onDraftSaved?.();
       await onChanged();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar."); }
@@ -166,11 +170,16 @@ function InsuranceEditor({ completed, tripId, title, service, draft, onDraftSave
     {net !== "" && sale !== "" && margin < 0 && <p className="text-sm text-red-700 sm:col-span-2">O preço de venda não pode ser inferior ao valor GupiTravel.</p>}
     <label className="text-sm sm:col-span-2">
       Estado da tua comissão
-      <select className={officeInput} value={settled ? "received" : "pending"} onChange={e => setSettled(e.target.value === "received")}>
+      <select className={officeInput} value={settled ? "received" : "pending"} onChange={e => { setSettled(e.target.value === "received"); setPaidOn(saved?.commission_paid_on ?? today); }}>
         <option value="pending">{completed?"Por receber":"Prevista"}</option>
         <option disabled={!completed&&!settled} value="received">Recebida na íntegra</option>
       </select>
     </label>
+    {settled && <label className="text-sm sm:col-span-2">Data de recebimento da comissão do seguro
+      <input className={officeInput} type="date" max={today} value={paidOn} required={saved?.service_status!=="completed" || !!saved.commission_paid_on} onChange={e=>setPaidOn(e.target.value)}/>
+      {!paidOn && <span>Sem data · excluída dos totais por período. </span>}
+      Se a GupiTravel fez uma única transferência, regista na reserva apenas a parte que exclui o seguro.
+    </label>}
     <div className="flex flex-wrap gap-2 sm:col-span-2"><button className={officeButton} disabled={busy || !valid || !plans.includes(plan)}>{busy ? "A guardar…" : "Guardar seguro"}</button>{saved && <button type="button" className={officeSecondary} disabled={busy} onClick={() => void remove()}>Remover</button>}{draft && !saved && <button type="button" className={officeSecondary} disabled={busy} onClick={onDiscard}>Dispensar revisão</button>}</div>
     {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}{saved && !service ? " O registo pode já existir; tenta guardar novamente." : ""}</p>}
     {notice && <p role="status" className="text-sm sm:col-span-2">{notice}</p>}

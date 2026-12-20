@@ -4,7 +4,7 @@ import {officeInput,officeSecondary,officeButton} from "@/lib/crm-office-types";
 
 const cents=(value:string)=>/^\d+(?:[.,]\d{1,2})?$/.test(value)?Math.round(Number(value.replace(",","."))*100):NaN;
 const amount=(n?:number)=>n==null?"":(n/100).toFixed(2);
-export function TravellerPrices({ids,name,money,total,saved,plan,busy,onSave}:{
+export function TravellerPrices({ids,name,money,total,saved,plan,busy,onSave,review}:{review?:boolean;
  ids:string[];name:(id:string)=>string;money:(n:number)=>string;total:number;saved:Shares|null;
  plan?:PricePlan;busy:boolean;onSave:(shares:Shares,plan:PricePlan)=>Promise<boolean>
 }){
@@ -21,7 +21,7 @@ export function TravellerPrices({ids,name,money,total,saved,plan,busy,onSave}:{
    shares[id]=prices[id].extras.reduce((n,x)=>n+x.amount,prices[id].base);
  }
  const delta=total-Object.values(shares).reduce((a,b)=>a+b,0);
- if(!open)return <button type="button" className={officeSecondary} disabled={busy} onClick={()=>{setDraft(initial());setOpen(true)}}>Definir preços e extras por viajante</button>;
+ if(!open)return <button type="button" className={officeSecondary} disabled={busy} onClick={()=>{setDraft(initial());setOpen(true)}}>{review?"Rever diferença · preços e extras":"Definir preços e extras por viajante"}</button>;
  return <form className="space-y-3 rounded-xl border p-3" onSubmit={async e=>{
    e.preventDefault();
    if(!busy && delta===0 && matchesPlan(prices,shares,ids) && await onSave(shares,prices)) setOpen(false);

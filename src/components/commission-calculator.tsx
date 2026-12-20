@@ -11,7 +11,8 @@ function amount(value: string) {
 
 export function TripCommissionCalculator({initialValues,onSave,theme,financial}:{financial?:{base:number|null;discount:number;extras:number};initialValues?:CommissionInputs;onSave?:(inputs:CommissionInputs,applyToTotal:boolean)=>Promise<void>;theme?:"light"|"dark"}) {
   const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState("");
-  const [darkMode, setDarkMode] = useState(false);
+  const [storedDark, setDarkMode] = useState(false);
+  const darkMode=theme ? theme==="dark" : storedDark;
   const [themeReady, setThemeReady] = useState(false);
   const [commission, setCommission] = useState(String(initialValues?.commission ?? 617.49));
   const [travelerCount, setTravelerCount] = useState(String(initialValues?.travelerCount ?? 4));
@@ -22,10 +23,13 @@ export function TripCommissionCalculator({initialValues,onSave,theme,financial}:
   const [requestedCession, setRequestedCession] = useState(String(initialValues?.requestedCession ?? 0));
 
   useEffect(() => {
-    if(theme){setDarkMode(theme==="dark");return;}
-    const savedTheme = window.localStorage.getItem("tf-commission-theme");
-    setDarkMode(savedTheme ? savedTheme === "dark" : true);
-    setThemeReady(true);
+    if(theme)return;
+    const frame=requestAnimationFrame(()=>{
+      const savedTheme = window.localStorage.getItem("tf-commission-theme");
+      setDarkMode(savedTheme ? savedTheme === "dark" : true);
+      setThemeReady(true);
+    });
+    return ()=>cancelAnimationFrame(frame);
   }, [theme]);
 
   useEffect(() => {

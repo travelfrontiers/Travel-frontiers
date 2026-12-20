@@ -7,7 +7,7 @@ import { Flame, ArrowRight } from "lucide-react";
 
 async function getPromotions(lang: string) {
   try {
-    return await client.fetch(
+    return await client.fetch<{title:string;slug:string;heroImage:Parameters<typeof urlFor>[0];price:number}[]>(
       `*[${visiblePromotion} && language == $lang && defined(slug.current)] | order(_createdAt desc) {
         title,
         "slug": slug.current,
@@ -46,7 +46,7 @@ export default async function Home({
       {/* Grid */}
       {promotions.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {promotions.map((promo: any) => (
+          {promotions.map((promo) => (
             <Link
               key={promo.slug}
               href={`/${lang}/promo/${promo.slug}`}
@@ -63,7 +63,7 @@ export default async function Home({
                   />
                 )}
                 <div className="absolute top-4 right-4 bg-white/90 public-dark:bg-[#101622]/90 backdrop-blur-sm px-4 py-1 rounded-full text-sm font-bold text-dark public-dark:text-slate-100 shadow-sm">
-                  {(dict as any).promo.from} €{promo.price}
+                  {dict.promo.from} €{promo.price}
                 </div>
               </div>
 
@@ -73,7 +73,7 @@ export default async function Home({
                   {promo.title}
                 </h2>
                 <div className="mt-auto flex items-center text-primary public-dark:text-orange-300 font-medium text-sm">
-                  {(dict as any).promo.viewDetails}
+                  {dict.promo.viewDetails}
                   <ArrowRight className="w-4 h-4 ml-1 group-hover:translate-x-1 transition-transform" />
                 </div>
               </div>
@@ -87,10 +87,10 @@ export default async function Home({
             <Flame className="w-10 h-10 text-gray-400" />
           </div>
           <h3 className="text-xl font-bold text-gray-900 public-dark:text-slate-100 mb-2">
-            {(dict as any).promo.noPromotions}
+            {dict.promo.noPromotions}
           </h3>
           <p className="text-gray-500 public-dark:text-slate-300">
-            {(dict as any).promo.stayTuned}
+            {dict.promo.stayTuned}
           </p>
         </div>
       )}

@@ -110,26 +110,53 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     const [accepted,setAccepted]=useState("");
     const [crmFailed,setCrmFailed]=useState(false);
     const [verified,setVerified]=useState("");
-    const [quality,setQuality]=useState<{key:string;issues?:QualityIssue[];error?:string}>();
+    const [quality,setQuality]=useState<{key:string;issues?:QualityIssue[];waiting?:string;error?:string}>();
     const [showQuality,setShowQuality]=useState(false);
     const qualityRequest=useRef<AbortController|null>(null);
     useEffect(()=>()=>qualityRequest.current?.abort(),[id]);
     const currentKey=useMemo(()=>draft?qualityKey(id,draft,reviewed):"",[id,draft,reviewed]);
+    const reviewingKey=useRef("");
+    useEffect(()=>{
+        if(factsDirty || reviewingKey.current!==currentKey) qualityRequest.current?.abort();
+    },[currentKey,factsDirty]);
     const assessment=!factsDirty&&quality?.key===currentKey?quality:undefined;
     const pendingReview=Boolean(assessment&&!assessment.error&&!assessment.issues);
 
     async function checkQuality(value:ItineraryDraft){
         qualityRequest.current?.abort();
         const controller=new AbortController();
+        controller.signal.addEventListener("abort",()=>setQuality(prev=>prev && !prev.error && !prev.issues?undefined:prev),{once:true});
         qualityRequest.current=controller;
         const key=qualityKey(id,value,reviewed);
+        reviewingKey.current=key;
         setQuality({key});
         setShowQuality(false);
         try{
-            const response=await studioFetch(client,"/api/generate-itinerary",{
+            const request=()=>studioFetch(client,"/api/generate-itinerary",{
                 method:"POST",headers:{"Content-Type":"application/json"},signal:controller.signal,
                 body:JSON.stringify({operation:"quality-review",draftId:id,draft:value})
             });
+            let response=await request();
+            const seconds=Number(response.headers?.get("Retry-After"));
+            const time=(at:number)=>new Date(at).toLocaleTimeString("pt-PT",{timeZone:"Europe/Lisbon"});
+            if(response.status===429 && seconds>0 && seconds<=60 && !controller.signal.aborted){
+                setQuality({key,waiting:"Limite temporário. Nova tentativa às "+time(Date.now()+seconds*1000)+" (Lisboa). Podes continuar."});
+                await new Promise<void>((resolve)=>{
+                    const timer=setTimeout(resolve,seconds*1000);
+                    controller.signal.addEventListener("abort",()=>{clearTimeout(timer);resolve();},{once:true});
+                });
+                if(controller.signal.aborted)return;
+                setQuality({key});
+                response=await request();
+            }
+            if(response.status===429){
+                const info=await response.json().catch(()=>({}));
+                const at=info.retryAt || Date.now()+Number(response.headers?.get("Retry-After"))*1000;
+                const reason=info.daily?"Limite diário atingido.":"Limite temporário atingido.";
+                const next=at>Date.now()?" Tenta a partir de "+new Date(at).toLocaleString("pt-PT",{timeZone:"Europe/Lisbon"})+" (Lisboa).":" Tenta mais tarde.";
+                if(!controller.signal.aborted)setQuality({key,error:reason+next});
+                return;
+            }
             if(!response.ok)throw new Error(String(response.status));
             const data=await response.json();
             if(!Array.isArray(data.issues))throw new Error();
@@ -402,6 +429,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
     }
 
     function update(value: ItineraryDraft) {
+        qualityRequest.current?.abort();
         setDraft(value);
         setReadyLang("pt-PT");setProgress("");setPendingTexts([]);setResuming(false);
         setPreview(null);
@@ -575,7 +603,7 @@ export function ItineraryPdfReview({ id, title, source, notes, onDirty, tripId, 
             </div>}
             </>}
             {assessment&&<p role="status" className="px-3 py-1 text-sm">
-                {assessment.error??(pendingReview?"A IA está a rever o programa. Podes continuar.":assessment.issues?.length?
+                {assessment.error??assessment.waiting??(pendingReview?"A IA está a rever o programa. Podes continuar.":assessment.issues?.length?
                     "Revê as sugestões da IA antes de enviares o guia.":"A IA não encontrou sugestões. Confirma os horários nas fontes oficiais.")}
             </p>}
             {draft&&factsDirty&&<p className="px-3 py-1 text-sm">Guarda os dados revistos para validar.</p>}

@@ -1,6 +1,7 @@
 import {isAdditionalInsurance} from "@/lib/crm-insurance";
 import type { NextRequest } from "next/server";
-import { crmConfig, CrmError, failure, payload, privateJson, rows, rpc, uuid } from "@/lib/crm-office-api";
+import {lisbonDay} from "@/lib/crm-calendar";
+import { dateOnly, crmConfig, CrmError, failure, payload, privateJson, rows, rpc, uuid } from "@/lib/crm-office-api";
 import { serviceStatusLabels, commissionMethodLabels, type ServiceFinanceEvent } from "@/lib/crm-service-finance";
 
 function amount(value: unknown, signed = false) {
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
         body.version < 0 || body.version > 2147483647) throw new CrmError("Serviço ou versão inválida.");
     const serviceStatus = String(body.service_status);
     if (!Object.hasOwn(serviceStatusLabels, serviceStatus)) throw new CrmError("Seleciona o estado do serviço.");
+    if(body.commission_paid_on != null && (serviceStatus!=="completed" || !dateOnly(body.commission_paid_on) || body.commission_paid_on>lisbonDay(new Date().toISOString()))) throw new CrmError("Indica uma data de recebimento válida até hoje.");
     if(serviceStatus==="completed"){
       const [service]=await rows<{service_type:string;details:string|null;finance_source:string|null;service_status:string}>(config,"crm_trip_services",
         new URLSearchParams({id:"eq."+body.id,trip_id:"eq."+body.trip_id,select:"service_type,details,finance_source,service_status"}));
@@ -58,6 +60,7 @@ export async function POST(request: NextRequest) {
     if (commission !== null && !method) throw new CrmError("Indica o método de comissão.");
     if (adjustment !== null && (sale === null || Math.round(sale * 100) + Math.round(adjustment * 100) < 0)) throw new CrmError("O ajuste exige um preço de venda e o resultado não pode ser negativo.");
     await rpc(config, "crm_save_service_finance", { p_id: body.id, p_trip_id: body.trip_id, p_version: body.version, p_data: {
+      ...(body.commission_paid_on ? {commission_paid_on:body.commission_paid_on} : {}),
       service_status: serviceStatus, sale_price: sale, net_cost: cost, service_commission: commission, service_adjustment: adjustment,
       finance_basis: basis, finance_quantity: quantity, finance_currency: currency || null, finance_source: source || null, commission_method: method,
     } });

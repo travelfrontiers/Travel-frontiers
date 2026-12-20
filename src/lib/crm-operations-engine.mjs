@@ -9,12 +9,12 @@ export function buildActions({today,now,payments,leads,proposals,trips,tasks,ser
  const activeLead=l=>l&&!l.archived_at&&!["won","lost"].includes(l.status);
  const tripMap=new Map(trips.map(t=>[t.id,t])),leadMap=new Map(leads.map(l=>[l.id,l])),serviceMap=new Map(services.map(s=>[s.id,s]));
  const output=[],monday=new Date(today+"T12:00:00Z").getUTCDay()===1;
- const url=(type,id,tab,taskId)=>"https://promo.travelfrontiers.pt/admin/crm?"+Object.entries({tf_action:type,tf_id:id,...(tab?{tf_tab:tab}:{}),...(taskId?{tf_task:taskId}:{})}).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(v)).join("&");
- const add=(kind,id,date,title,detail,priority,target,stage,extra={})=>output.push({key:kind+":"+id,kind,date,title,detail,priority,stage,target,url:url(target.type,target.id,target.tab,target.taskId),...extra});
+ const url=(type,id,tab,taskId,paymentId)=>"https://promo.travelfrontiers.pt/admin/crm?"+Object.entries({tf_action:type,tf_id:id,...(tab?{tf_tab:tab}:{}),...(paymentId?{tf_payment:paymentId}:{}),...(taskId?{tf_task:taskId}:{})}).map(([k,v])=>encodeURIComponent(k)+"="+encodeURIComponent(v)).join("&");
+ const add=(kind,id,date,title,detail,priority,target,stage,extra={})=>output.push({key:kind+":"+id,kind,date,title,detail,priority,stage,target,url:url(target.type,target.id,target.tab,target.taskId,target.paymentId),...extra});
  for(const p of payments){
    if(!liveTrip(tripMap.get(p.trip_id))||!dateValid(p.due_on)||p.amount_remaining==null||!Number.isFinite(Number(p.amount_remaining))||Number(p.amount_remaining)<=0)continue;
    const d=delta(p.due_on);if(!allPayments&&d>horizon)continue;
-   add("payment",p.id,p.due_on,tripTitle(tripMap.get(p.trip_id),clean(p.destination)),"Pagamento pendente: "+money(Number(p.amount_remaining),p.currency),d<=0?1:d<=2?2:3,{type:"trip",id:p.trip_id,tab:"payments"},d<0?"overdue":d===0?"today":"upcoming",{amount:Number(p.amount_remaining),currency:p.currency,days:d,notify:[7,2,1,0,-1].includes(d)||(monday&&d< -1)});
+   add("payment",p.id,p.due_on,tripTitle(tripMap.get(p.trip_id),clean(p.destination)),"Pagamento pendente: "+money(Number(p.amount_remaining),p.currency),d<=0?1:d<=2?2:3,{type:"trip",id:p.trip_id,tab:"payments",paymentId:p.id},d<0?"overdue":d===0?"today":"upcoming",{amount:Number(p.amount_remaining),currency:p.currency,days:d,notify:[7,2,1,0,-1].includes(d)||(monday&&d< -1)});
  }
  const scheduled=new Map();
  for(const l of leads){

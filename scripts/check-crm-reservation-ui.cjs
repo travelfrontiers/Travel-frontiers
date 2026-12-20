@@ -140,8 +140,10 @@ const clients = trip.client_ids.map((id, i) => ({
 const lead = {id:"l1",full_name:"Teste",destination:"Teste",status:"new",adults:2,
   email:null,children_ages:[],created_at:"2026-12-01",recent_proposals:[],active_proposals:[]};
 const requests = [];
+let rejectDocuments;
 global.fetch = async (url, options = {}) => {
   requests.push([url, options.method || "GET"]);
+  if(url.endsWith("/documents") && !rejectDocuments)return new Promise((_,reject)=>{rejectDocuments=reject;});
   if (url.includes("billing=1")) return Response.json({
     rows: clients.map(c => ({ id: c.id, name: c.full_name, paid: 50000, invoiced: 30000, pending: 20000, hasTaxId: true })),
     currency: "EUR", unassigned: 0, splitRevision: 1, total: 80000, financeVersion: summary.version,
@@ -158,7 +160,7 @@ global.fetch = async (url, options = {}) => {
     folders: [],
     trips: [{...trip,lead_id:"l2"}],
     clients,
-    leads: [lead,{...lead,id:"l2",full_name:"Com viagem"},{...lead,id:"l3",full_name:"Com proposta",recent_proposals:[{id:"p1",status:"expired"}]}],
+    leads: [lead,{...lead,id:"linked",full_name:"Com email",email_links:[{id:"mail"}]},{...lead,id:"l2",full_name:"Com viagem"},{...lead,id:"l3",full_name:"Com proposta",recent_proposals:[{id:"p1",status:"expired"}]}],
     documents: [],
     messages: [],
     history: [],
@@ -200,6 +202,13 @@ async function run() {
   });
   assert(sel('[aria-labelledby="crm-business-heading"]'));
   assert(sel('[aria-label="Agenda"]'));
+  assert(rejectDocuments, "The dashboard must render before documents arrive");
+  await React.act(async()=>rejectDocuments(new Error("offline")));
+  assert(!d.body.textContent.includes("Tudo em dia"));
+  assert(d.body.textContent.includes("Verificação de documentos indisponível"));
+  await click("Tentar novamente");
+  assert(!d.body.textContent.includes("Verificação de documentos indisponível"));
+  assert.equal(requests.filter(([url])=>url.endsWith("/leads")).length,1);
   assert.deepEqual(all('#crm-sidebar > button').map(b => b.textContent.trim()), [
     "Início", "Pedidos", "Viagens", "Clientes", "Financeiro", "Mais",
   ]);
@@ -217,7 +226,8 @@ async function run() {
   await click("Pedidos");
   assert.equal(all('[aria-label^="Apagar pedido de "]').length,1);
   assert(sel('[aria-label="Apagar pedido de Teste"]'));
-  assert.equal(all('[aria-label^="Arquivar pedido de "]').length,3);
+  assert.equal(all('[aria-label^="Arquivar pedido de "]').length,4);
+  assert(!sel('[aria-label="Apagar pedido de Com email"]'));
   let asked=false;
   w.confirm=(question)=>{asked=question.includes("Teste");return false;};
   await click("Apagar");
@@ -331,6 +341,27 @@ async function run() {
     requests.filter(([, method]) => method !== "GET"),
     [],
   );
+  const {PaymentSplit}=load(path.resolve("src/components/crm-payment-split"));
+  const plan={base:9000,deadline:"2027-01-03",extras:[{label:"eSIM",amount:1000}]};
+  const split_settings={currency:"EUR",revision:1,quotas:{a:10000},prices:{a:plan},receipts:{}};
+  const single={summary:{trip_id:"trip",version:2,status:"confirmed",traveler_id:"a",balance:110,payable_total:110,currency:"EUR",customer_net:0},
+    receipts:[],schedule:[],traveler_names:{a:"Teste"},traveler_count:1,split_settings};
+  let saved;
+  const save=async(_,init)=>{
+    saved=JSON.parse(init.body);
+    return Response.json({settings:{...split_settings,revision:2,quotas:saved.shares,prices:saved.prices}});
+  };
+  await React.act(async()=>root.render(React.createElement(PaymentSplit,{detail:single,authorizedFetch:save,busy:false})));
+  await click("Rever diferença · preços e extras");
+  const newBase=sel('input[inputmode=decimal]');
+  await React.act(async()=>{
+    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,"value").set.call(newBase,"100.00");
+    newBase.dispatchEvent(new w.Event("input",{bubbles:true}));
+  });
+  await click("Guardar preços");
+  assert.deepEqual(saved.prices.a,{...plan,base:10000});
+  assert.equal(saved.shares.a,11000);
+  console.log("Price corrections preserve extras and deadlines");
 }
 run()
   .catch((e) => {

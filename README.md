@@ -1,6 +1,6 @@
 ## Documentação do CRM
 
-- [Guia de utilização do CRM](GUIA_UTILIZADOR_CRM.md), atualizado em 20 de novembro de 2026.
+- [Guia de utilização do CRM](GUIA_UTILIZADOR_CRM.md), atualizado em 20 de dezembro de 2026.
 - [Configuração e manutenção](CRM_SETUP.md).
 - [Estado funcional e histórico de entregas](CRM_DELIVERY_STATUS.md).
 

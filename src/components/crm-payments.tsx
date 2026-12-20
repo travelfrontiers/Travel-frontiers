@@ -6,7 +6,7 @@ import styles from "./crm-studio-tool.module.css";
 import {useCallback,useEffectEvent,useEffect,useRef,useState,type FormEvent} from "react";
 import {addDays,lisbonDay} from "@/lib/crm-calendar";
 import {commissionRulesVersion,roundEuro,suggestTripCommission,tripPrices} from "@/lib/commission";
-import {formatMoney,formatFinanceDate,receiptKinds,receiptMethods,receiptParties,type FinanceDetail,type FinanceSummary,type PaymentSchedule,type Receipt} from "@/lib/crm-finance";
+import {hasPendingBalance,formatMoney,formatFinanceDate,receiptKinds,receiptMethods,receiptParties,type FinanceDetail,type FinanceSummary,type PaymentSchedule,type Receipt} from "@/lib/crm-finance";
 import {officeInput as input,officeButton as primary,officeSecondary as secondary,type AuthorizedFetch} from "@/lib/crm-office-types";
 import {TripCommissionCalculator} from "./commission-calculator";
 import type {TripFinanceTab} from "./crm-trip-tabs";
@@ -82,7 +82,7 @@ function FinanceOverview({authorizedFetch,onOpen,onReceipt}:{onReceipt?:(id:stri
     const text=tripLabel(trip).toLocaleLowerCase("pt-PT");
     if(!text.includes(query.trim().toLocaleLowerCase("pt-PT"))) return false;
     if(filter==="all")return true;
-    if(trip.archived_at||trip.status==="cancelled"||roundEuro(trip.balance??0)<=0)return false;
+    if(!hasPendingBalance(trip))return false;
     if(filter==="overdue")return trip.overdue_amount>0;
     if(filter==="upcoming")return trip.due_soon_amount>0;
     return true;
@@ -398,6 +398,9 @@ export function FinanceTrip({commissionDesk,account,authorizedFetch,tripId,theme
     <div hidden={!!account&&account.view!=="payments"&&account.view!=="commission"} className="space-y-3">
       <div hidden={section!=="payments"||!directEditor}>{account&&directEditor&&inlineEditor}</div>
       {error&&!inlineEditor&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {section==="payments" && scheduleFocus?.id && !pendingDates.some(item=>item.id===scheduleFocus.id) &&
+        <p role="status">{detail.schedule.some(item=>item.id===scheduleFocus.id)
+          ? "Esta prestação já não tem saldo em falta." : "A prestação deste aviso já não está disponível."}</p>}
       {message&&<p role="status" className="text-sm text-orange-800">{message}</p>}
     </div>
     {visitedBilling&&account&&<div hidden={!billing} className="mb-5">

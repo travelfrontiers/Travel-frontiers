@@ -62,7 +62,12 @@ export function formatMoney(value:number|null,currency:string) {
 }
 export const formatFinanceDate=(value:string)=>value.split("-").reverse().join("/");
 
+export function hasPendingBalance(row: FinanceSummary) {
+  return !row.archived_at && row.status !== "cancelled" && Math.round((row.balance ?? 0)*100)>0;
+}
+
 export type CommissionProduct = {
+  paid_on?: string | null;
   id: string; label: string; currency: string; amount: number | null; received: number;
 };
 export function commissionProducts(summary: FinanceSummary): CommissionProduct[] {

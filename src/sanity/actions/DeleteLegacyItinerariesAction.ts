@@ -25,7 +25,8 @@ export function DeleteLegacyItinerariesAction({ draft, published }: DocumentActi
                 if (!response.ok) throw new Error(result.error);
                 const retained = result.retainedFiles ? ` Ficheiros partilhados mantidos: ${result.retainedFiles}.` : "";
                 alert(`Roteiros apagados: ${result.documents}. Ficheiros apagados: ${result.files}.${retained}`);
-                window.location.assign("/admin/structure/roteiro");
+                // Sanity needs a full reload to discard the deleted selection.
+                window.location.assign(new URL("/admin/structure/roteiro",window.location.origin));
             } catch (error) {
                 alert(error instanceof Error ? error.message : "Não foi possível apagar os roteiros antigos.");
             } finally {

@@ -113,11 +113,11 @@ export function PaymentSplit({onSettings,detail:parent,authorizedFetch,onPay,sch
     </div>
     {feedback}
     {!saved&&<p className="text-sm">Preços individuais por definir. O total da reserva mantém-se inalterado.</p>}
-    <TravellerPrices key={revision+":"+ids.join(",")} ids={ids} name={name} money={money} total={total} saved={saved} plan={settings.prices} busy={editBlocked} onSave={pricesSave}/>
+    <TravellerPrices key={revision+":"+ids.join(",")} ids={ids} name={name} money={money} total={total} saved={saved} plan={settings.prices} review={!!(mismatch&&settings.prices)} busy={editBlocked} onSave={pricesSave}/>
 
     {staleSettings&&<p role="status" className="text-xs text-slate-500">A atualizar atribuições…</p>}
     {withoutDeadline!=null&&withoutDeadline>0&&<p className="text-xs text-orange-700">{money(withoutDeadline)} sem prazo</p>}
-    {mismatch && <div role="alert" className="rounded-lg border border-amber-500 px-3 py-2 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><span><strong>Quotas preservadas · diferença {money(total-quotaTotal)}</strong>{!sameTravelers&&" · Viajantes alterados"}</span><button className="underline font-semibold" type="button" disabled={editBlocked} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Rever diferença</button></div><p>Reserva {money(total)} · quotas {money(quotaTotal)}. Saldos individuais provisórios; nenhum valor foi redistribuído.</p></div>}
+    {mismatch && <div role="alert" className="rounded-lg border border-amber-500 px-3 py-2 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><span><strong>Quotas preservadas · diferença {money(total-quotaTotal)}</strong>{!sameTravelers&&" · Viajantes alterados"}</span>{!settings.prices && <button className="underline font-semibold" type="button" disabled={editBlocked} onClick={()=>setEdit({receipt:null,target:total,fields:asFields(quotas)})}>Rever diferença</button>}</div><p>Reserva {money(total)} · quotas {money(quotaTotal)}. Saldos individuais provisórios; nenhum valor foi redistribuído.</p></div>}
     {(pending>0||unallocated!==0) && <p className="text-sm font-semibold">{pending} movimento(s) por atribuir · Diferença entre recebido e atribuído: {money(unallocated)}. A coluna «Já pago» inclui os valores atribuídos.</p>}
     <div className="overflow-x-auto"><table className="w-full text-left text-sm tabular-nums">
       <thead><tr><th scope="col">Viajante</th>{["Quota","Já pago","Por pagar"].map(label=><th scope="col" key={label} className="p-2 text-right">{label}</th>)}<th scope="col" className="p-2 text-right">Ação</th></tr></thead>

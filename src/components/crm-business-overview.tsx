@@ -4,7 +4,7 @@ import {roundEuro} from "@/lib/commission";
 import { useState } from "react";
 import { ArrowUpRight, ChevronRight, TrendingUp } from "lucide-react";
 import { businessMonths, businessRange, summarizeBusiness, type BusinessData, type BusinessPeriod } from "@/lib/crm-business";
-import { formatFinanceDate, formatMoney, type FinanceSummary } from "@/lib/crm-finance";
+import { hasPendingBalance, formatFinanceDate, formatMoney, type FinanceSummary } from "@/lib/crm-finance";
 
 type Props = {
   today: string;
@@ -23,6 +23,7 @@ const periods: { key: BusinessPeriod; label: string }[] = [
   { key: "previous", label: "Mês anterior" },
   { key: "year", label: "Este ano" },
   { key: "all", label: "Desde o início" },
+  { key: "history", label: "Histórico completo" },
 ];
 const zero = () => formatMoney(0, "EUR");
 
@@ -38,7 +39,7 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
   const [expanded, setExpanded] = useState(false);
   const [currentMonth, previousMonth] = businessMonths(today);
   const range = businessRange(period, today);
-  const label = period === "all" ? "Todo o histórico registado"
+  const label = period === "all" ? "Desde setembro de 2026" : period === "history" ? "Todo o histórico registado"
     : period === "year" ? today.slice(0, 4)
     : monthLabel(period === "previous" ? previousMonth : currentMonth);
   const summary = data ? summarizeBusiness(finance, data, range) : null;
@@ -46,7 +47,7 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
     ? summarizeBusiness(finance, data, {from: previousMonth + "-01", through: previousMonth + today.slice(7)}) : null;
   const sold = summary?.sold ?? [];
   const customerBalances = new Map<string,number>();
-  for (const row of finance) if(row.status!=="cancelled"){
+  for (const row of finance) if(hasPendingBalance(row)){
     customerBalances.set(row.currency,(customerBalances.get(row.currency)??0)+Math.max(0,row.balance??0));
   }
   for(const [currency,value] of customerBalances)customerBalances.set(currency,Math.round(roundEuro(value)*100));
@@ -84,6 +85,7 @@ export default function CrmBusinessOverview({ today, finance, data, loading, onO
             <p className="text-xs font-semibold">Comissão recebida</p>
             <p className="mt-1 break-words text-lg font-bold tabular-nums sm:text-xl"><Amount values={summary.received}/></p>
             <p className="mt-1 text-xs text-slate-600">{summary.received ? "Recebimentos do período, líquidos de devoluções" : "Movimentos indisponíveis"}</p>
+            {summary.undatedInsurance.size>0 && <p className="text-xs text-amber-800">Seguros recebidos sem data (fora do total) · <Amount values={summary.undatedInsurance}/></p>}
           </div>
           <div className="min-w-0 rounded-xl bg-slate-50 p-2.5 sm:p-3">
             <p className="text-xs font-semibold">Pagamentos pendentes</p>

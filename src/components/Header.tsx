@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, X, Globe } from "lucide-react";
@@ -45,7 +46,7 @@ export default function Header({ lang, alternatePaths }: HeaderProps) {
                 {/* Logo - Official Image + Brand name */}
                 <Link href="https://www.travelfrontiers.pt/" className="flex items-center gap-2 sm:gap-3 group">
                     <div className="relative w-9 h-9 sm:w-12 sm:h-12 shrink-0 group-hover:scale-105 transition-transform duration-300">
-                        <img
+                        <Image width={48} height={48} unoptimized
                             src="/logo.png"
                             alt="Travel Frontiers Logo"
                             className="w-full h-full object-contain filter drop-shadow-sm"

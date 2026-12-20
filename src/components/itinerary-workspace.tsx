@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useClient } from "sanity";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -97,8 +98,8 @@ function StandaloneHome() {
                             href={itineraryWorkspaceUrl({type:"document",id:doc.id})}>{doc.title}</a></li>)}
                     </ul>}
                 <div className="mt-4 flex flex-wrap gap-3 text-sm underline">
-                    <a href="/admin/structure/roteiro">Todos os documentos</a>
-                    <a href="/admin/crm">Abrir CRM</a>
+                    <Link prefetch={false} href="/admin/structure/roteiro">Todos os documentos</Link>
+                    <Link prefetch={false} href="/admin/crm">Abrir CRM</Link>
                 </div>
             </section>
         </div>

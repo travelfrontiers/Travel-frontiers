@@ -3,6 +3,7 @@ import { insuranceCommission } from "./crm-insurance";
 export const serviceStatusLabels = { unspecified: "Por definir", quoted: "Orçamentado", confirmed: "Confirmado", completed: "Concluído", cancelled: "Cancelado" } as const;
 export const commissionMethodLabels = { included: "Comissão incluída", markup: "Markup sobre o custo", fixed: "Montante fixo", unknown: "Por confirmar" } as const;
 export type ServiceFinance = {
+  commission_paid_on?: string | null;
   service_status: keyof typeof serviceStatusLabels;
   finance_version: number;
   sale_price: number | null;

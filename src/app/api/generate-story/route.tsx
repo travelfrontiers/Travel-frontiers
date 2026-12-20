@@ -73,7 +73,9 @@ export async function POST(request: NextRequest) {
                 >
                     {/* Background Image - Direct URL */}
                     {imageUrl && (
-                        <img
+                        // ImageResponse renders raw elements to PNG outside the browser.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img alt=""
                             src={imageUrl}
                             width="1080"
                             height="1920"

@@ -68,7 +68,6 @@ export async function chooseDriveFiles(
   const view = new api.DocsView(api.ViewId.DOCS).setIncludeFolders(true)
     .setMode(api.DocsViewMode.LIST).setMimeTypes(mimeTypes.join(","));
   return new Promise<{ ids: string[]; token: string } | null>((resolve, reject) => {
-    let dialog: PickerDialog | undefined;
     function close() {
       signal.removeEventListener("abort", abort);
       dialog?.dispose();
@@ -94,7 +93,7 @@ export async function chooseDriveFiles(
         }
       });
     if (multiple) builder.enableFeature(api.Feature.MULTISELECT_ENABLED);
-    dialog = builder.build();
+    const dialog = builder.build();
     signal.addEventListener("abort", abort, { once: true });
     try { dialog.setVisible(true); }
     catch (error) { close(); reject(error); }
