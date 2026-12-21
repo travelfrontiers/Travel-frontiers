@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import type { AuthorizedFetch } from "@/lib/crm-office-types";
-import CrmIphoneWidgetSetup from "./crm-iphone-widget-setup";
 
 const partners = [
   { name: "Airmet", url: "https://intranet.airmet.pt/panel/" },
@@ -60,6 +59,5 @@ export default function CrmHeaderShortcuts({ authorizedFetch, connected }: { aut
     </button>
     <span role="status" className={error ? "w-full text-sm text-red-700" : "sr-only"}>{error || (copied ? "IBAN copiado." : "")}</span>
     {copied && <span className="text-sm font-medium text-orange-800" aria-hidden="true">IBAN copiado</span>}
-    {connected && <CrmIphoneWidgetSetup authorizedFetch={authorizedFetch} />}
   </div>;
 }

@@ -38,6 +38,7 @@ import CrmTripList from "./crm-trip-list";
 import { tripNextAction, type TripQuickAction } from "@/lib/crm-trip-next-action";
 import CrmTripBoard from "./crm-trip-board";
 import CrmHeaderShortcuts from "./crm-header-shortcuts";
+import CrmIphoneWidgetSetup from "./crm-iphone-widget-setup";
 import CrmCommissionDialog, { TripCommissionSummary, type CommissionRequest } from "./crm-commission-dialog";
 import CrmCommissionWorkspace, { hasOpenCommission, type CommissionSort, type CommissionView } from "./crm-commission-workspace";
 import tripStyles from "./crm-trip-tabs.module.css";
@@ -1394,6 +1395,7 @@ export default function CrmStudioTool() {
     <main data-theme={theme} className={`${styles.root} ${styles.shell} min-h-screen bg-slate-50 text-slate-900`}>
         <CrmWorkspaceNavigation view={view} ready={Boolean(token)&&!loading}
           links={<CrmHeaderShortcuts authorizedFetch={authorizedFetch} connected={Boolean(token)} />}
+          moreTools={token ? <CrmIphoneWidgetSetup authorizedFetch={authorizedFetch} /> : null}
           search={searchWorkspace}
           onResult={item=>{
             if(item.type==="lead")goToView("pipeline");

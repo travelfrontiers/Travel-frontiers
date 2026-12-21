@@ -49,6 +49,7 @@ export default function CrmWorkspaceNavigation({
   onCreate,
   onNavigate,
   links,
+  moreTools,
   children,
 }: {
   view: CrmView;
@@ -58,6 +59,7 @@ export default function CrmWorkspaceNavigation({
   onCreate: (action: string) => void;
   onNavigate: (view: CrmView) => void;
   links: ReactNode;
+  moreTools?: ReactNode;
   children?: ReactNode;
 }) {
   const [compact, setCompact] = useState(false);
@@ -380,6 +382,7 @@ export default function CrmWorkspaceNavigation({
               {label}
             </button>
           ))}
+          {panel === "more" && moreTools}
           {children}
         </div>
         <div className={styles.resize}>
