@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { supabaseAdminConfig } from "@/lib/crm-api";
+import { isAuthorizedStudioUser, supabaseAdminConfig } from "@/lib/crm-api";
 import { privateJson, rows } from "@/lib/crm-office-api";
 import { addDays, lisbonDay } from "@/lib/crm-calendar";
 import { bookingAlerts } from "@/lib/crm-trip-alerts";
@@ -19,6 +19,18 @@ function widgetAuthorized(request: Request) {
   const supplied = request.headers.get("authorization")?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
   return !!configured && /^[0-9a-f]{64}$/.test(configured) && !!supplied &&
     timingSafeEqual(Buffer.from(configured, "hex"), Buffer.from(supplied, "hex"));
+}
+
+// Only the existing CRM account can pair a device. A widget key cannot pair another device.
+export async function POST(request: Request) {
+  if (widgetAuthorized(request) || !await isAuthorizedStudioUser(request)) {
+    return privateJson({ error: "Acesso não autorizado." }, 401);
+  }
+  const token = process.env.CRM_IPHONE_WIDGET_TOKEN;
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) {
+    return privateJson({ error: "A ligação ao widget ainda não está ativa." }, 503);
+  }
+  return privateJson({ token });
 }
 
 export async function GET(request: Request) {

@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, "..");
 const fixed = "2027-07-14T23:15:00Z"; // 15 July in Lisbon.
 class Clock extends Date { constructor(...args) { super(...(args.length ? args : [fixed])); } }
 const key = "a".repeat(64), env = {};
-let calls = [], upstreamFailure = false;
+let calls = [], upstreamFailure = false, studioAuthorized = false;
 const f = (id, due, departure, status = null) => ({
   id, due_at: due, source_service_id: id,
   crm_trips: { id: "ignored", status: "confirmed", archived_at: null },
@@ -33,7 +33,7 @@ function load(file) {
   }).outputText;
   const mod = {exports:{}};
   const resolve = name => name === "next/server" ? {NextResponse: {json: (body, options) => Response.json(body, options)}} :
-    name === "@/lib/crm-api" ? {supabaseAdminConfig: () => ({url:"https://stub.invalid",headers:{apikey:"fake"}})} :
+    name === "@/lib/crm-api" ? {isAuthorizedStudioUser: async () => studioAuthorized, supabaseAdminConfig: () => ({url:"https://stub.invalid",headers:{apikey:"fake"}})} :
     name.startsWith("@/") ? load("src/" + name.slice(2) + ".ts") :
     name.startsWith("./") ? load(path.join(path.dirname(file), name + ".ts")) : require(name);
   new Function("require","module","exports","Date","process","fetch",source)(resolve,mod,mod.exports,Clock,{env},fakeFetch);
@@ -43,9 +43,18 @@ async function main() {
   const {GET, POST} = load("src/app/api/crm/iphone-widget/route.ts");
   const request = (token, suffix = "") => new Request("https://stub.invalid/api/crm/iphone-widget" + suffix,
     {headers:token ? {Authorization:"Bearer " + token} : {}});
-  assert.equal(POST, undefined);
+  assert.equal((await POST(request(null))).status, 401);
+  studioAuthorized = true;
+  assert.equal((await POST(request("studio"))).status, 503);
   assert.equal((await GET(request(key))).status, 401);
   env.CRM_IPHONE_WIDGET_TOKEN = key;
+  assert.equal((await POST(request(key))).status, 401);
+  const pairing = await POST(request("studio"));
+  assert.equal(pairing.status, 200);
+  assert.equal(pairing.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(await pairing.json(), { token: key });
+  studioAuthorized = false;
+  assert.equal((await POST(request("studio"))).status, 401);
   for (const q of [request(null, "?token=" + key), request("b".repeat(64)), request("a".repeat(63))]) {
     assert.equal((await GET(q)).status, 401);
   }
