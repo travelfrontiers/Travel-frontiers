@@ -153,19 +153,19 @@ const translations = {
             promotions: 'Promotions'
         },
         hero: {
-            title: 'Personalized Travel Consultant | Worldwide Trips',
-            subtitle: "I plan tailor-made trips worldwide, with a special focus on Asia. Tell me where you want to go and what you want to spend.",
-            cta: 'Get Quote',
+            title: 'Tailor-made trips to Asia and beyond',
+            subtitle: "Tell me where you’d like to go, when you can travel and your budget. I’ll plan a trip around you.",
+            cta: 'Request a quote',
             stats: {
                 experience: '15 years of experience',
-                countries: '+40 countries visited',
-                subtitle1: 'Traveling the world',
+                countries: 'Over 40 countries visited',
+                subtitle1: 'Travelling the world',
                 subtitle2: 'On all continents'
             }
         },
         about: {
             title: 'About Tiago Ferreira',
-            description: 'Passionate about exploring the world, I have been traveling for 15 years and have explored over 40 countries, with special knowledge of Asia, Europe, and North Africa. With experience planning everything from great adventures to relaxing family vacations, I am dedicated to creating proposals that balance price and quality. Every trip I design is inspired by the desire to share authentic experiences, providing close support to each client so that their next journey is as memorable as my passion for traveling.',
+            description: 'I’m Tiago Ferreira. Over 15 years of travel, I’ve visited more than 40 countries, with a particular interest in Asia, Europe and North Africa. I use that experience to help you choose where to stay, how to get around and where to spend a little extra. I’ll also be there to help during your trip.',
             achievements: {
                 global: 'Global Experience',
                 certified: 'Certified Consultant',
@@ -247,9 +247,9 @@ const translations = {
         contact: {
             title: 'Start Your Next Adventure',
             subtitle: 'Request your personalized quote and let us plan the trip of your dreams',
-            cta: 'Contact Now',
+            cta: 'Request a quote',
             form: {
-                title: 'Request Personalized Quote',
+                title: 'Request a personalised quote',
                 subtitle: 'Click the button below to be redirected to our specialized quote request form.',
                 ready: 'Ready for the adventure?',
                 description: 'Fill in the form and we’ll reply by email within 24 hours.',
@@ -257,7 +257,7 @@ const translations = {
             },
             whyChoose: {
                 title: 'Why Choose Travel Frontiers?',
-                experience: 'Real travel experience in +40 countries',
+                experience: 'First-hand knowledge of over 40 countries',
                 planning: '100% personalized planning',
                 support: 'Support throughout the entire trip',
                 satisfaction: '100% satisfied clients'
@@ -294,28 +294,28 @@ const translations = {
             promotions: 'Promotions'
         },
         hero: {
-            title: 'Consultant en Voyages Personnalisés | Voyages Mondiaux',
-            subtitle: "Je prépare des voyages sur mesure dans le monde entier, avec une spécialité en Asie. Parlez-moi de votre destination et de votre budget.",
-            cta: 'Demander un Devis',
+            title: 'Voyages sur mesure en Asie et ailleurs',
+            subtitle: "Parlez-moi de vos envies, de vos dates et de votre budget. Je préparerai un itinéraire à votre rythme.",
+            cta: 'Demander un devis',
             stats: {
                 experience: '15 ans d\'expérience',
-                countries: '+40 pays visités',
-                subtitle1: 'Voyageant dans le monde',
+                countries: 'Plus de 40 pays visités',
+                subtitle1: 'À parcourir le monde',
                 subtitle2: 'Sur tous les continents'
             }
         },
         about: {
             title: 'À propos de Tiago Ferreira',
-            description: 'Passionné par la découverte du monde, je voyage depuis 15 ans et j\'ai exploré plus de 40 pays, avec une connaissance particulière de l\'Asie, de l\'Europe et de l\'Afrique du Nord. Fort d\'une expérience dans la planification de grandes aventures comme de vacances relaxantes en famille, je m\'engage à créer des propositions équilibrant prix et qualité. Chaque voyage que je conçois est inspiré par le désir de partager des expériences authentiques, accompagnant de près chaque client pour que son prochain périple soit aussi mémorable que ma passion du voyage.',
+            description: 'Je m’appelle Tiago Ferreira. En 15 ans de voyages, j’ai découvert plus de 40 pays, notamment en Asie, en Europe et en Afrique du Nord. Je vous aide à choisir vos étapes, vos hébergements et vos moyens de transport en fonction de votre budget. Je reste à vos côtés pendant votre séjour.',
             achievements: {
-                global: 'Expérience Globale',
-                certified: 'Consultant Certifié',
-                passion: 'Passion pour les Voyages',
-                trips: 'Voyages Planifiés'
+                global: 'Expérience internationale',
+                certified: 'Conseiller certifié',
+                passion: 'Passion pour les voyages',
+                trips: 'Voyages organisés'
             }
         },
         services: {
-            title: 'Nos Services',
+            title: 'Nos services',
             subtitle: 'Expériences uniques adaptées à vos besoins',
             cta: {
                 title: 'Prêt pour votre prochaine aventure?',
@@ -352,7 +352,7 @@ const translations = {
         },
         // NOVA SECÇÃO EQUIPA EM FR
         team: {
-            title: 'Notre Équipe',
+            title: 'Notre équipe',
             name: 'Jéssica Ferreira',
             role: 'Consultante de Voyage',
             ctaTitle: 'Voulez-vous rejoindre notre équipe?',
@@ -360,10 +360,10 @@ const translations = {
             ctaBtn: 'Plus d\'infos'
         },
         testimonials: {
-            title: 'Témoignages Clients',
+            title: 'Avis de voyageurs',
             subtitle: 'Ce qu\'ils disent de nous',
             stats: {
-                trips: 'Voyages Planifiés',
+                trips: 'Voyages organisés',
                 countries: 'Pays Visités',
                 experience: 'Années d\'Expérience'
             },
@@ -386,27 +386,27 @@ const translations = {
             ]
         },
         contact: {
-            title: 'Commencez Votre Prochaine Aventure',
+            title: 'Préparons votre prochain voyage',
             subtitle: 'Demandez votre devis personnalisé et laissez-nous planifier le voyage de vos rêves',
-            cta: 'Contactez Maintenant',
+            cta: 'Demander un devis',
             form: {
-                title: 'Demander un Devis Personnalisé',
+                title: 'Demander un devis personnalisé',
                 subtitle: 'Cliquez sur le bouton ci-dessous pour être redirigé vers notre formulaire spécialisé de demande de devis.',
                 ready: 'Prêt pour l\'aventure?',
                 description: 'Remplissez le formulaire et nous vous répondrons par e-mail sous 24 heures.',
                 redirect: 'Vous serez redirigé vers un formulaire sécurisé'
             },
             whyChoose: {
-                title: 'Pourquoi Choisir Travel Frontiers?',
-                experience: 'Expérience de voyage réelle dans +40 pays',
+                title: 'Pourquoi choisir Travel Frontiers ?',
+                experience: 'Expérience de terrain dans plus de 40 pays',
                 planning: 'Planification 100% personnalisée',
                 support: 'Accompagnement pendant tout le voyage',
                 satisfaction: 'Clients 100% satisfaits'
             },
             otherMethods: {
-                title: 'Autres Méthodes de Contact',
+                title: 'Autres moyens de contact',
                 email: 'Email',
-                Instagram: 'Suis-moi',
+                Instagram: 'Suivez-moi',
                 location: 'Localisation'
             }
         },
