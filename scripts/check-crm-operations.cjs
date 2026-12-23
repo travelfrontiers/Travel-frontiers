@@ -3,7 +3,7 @@ const ts = require("typescript");
 const fs = require("node:fs");
 const base=require("node:path").resolve(__dirname, "..") + "/";
 const modules = new Map();
-let calls=[], mails=0, lastMail, authorized=true, reply={ok:true,status:200,data:{}};
+let calls=[], mails=0, lastMail, mailFails=false, authorized=true, reply={ok:true,status:200,data:{}};
 const renewalMails=[];
 const env={SUPABASE_SECRET_KEY:"synthetic-only",CRM_SMTP_HOST:"example.invalid",CRM_SMTP_USER:"synthetic@example.invalid",CRM_SMTP_PASSWORD:"synthetic",CRM_NOTIFICATION_TO:"synthetic@example.invalid",CRON_SECRET:"synthetic-cron",VERCEL_ENV:"production"};
 function load(path){
@@ -14,7 +14,7 @@ function load(path){
  const req=(name)=>{
   if(name==="next/server")return {NextResponse:{json:(data,options={})=>({status:options.status||200,body:data,headers:options.headers})}};
   if(name==="@/lib/crm-api")return {isAuthorizedStudioUser:async()=>authorized,supabaseAdminConfig:()=>({url:"https://db.example.invalid",headers:{apikey:"synthetic"}})};
-  if(name==="nodemailer")return {createTransport:()=>({sendMail:async(mail)=>{mails++;lastMail=mail;}})};
+  if(name==="nodemailer")return {createTransport:()=>({sendMail:async(mail)=>{mails++;lastMail=mail;if(mailFails)throw Error("synthetic SMTP failure");}})};
   if(name==="@/lib/crm-mailbox")return {smtpTransport:()=>({user:"sender@example.invalid",smtp:{
    sendMail:async(mail)=>{renewalMails.push(mail);return {accepted:[mail.to],rejected:[]};},close(){},
   }})};
@@ -295,6 +295,36 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  result=await form.POST(request(lead,{"x-forwarded-for":"192.0.2.1"}));assert.equal(result.status,429);assert.equal(mails,0);assert.ok(calls[0].url.endsWith("/rpc/crm_submit_public_request"));const payload=JSON.parse(calls[0].init.body);assert.equal(payload.p_lead.travel_period,lead.travel_period);assert.match(payload.p_client_hash,/^[a-f0-9]{64}$/);assert.ok(!calls[0].init.body.includes("192.0.2.1"));
  reply={ok:true,status:200,data:{duplicate:true}};result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(mails,0);
  reply={ok:true,status:200,data:{duplicate:false}};result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(mails,1);assert.match(lastMail.text,/Período aproximado: Segunda quinzena de abril/);
+ // The existing private operations bot receives a single generic alert per accepted, new web request.
+ env.CRM_OPERATIONS_BOT_TOKEN="123:synthetic_token";
+ env.CRM_OPERATIONS_CHAT_ID="12345";
+ let telegramMode="ok", duplicate=false, telegramCount=0;
+ const alerts=[];
+ reply=async(url,init)=>{
+   if(url.includes("/rpc/crm_submit_public_request"))return {ok:true,status:200,json:async()=>({duplicate})};
+   assert.equal(url,"https://api.telegram.org/bot123:synthetic_token/sendMessage");
+   assert.equal(init.method,"POST");
+   telegramCount++;alerts.push(JSON.parse(init.body));
+   if(telegramMode==="timeout")throw Error("synthetic transport timeout");
+   return {ok:telegramMode==="ok",status:telegramMode==="ok"?200:429,json:async()=>({ok:telegramMode==="ok"})};
+ };
+ const before=mails;
+ calls=[];result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(result.body.notificationPending,false);
+ assert.equal(telegramCount,1);assert.equal(mails,before+1);
+ assert.equal(alerts[0].chat_id,"12345");assert.match(alerts[0].text,/Novo pedido de viagem/);
+ assert.match(alerts[0].text,/https:\/\/promo\.travelfrontiers\.pt\/admin\/crm/);
+ assert.doesNotMatch(alerts[0].text,/Synthetic Test|synthetic@example\.invalid|Segunda quinzena/);
+ assert.equal(alerts[0].link_preview_options.is_disabled,true);
+ assert.equal(calls.length,2);
+ duplicate=true;result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(telegramCount,1);
+ duplicate=false;result=await form.POST(request({...lead,website:"honeypot"}));assert.equal(result.status,200);assert.equal(telegramCount,1);
+ telegramMode="timeout";result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(result.body.notificationPending,false);assert.equal(telegramCount,2);assert.equal(mails,before+2);
+ telegramMode="ok";mailFails=true;result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(result.body.notificationPending,false);assert.equal(telegramCount,3);
+ telegramMode="rejected";result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(result.body.notificationPending,true);assert.equal(telegramCount,4);
+ mailFails=false;telegramMode="ok";const savedHost=env.CRM_SMTP_HOST;delete env.CRM_SMTP_HOST;
+ result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(result.body.notificationPending,false);assert.equal(telegramCount,5);
+ env.CRM_SMTP_HOST=savedHost;delete env.CRM_OPERATIONS_BOT_TOKEN;delete env.CRM_OPERATIONS_CHAT_ID;
+ console.log("New lead alerts: post-insert only, deduplicated, private chat, no personal data, independent email fallback.");
  reply={ok:true,status:200,data:{duplicate:true}};
  const today=lisbonDay();
  const later=lisbonDay(new Date(Date.now()+3*86400000));

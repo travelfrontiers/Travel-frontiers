@@ -19,6 +19,36 @@ function validDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+// Alerts go only to the same private chat already configured for CRM operations.
+// No visitor-controlled contact details or links are copied into Telegram.
+async function notifyNewRequestTelegram(): Promise<boolean> {
+  const token = (process.env.CRM_OPERATIONS_BOT_TOKEN || process.env.CRM_TELEGRAM_BOT_TOKEN)?.trim();
+  const chat = (process.env.CRM_OPERATIONS_CHAT_ID || process.env.CRM_TELEGRAM_CHAT_ID)?.trim();
+  if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token) || !chat || !/^[1-9]\d{0,15}$/.test(chat)) {
+    console.error("New lead stored but CRM Telegram notification is not configured");
+    return false;
+  }
+  try {
+    const response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chat,
+        text: "🔔 Travel Frontiers · Novo pedido de viagem\n\nRecebeste um novo pedido pelo formulário do site. Consulta Pedidos no CRM:\nhttps://promo.travelfrontiers.pt/admin/crm",
+        link_preview_options: { is_disabled: true },
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await response.json().catch(() => ({})) as { ok?: boolean };
+    if (response.ok && data.ok === true) return true;
+    console.error("New lead stored but Telegram did not confirm delivery", response.status);
+  } catch {
+    // Do not log exceptions that might contain the bot token; no duplicate send after ambiguous timeouts.
+    console.error("New lead stored but Telegram delivery could not be confirmed");
+  }
+  return false;
+}
+
 export async function POST(request: NextRequest) {
   let body: Record<string, unknown>;
   try {
@@ -114,13 +144,15 @@ export async function POST(request: NextRequest) {
     }
     const result = await response.json() as { duplicate?: boolean };
     if (result.duplicate) return NextResponse.json({ ok: true, duplicate: true });
+    // Start the Telegram notification immediately after the insert, independently of SMTP.
+    const telegram = notifyNewRequestTelegram();
     const smtpHost = process.env.CRM_SMTP_HOST;
     const smtpUser = process.env.CRM_SMTP_USER;
     const smtpPassword = process.env.CRM_SMTP_PASSWORD;
     const notificationTo = process.env.CRM_NOTIFICATION_TO;
     if (!smtpHost || !smtpUser || !smtpPassword || !notificationTo) {
       console.error("Lead stored but CRM SMTP notification is not configured");
-      return NextResponse.json({ ok: true, notificationPending: true });
+      return NextResponse.json({ ok: true, notificationPending: !await telegram });
     }
 
     try {
@@ -155,10 +187,11 @@ export async function POST(request: NextRequest) {
         text: lines,
       });
     } catch (mailError) {
-      console.error("Lead stored but SMTP notification failed", mailError);
+      console.error("Lead stored but SMTP notification failed", (mailError as { code?: string })?.code || "smtp");
       // The lead is safely stored; don't encourage the visitor to resubmit and create a duplicate.
-      return NextResponse.json({ ok: true, notificationPending: true });
+      return NextResponse.json({ ok: true, notificationPending: !await telegram });
     }
+    await telegram;
     return NextResponse.json({ ok: true, notificationPending: false });
   } catch (error) {
     console.error("Supabase request failed", error);

@@ -19,6 +19,7 @@ Para registar o **GBN** numa viagem existente, abre **Viagens → ficha da viage
 - Se uma secção estiver indisponível, usa **Tentar novamente** junto do aviso. As outras secções continuam acessíveis.
 
 - Abre **Novos pedidos** para ver os contactos que chegaram pelo formulário.
+- Cada novo pedido aceite pelo formulário do site desencadeia uma notificação imediata no bot de operações do Telegram, sem dados pessoais do cliente. O aviso por email mantém-se como canal independente; pedidos duplicados ou rejeitados não geram avisos.
 - Consulta **À espera do cliente** e a agenda dos próximos 14 dias para decidir quem contactar.
 - Revê **Tarefas atrasadas**, **Documentos a verificar** e **Pagamentos a acompanhar**. Os cartões levam-te às fichas ou às listas respetivas.
 
