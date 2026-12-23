@@ -34,7 +34,7 @@ test("server verifies uploaded immutable PDF, manifest, and source; email contai
  restMock=async(_,table,q,opts)=>{if(table==="crm_trips")return [travel];if(table==="crm_drive_files")return [doc];if(opts?.method==="PATCH"){marked=true;return;}return [row];};
  fetchMock=async(url)=>{assert.equal(url,origin+"/storage/v1/object/authenticated/crm-travel-document-shares/"+shareId+".pdf");return new Response(bytes);};
  const shares=await share.verifySharesForEmail(config,id,op,manifest());assert.equal(shares.length,1);assert.equal(marked,true);
- const rendered=await share.renderTravelShares(shares,"pt");assert.match(rendered.html,/cid:tf-travel-/);assert.match(rendered.html,/Abrir documento/);assert.match(rendered.html,/wa\.me/);assert.match(rendered.text,/https:\/\/promo\.travelfrontiers\.pt\/api\/travel-document\//);
+ const rendered=await share.renderTravelShares(shares,"pt");assert.match(rendered.html,/cid:tf-travel-/);assert.match(rendered.html,/Abrir documento/);assert.match(rendered.contactHtml,/wa\.me/);assert.match(rendered.text,/https:\/\/promo\.travelfrontiers\.pt\/api\/travel-document\//);
  assert.equal(rendered.attachments.length,1);assert.equal(rendered.attachments[0].contentType,"image/png");assert.equal(rendered.attachments[0].content.subarray(0,8).toString("hex"),"89504e470d0a1a0a");
  fetchMock=async()=>new Response("%PDF-1.7 altered");await assert.rejects(share.verifySharesForEmail(config,id,op,manifest()),/não coincide/);
  const broken=manifest();broken.append("summary_document",JSON.stringify({id:shareId,token}));assert.throws(()=>share.parseShareManifest(broken.getAll("summary_document")),/repetidos/);
@@ -60,4 +60,29 @@ test("revocation patches only the requested trip share; cleanup deletes temporar
  restMock=async(_,table,q,opts)=>{if(opts){purged=true;assert.ok(JSON.parse(opts.body).purged_at);return;}assert.equal(q.purged_at,"is.null");return [{id:shareId}];};
  fetchMock=async(url,opts)=>{assert.equal(url,origin+"/storage/v1/object/crm-travel-document-shares");assert.deepEqual(JSON.parse(opts.body),{prefixes:[shareId+".pdf"]});return Response.json([]);};
  assert.equal(await share.cleanupTravelShares(config),1);assert.equal(purged,true);
+});
+
+test("travel email: document cards precede the contact paragraph, farewell, and signature in every language",async()=>{
+ const sig=load("src/lib/crm-email-signature.ts",{},{"./crm-precontract-documents":{}});
+ for(const lang of ["pt","en","fr"]){
+   const draft=summary.buildTravelSummary(lang,{destino:"Demo",periodo:"01/01/2027",referencia:"DEMO"},[]);
+   const rendered=await share.renderTravelShares([{row,url:"https://promo.travelfrontiers.pt/api/travel-document/"+token}],lang);
+   const email=sig.formatCrmEmail(draft.body,lang,null,"demo-signature",null,rendered);
+   const contact={pt:"Se tiveres dúvidas",en:"If you have any questions",fr:"Si tu as des questions"}[lang];
+   const signoff={pt:"Um abraço",en:"Best wishes",fr:"À bientôt"}[lang];
+   for(const body of [email.html,email.text]){
+     const doc=body.indexOf("https://promo.travelfrontiers.pt/api/travel-document/");
+     assert.ok(doc>body.indexOf("Demo")&&doc<body.indexOf(contact),lang+" documents before contact");
+     assert.ok(body.indexOf(contact)<body.indexOf("https://wa.me/")&&body.indexOf("https://wa.me/")<body.indexOf(signoff),lang+" WhatsApp before farewell");
+     assert.equal((body.match(new RegExp(contact,"g"))||[]).length,1);
+   }
+   assert.ok(email.html.indexOf(signoff)<email.html.indexOf("cid:demo-signature"));
+ }
+ const custom=sig.formatCrmEmail("Informação adicional.\n\nCumprimentos,\nTiago Ferreira","pt",null,"sig",null,await share.renderTravelShares([{row,url:"https://promo.travelfrontiers.pt/api/travel-document/"+token}],"pt"));
+ assert.match(custom.text,/Informação adicional\.[\s\S]*Documentos da viagem[\s\S]*Cumprimentos/);
+ const plain=sig.formatCrmEmail("Texto normal","pt",null,"sig");
+ assert.doesNotMatch(plain.html,/WhatsApp|Documentos da viagem/);
+ const noDocs=sig.formatCrmEmail(summary.buildTravelSummary("pt",{},[]).body,"pt",null,"sig",null,await share.renderTravelShares([],"pt"));
+ assert.doesNotMatch(noDocs.html,/Documentos da viagem/);
+ assert.ok(noDocs.text.indexOf("https://wa.me/")<noDocs.text.indexOf("Um abraço"));
 });

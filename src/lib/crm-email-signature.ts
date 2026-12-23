@@ -46,7 +46,29 @@ export function quoteBodyWithLinks(body: string, language: EmailLanguage) {
 const escapes: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, character => escapes[character]);
 
-export function formatCrmEmail(body: string, language: EmailLanguage, links: QuoteDocumentLinks | null, signatureCid: string, precontractGroups?: PrecontractDocumentGroups | null) {
+type TravelEmailContent = { text: string; html: string; contactText: string; contactHtml: string };
+const bodyHtml = (body: string) => escapeHtml(body).replace(/\r\n|\r|\n/g, "<br>");
+const bodyBlock = (body: string) => '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55">'+bodyHtml(body)+'</div>';
+
+// The operator's draft stays editable. Insert the document cards before the
+// contact paragraph; a custom closing still remains after the cards.
+function travelEmailBody(body: string, language: EmailLanguage, content: TravelEmailContent) {
+  const paragraphs = body.replace(/\r\n|\r/g,"\n").split(/\n[ \t]*\n/);
+  const contactPattern = {pt:/^se tiveres dúvidas(?:\b|[ ,])/i,en:/^if you have any questions\b/i,fr:/^si tu as des questions\b/i}[language];
+  const closingPattern = {pt:/^(?:um abraço|cumprimentos|obrigado|até breve)(?:[,!\s]|$)/i,en:/^(?:best wishes|kind regards|best regards|regards|thank you)(?:[,!\s]|$)/i,fr:/^(?:à bientôt|cordialement|bien à toi|merci)(?:[,!\s]|$)/i}[language];
+  const contact = paragraphs.findIndex(part=>contactPattern.test(part.trim()));
+  const closing = paragraphs.findIndex(part=>closingPattern.test(part.trim()));
+  const insertAt = contact>=0 ? contact : closing>=0 ? closing : paragraphs.length;
+  const before=paragraphs.slice(0,insertAt).join("\n\n");
+  const contactBody=contact>=0 ? paragraphs[contact] : "";
+  const after=paragraphs.slice(insertAt+(contact>=0?1:0)).join("\n\n");
+  const text=[before,content.text,contactBody,content.contactText,after].filter(Boolean).join("\n\n");
+  const html=[before?bodyBlock(before):"",content.html,contactBody?bodyBlock(contactBody):"",content.contactHtml,
+    after?'<div style="margin-top:18px">'+bodyBlock(after)+'</div>':""].filter(Boolean).join("\n");
+  return {text,html};
+}
+
+export function formatCrmEmail(body: string, language: EmailLanguage, links: QuoteDocumentLinks | null, signatureCid: string, precontractGroups?: PrecontractDocumentGroups | null, travel?: TravelEmailContent | null) {
   const documents = quoteDocumentItems(language, links);
   const textName = /Tiago Ferreira\s+Travel Frontiers\s*$/i.test(body) ? ""
     : /(?:^|\n)Tiago Ferreira\s*$/i.test(body) ? "Travel Frontiers · GupiTravel\n" : emailSignatureName + "\n";
@@ -56,14 +78,15 @@ export function formatCrmEmail(body: string, language: EmailLanguage, links: Quo
     ...group.items.map(item => "• " + item.label + ": " + item.url),
     ...(group.id === "insurance" ? [precontractInsuranceNote] : []),
   ].join("\n"));
-  const text = [body, ...precontractText, textSignature,
+  const formattedBody = travel ? travelEmailBody(body, language, travel) : {text:body,html:bodyBlock(body)};
+  const text = [formattedBody.text, ...precontractText, textSignature,
     ...documents.map(({ label, url }) => label + ": " + url)].join("\n\n");
   const precontractHtml = (precontractGroups ?? []).map(group =>
     '<div style="font-family:Arial,sans-serif;font-size:15px;margin-top:18px"><strong>' + escapeHtml(group.title) + '</strong><ul>' +
     group.items.map(item => '<li style="margin-top:5px"><a href="' + escapeHtml(item.url) + '">' + escapeHtml(item.label) + '</a></li>').join("") +
     '</ul>' + (group.id === "insurance" ? '<p style="font-size:13px;color:#444">' + escapeHtml(precontractInsuranceNote) + '</p>' : '') + '</div>').join("");
   const html = `<!doctype html><html lang="${language}"><body>
-<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55">${escapeHtml(body).replace(/\r\n|\r|\n/g, "<br>")}</div>
+${formattedBody.html}
 ${precontractHtml}
 <div style="margin-top:20px">
   <a href="${emailSignatureSite}"><img src="cid:${escapeHtml(signatureCid)}" alt="${emailSignatureName}" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0"></a>

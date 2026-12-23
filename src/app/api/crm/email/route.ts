@@ -241,11 +241,7 @@ async function send(config: EmailConfig, request: Request, type: string) {
   const precontractGroups = key === "precontract" ? await verifiedPrecontractDocuments(config) : null;
   const outgoingBody = key === "precontract" ? precontractDeliveryBody(body, messageLanguage) :
     quoteDocuments ? quoteBodyWithLinks(body, context.language) : body;
-  const message = formatCrmEmail(outgoingBody, messageLanguage, quoteDocuments, signatureCid, precontractGroups);
-  if(shareContent){
-    message.text += "\n\n"+shareContent.text;
-    message.html = message.html.replace('<div style="margin-top:20px">',shareContent.html+'<div style="margin-top:20px">');
-  }
+  const message = formatCrmEmail(outgoingBody, messageLanguage, quoteDocuments, signatureCid, precontractGroups, shareContent);
   if ([...message.text].length > mailBodyLimit) throw new CrmError("Encurta a mensagem para incluir a assinatura e os links.");
   const signature = await readFile(join(process.cwd(), "public", "email-signature-inline.jpg")).catch(() => {
     throw new CrmError("Não foi possível incluir a assinatura. Tenta novamente.", 503);

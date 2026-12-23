@@ -120,8 +120,10 @@ export async function renderTravelShares(shares: Awaited<ReturnType<typeof verif
     cards.push('<td style="padding:12px;vertical-align:top;text-align:center;border:1px solid #ddd"><strong>'+escapeHtml(label)+'</strong><br><a href="'+escapeHtml(url)+'"><img src="cid:'+cid+'" width="144" height="144" alt="'+escapeHtml(l.open)+'" style="border:0;display:block;margin:8px auto"></a><a href="'+escapeHtml(url)+'">'+escapeHtml(l.open)+'</a><br><small>'+escapeHtml(l.valid+" "+date)+'</small></td>');
   }
   const rows=[];for(let i=0;i<cards.length;i+=2)rows.push("<tr>"+cards.slice(i,i+2).join("")+"</tr>");
-  return {text: (text.length?l.heading+"\n"+text.join("\n")+"\n\n":"")+l.wa+": https://wa.me/351918376604",
-    html:'<div style="font-family:Arial,sans-serif;font-size:15px;margin-top:18px">'+(rows.length?'<strong>'+escapeHtml(l.heading)+'</strong><table style="border-collapse:collapse;margin:8px 0">'+rows.join("")+'</table>':"")+'<p><a href="https://wa.me/351918376604">'+escapeHtml(l.wa)+'</a></p></div>',attachments};
+  return {text: text.length?l.heading+"\n"+text.join("\n"):"",
+    html: rows.length?'<div style="font-family:Arial,sans-serif;font-size:15px;margin:18px 0"><strong>'+escapeHtml(l.heading)+'</strong><table style="border-collapse:collapse;margin:8px 0">'+rows.join("")+'</table></div>':"",
+    contactText:l.wa+": https://wa.me/351918376604",
+    contactHtml:'<div style="font-family:Arial,sans-serif;font-size:15px;margin-top:6px"><a href="https://wa.me/351918376604">'+escapeHtml(l.wa)+'</a></div>',attachments};
 }
 export async function publicShare(config:EmailConfig,token:unknown) {
   if(!shareTokenValid(token))return null;
