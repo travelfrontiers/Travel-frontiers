@@ -2,135 +2,208 @@
 // FORUM TRANSLATIONS (PT, EN, FR)
 // ============================================
 
+// The static generator reads this JSON literal for the initial HTML.
 const forumTranslations = {
-    pt: {
-        theme: { dark: 'Ativar modo escuro', light: 'Ativar modo claro' },
-        nav: { home: 'Início', services: 'Serviços', forum: 'Fórum', contact: 'Contacto', about: 'Sobre', testimonials: 'Testemunhos', promotions: 'Promoções' },
-        hero: { subtitle: 'Descubra destinos, restaurantes e dicas de viagem compartilhadas pela comunidade' },
-        search: { placeholder: '🔍 Pesquisar posts...' },
-        filter: { all: 'Todos', destinations: 'Destinos', restaurants: 'Restaurantes', tips: 'Dicas de Viagem', activities: 'Atividades' },
-        loading: 'Carregando posts...',
-        'loading.post': 'Carregando post...',
-        noResults: 'Nenhum post encontrado. Tente outra pesquisa!',
-        post: {
-            readAlso: 'Leia Também',
-            likes: 'Gostos',
-            notFound: 'Post não encontrado.',
-            by: 'por',
-            share: 'Partilhar:',
-            shareOnWhatsApp: 'Partilhar no WhatsApp',
-            shareOnFacebook: 'Partilhar no Facebook',
-            shareOnX: 'Partilhar no X',
-            shareOnInstagram: 'Partilhar no Instagram',
-            copyLink: 'Copiar Link',
-            copied: 'Link Copiado!',
-            articleLink: 'Link do artigo',
-            openInstagram: 'Abrir Instagram',
-            instagramHelp: 'Cola o link numa mensagem ou no sticker Link de um Story.',
-            copyManually: 'Copia o link abaixo.'
+    "pt": {
+        "theme": {
+            "dark": "Ativar modo escuro",
+            "light": "Ativar modo claro"
         },
-        author: {
-            role: 'Consultor Certificado · RNAVT 3301',
-            bio: 'Mais de 15 anos a explorar o mundo e 40+ países visitados. Especialista em desenhar viagens personalizadas com o equilíbrio perfeito entre qualidade, autenticidade e tranquilidade.'
+        "nav": {
+            "home": "Início",
+            "services": "Serviços",
+            "forum": "Fórum",
+            "contact": "Contacto",
+            "about": "Sobre",
+            "testimonials": "Testemunhos",
+            "promotions": "Promoções"
         },
-        comments: {
-            title: 'Comentários',
-            leaveComment: 'Deixe um Comentário',
-            name: 'Nome *',
-            comment: 'Comentário *',
-            submit: 'Enviar Comentário',
-            moderation: 'Os comentários serão moderados antes de aparecer.',
-            noComments: 'Sem comentários ainda. Seja o primeiro a comentar!',
-            success: 'Comentário enviado! Será moderado em breve.',
-            error: 'Erro ao enviar comentário. Tente novamente.'
+        "hero": {
+            "subtitle": "Descubra destinos, restaurantes e dicas de viagem compartilhadas pela comunidade"
         },
-        footer: { rights: 'Todos os direitos reservados.', backToSite: 'Voltar ao site' }
+        "search": {
+            "placeholder": "🔍 Pesquisar posts..."
+        },
+        "filter": {
+            "all": "Todos",
+            "destinations": "Destinos",
+            "restaurants": "Restaurantes",
+            "tips": "Dicas de Viagem",
+            "activities": "Atividades"
+        },
+        "loading": "Carregando posts...",
+        "loading.post": "Carregando post...",
+        "noResults": "Nenhum post encontrado. Tente outra pesquisa!",
+        "post": {
+            "readAlso": "Leia Também",
+            "likes": "Gostos",
+            "notFound": "Post não encontrado.",
+            "by": "por",
+            "share": "Partilhar:",
+            "shareOnWhatsApp": "Partilhar no WhatsApp",
+            "shareOnFacebook": "Partilhar no Facebook",
+            "shareOnX": "Partilhar no X",
+            "shareOnInstagram": "Partilhar no Instagram",
+            "copyLink": "Copiar Link",
+            "copied": "Link Copiado!",
+            "articleLink": "Link do artigo",
+            "openInstagram": "Abrir Instagram",
+            "instagramHelp": "Cola o link numa mensagem ou no sticker Link de um Story.",
+            "copyManually": "Copia o link abaixo."
+        },
+        "author": {
+            "role": "Consultor Certificado · RNAVT 3301",
+            "bio": "Mais de 15 anos a explorar o mundo e 40+ países visitados. Especialista em desenhar viagens personalizadas com o equilíbrio perfeito entre qualidade, autenticidade e tranquilidade."
+        },
+        "comments": {
+            "title": "Comentários",
+            "leaveComment": "Deixe um Comentário",
+            "name": "Nome *",
+            "comment": "Comentário *",
+            "submit": "Enviar Comentário",
+            "moderation": "Os comentários serão moderados antes de aparecer.",
+            "noComments": "Sem comentários ainda. Seja o primeiro a comentar!",
+            "success": "Comentário enviado! Será moderado em breve.",
+            "error": "Erro ao enviar comentário. Tente novamente."
+        },
+        "footer": {
+            "rights": "Todos os direitos reservados.",
+            "backToSite": "Voltar ao site"
+        }
     },
-    en: {
-        theme: { dark: 'Switch to dark mode', light: 'Switch to light mode' },
-        nav: { home: 'Home', services: 'Services', forum: 'Forum', contact: 'Contact', about: 'About', testimonials: 'Testimonials', promotions: 'Promotions' },
-        hero: { subtitle: 'Discover destinations, restaurants and travel tips shared by the community' },
-        search: { placeholder: '🔍 Search posts...' },
-        filter: { all: 'All', destinations: 'Destinations', restaurants: 'Restaurants', tips: 'Travel Tips', activities: 'Activities' },
-        loading: 'Loading posts...',
-        'loading.post': 'Loading post...',
-        noResults: 'No posts found. Try another search!',
-        post: {
-            readAlso: 'Read Also',
-            likes: 'Likes',
-            notFound: 'Post not found.',
-            by: 'by',
-            share: 'Share:',
-            shareOnWhatsApp: 'Share on WhatsApp',
-            shareOnFacebook: 'Share on Facebook',
-            shareOnX: 'Share on X',
-            shareOnInstagram: 'Share on Instagram',
-            copyLink: 'Copy Link',
-            copied: 'Link Copied!',
-            articleLink: 'Article link',
-            openInstagram: 'Open Instagram',
-            instagramHelp: 'Paste the link into a message or use the Link sticker in a Story.',
-            copyManually: 'Copy the link below.'
+    "en": {
+        "theme": {
+            "dark": "Switch to dark mode",
+            "light": "Switch to light mode"
         },
-        author: {
-            role: 'Certified Travel Consultant · RNAVT 3301',
-            bio: 'Over 15 years exploring the world across 40+ countries. Specializing in bespoke travel itineraries balancing luxury, authenticity, and peace of mind.'
+        "nav": {
+            "home": "Home",
+            "services": "Services",
+            "forum": "Forum",
+            "contact": "Contact",
+            "about": "About",
+            "testimonials": "Testimonials",
+            "promotions": "Promotions"
         },
-        comments: {
-            title: 'Comments',
-            leaveComment: 'Leave a Comment',
-            name: 'Name *',
-            comment: 'Comment *',
-            submit: 'Submit Comment',
-            moderation: 'Comments will be moderated before appearing.',
-            noComments: 'No comments yet. Be the first to comment!',
-            success: 'Comment submitted! It will be moderated shortly.',
-            error: 'Error submitting comment. Please try again.'
+        "hero": {
+            "subtitle": "Discover destinations, restaurants and travel tips shared by the community"
         },
-        footer: { rights: 'All rights reserved.', backToSite: 'Back to site' }
+        "search": {
+            "placeholder": "🔍 Search posts..."
+        },
+        "filter": {
+            "all": "All",
+            "destinations": "Destinations",
+            "restaurants": "Restaurants",
+            "tips": "Travel Tips",
+            "activities": "Activities"
+        },
+        "loading": "Loading posts...",
+        "loading.post": "Loading post...",
+        "noResults": "No posts found. Try another search!",
+        "post": {
+            "readAlso": "Read Also",
+            "likes": "Likes",
+            "notFound": "Post not found.",
+            "by": "by",
+            "share": "Share:",
+            "shareOnWhatsApp": "Share on WhatsApp",
+            "shareOnFacebook": "Share on Facebook",
+            "shareOnX": "Share on X",
+            "shareOnInstagram": "Share on Instagram",
+            "copyLink": "Copy Link",
+            "copied": "Link Copied!",
+            "articleLink": "Article link",
+            "openInstagram": "Open Instagram",
+            "instagramHelp": "Paste the link into a message or use the Link sticker in a Story.",
+            "copyManually": "Copy the link below."
+        },
+        "author": {
+            "role": "Certified Travel Consultant · RNAVT 3301",
+            "bio": "Over 15 years exploring the world across 40+ countries. Specializing in bespoke travel itineraries balancing luxury, authenticity, and peace of mind."
+        },
+        "comments": {
+            "title": "Comments",
+            "leaveComment": "Leave a Comment",
+            "name": "Name *",
+            "comment": "Comment *",
+            "submit": "Submit Comment",
+            "moderation": "Comments will be moderated before appearing.",
+            "noComments": "No comments yet. Be the first to comment!",
+            "success": "Comment submitted! It will be moderated shortly.",
+            "error": "Error submitting comment. Please try again."
+        },
+        "footer": {
+            "rights": "All rights reserved.",
+            "backToSite": "Back to site"
+        }
     },
-    fr: {
-        theme: { dark: 'Activer le mode sombre', light: 'Activer le mode clair' },
-        nav: { home: 'Accueil', services: 'Services', forum: 'Forum', contact: 'Contact', about: 'À propos', testimonials: 'Témoignages', promotions: 'Promotions' },
-        hero: { subtitle: 'Découvrez des destinations, restaurants et conseils de voyage partagés par la communauté' },
-        search: { placeholder: '🔍 Rechercher des posts...' },
-        filter: { all: 'Tous', destinations: 'Destinations', restaurants: 'Restaurants', tips: 'Conseils de Voyage', activities: 'Activités' },
-        loading: 'Chargement des posts...',
-        'loading.post': 'Chargement du post...',
-        noResults: 'Aucun post trouvé. Essayez une autre recherche !',
-        post: {
-            readAlso: 'Lire Aussi',
-            likes: 'J\'aime',
-            notFound: 'Post non trouvé.',
-            by: 'par',
-            share: 'Partager :',
-            shareOnWhatsApp: 'Partager sur WhatsApp',
-            shareOnFacebook: 'Partager sur Facebook',
-            shareOnX: 'Partager sur X',
-            shareOnInstagram: 'Partager sur Instagram',
-            copyLink: 'Copier le Lien',
-            copied: 'Lien Copié !',
-            articleLink: 'Lien de l’article',
-            openInstagram: 'Ouvrir Instagram',
-            instagramHelp: 'Collez le lien dans un message ou utilisez le sticker Lien dans une story.',
-            copyManually: 'Copiez le lien ci-dessous.'
+    "fr": {
+        "theme": {
+            "dark": "Activer le mode sombre",
+            "light": "Activer le mode clair"
         },
-        author: {
-            role: 'Consultant Voyage Certifié · RNAVT 3301',
-            bio: 'Plus de 15 ans à explorer le monde dans plus de 40 pays. Spécialisé dans la conception d\'itinéraires sur-mesure alliant qualité, authenticité e sérénité.'
+        "nav": {
+            "home": "Accueil",
+            "services": "Services",
+            "forum": "Forum",
+            "contact": "Contact",
+            "about": "À propos",
+            "testimonials": "Témoignages",
+            "promotions": "Promotions"
         },
-        comments: {
-            title: 'Commentaires',
-            leaveComment: 'Laisser un Commentaire',
-            name: 'Nom *',
-            comment: 'Commentaire *',
-            submit: 'Envoyer le Commentaire',
-            moderation: 'Les commentaires seront modérés avant d\'apparaître.',
-            noComments: 'Pas encore de commentaires. Soyez le premier à commenter !',
-            success: 'Commentaire envoyé ! Il sera modéré sous peu.',
-            error: 'Erreur lors de l\'envoi du commentaire. Veuillez réessayer.'
+        "hero": {
+            "subtitle": "Découvrez des destinations, restaurants et conseils de voyage partagés par la communauté"
         },
-        footer: { rights: 'Tous droits réservés.', backToSite: 'Retour au site' }
+        "search": {
+            "placeholder": "🔍 Rechercher des posts..."
+        },
+        "filter": {
+            "all": "Tous",
+            "destinations": "Destinations",
+            "restaurants": "Restaurants",
+            "tips": "Conseils de voyage",
+            "activities": "Activités"
+        },
+        "loading": "Chargement des posts...",
+        "loading.post": "Chargement du post...",
+        "noResults": "Aucun post trouvé. Essayez une autre recherche !",
+        "post": {
+            "readAlso": "À lire aussi",
+            "likes": "J'aime",
+            "notFound": "Post non trouvé.",
+            "by": "par",
+            "share": "Partager :",
+            "shareOnWhatsApp": "Partager sur WhatsApp",
+            "shareOnFacebook": "Partager sur Facebook",
+            "shareOnX": "Partager sur X",
+            "shareOnInstagram": "Partager sur Instagram",
+            "copyLink": "Copier le lien",
+            "copied": "Lien Copié !",
+            "articleLink": "Lien de l’article",
+            "openInstagram": "Ouvrir Instagram",
+            "instagramHelp": "Collez le lien dans un message ou utilisez le sticker Lien dans une story.",
+            "copyManually": "Copiez le lien ci-dessous."
+        },
+        "author": {
+            "role": "Conseiller en voyages certifié · RNAVT 3301",
+            "bio": "Plus de 15 ans à explorer le monde dans plus de 40 pays. Spécialisé dans la conception d'itinéraires sur mesure alliant qualité, authenticité et sérénité."
+        },
+        "comments": {
+            "title": "Commentaires",
+            "leaveComment": "Laisser un commentaire",
+            "name": "Nom *",
+            "comment": "Commentaire *",
+            "submit": "Envoyer le commentaire",
+            "moderation": "Les commentaires seront modérés avant d'apparaître.",
+            "noComments": "Pas encore de commentaires. Soyez le premier à commenter !",
+            "success": "Commentaire envoyé ! Il sera modéré sous peu.",
+            "error": "Erreur lors de l'envoi du commentaire. Veuillez réessayer."
+        },
+        "footer": {
+            "rights": "Tous droits réservés.",
+            "backToSite": "Retour au site"
+        }
     }
 };
 
@@ -212,6 +285,14 @@ function changeForumLanguage(lang) {
 }
 
 function updateForumContent() {
+    if (currentPage === 'forum') {
+        document.title = {
+            pt: 'Fórum de viagens | Travel Frontiers',
+            en: 'Travel guides and tips | Travel Frontiers',
+            fr: 'Guides et conseils de voyage | Travel Frontiers',
+        }[currentForumLang];
+        document.querySelector('meta[name="description"]').content = getForumTranslation('hero.subtitle');
+    }
     const homePath = currentForumLang === 'pt' ? '/' : `/${currentForumLang}/`;
     document.querySelectorAll('[data-site-home]').forEach(link => { link.href = homePath; });
     document.querySelectorAll('[data-site-section]').forEach(link => {
@@ -449,14 +530,14 @@ if (currentPage === 'forum' && postsContainer) {
             const meta = forumElement('div', 'post-card-meta');
             meta.append(
                 forumElement('span', 'post-card-author', '✍ ' + (post.author || '').split(' ')[0]),
-                forumElement('span', 'post-card-date', formatRelativeDate(post.date))
+                forumElement('span', 'post-card-date', formatRelativeDate(getLocalizedField(post, 'date')))
             );
             if (fallback) {
                 card.hreflang = 'pt';
                 content.append(forumElement('strong', 'guide-language',
                     currentForumLang === 'fr' ? 'Article en portugais' : 'Article in Portuguese'));
             }
-            content.append(forumElement('div', 'post-card-destination', '📍 ' + post.destination),
+            content.append(forumElement('div', 'post-card-destination', '📍 ' + getLocalizedField(post, 'destination')),
                 forumElement('h3', 'post-card-title', title),
                 forumElement('p', 'post-card-excerpt', fallback ? post.excerpt_pt : getLocalizedField(post, 'excerpt')), meta);
             card.append(image, content);
@@ -483,7 +564,7 @@ if (currentPage === 'forum' && postsContainer) {
                 const searched = byCategory.filter(p => {
                     const title = getLocalizedField(p, 'title').toLowerCase();
                     const excerpt = getLocalizedField(p, 'excerpt').toLowerCase();
-                    const dest = p.destination.toLowerCase();
+                    const dest = getLocalizedField(p, 'destination').toLowerCase();
                     return title.includes(query) || excerpt.includes(query) || dest.includes(query);
                 });
                 displayPosts(searched);
@@ -500,7 +581,7 @@ if (currentPage === 'forum' && postsContainer) {
             const searched = filteredPosts.filter(p => {
                 const title = getLocalizedField(p, 'title').toLowerCase();
                 const excerpt = getLocalizedField(p, 'excerpt').toLowerCase();
-                const dest = p.destination.toLowerCase();
+                const dest = getLocalizedField(p, 'destination').toLowerCase();
                 return title.includes(query) || excerpt.includes(query) || dest.includes(query);
             });
             displayPosts(searched);
@@ -854,7 +935,7 @@ if (currentPage === 'post' && postContent) {
             const link = forumElement('a', 'related-item');
             link.href = forumPostLink(post.id);
             const body = forumElement('div', 'related-item-body');
-            body.append(forumElement('span', 'related-item-dest', post.destination), forumElement('h4', '', title));
+            body.append(forumElement('span', 'related-item-dest', getLocalizedField(post, 'destination')), forumElement('h4', '', title));
             link.append(forumImage(post.thumbnail, title, 'related-item-img'), body);
             return link;
         }));

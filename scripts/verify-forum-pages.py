@@ -5,12 +5,16 @@ from html.parser import HTMLParser
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+from datetime import date
 
 class Document(HTMLParser):
     def __init__(self, path):
         super().__init__()
         self.links = []
+        self.contacts = []
+        self.quote = None
+        self.lang = None
         self.alternates = {}
         self.canonical = None
         self.h1 = 0
@@ -21,6 +25,13 @@ class Document(HTMLParser):
 
     def handle_starttag(self, tag, given):
         a = dict(given)
+        if tag == "html":
+            self.lang = a.get("lang")
+        if "data-request-form-link" in a:
+            self.contacts.append(a["href"])
+        if a.get("id") == "guideQuote":
+            assert "hidden" not in a
+            self.quote = urlsplit(a["href"])
         if tag == "h1":
             self.h1 += 1
         if a.get("id") == "postBody":
@@ -43,7 +54,15 @@ class Document(HTMLParser):
             self.article_text += data.strip()
 
 out = Path(sys.argv[1])
-sitemap = {node.text for node in ET.parse(out/"sitemap.xml").iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")}
+origin = "https://www.travelfrontiers.pt"
+sitemap = {}
+for url in ET.parse(out / "sitemap.xml").getroot():
+    location = url.findtext("{*}loc")
+    assert location.startswith(origin + "/") and location not in sitemap, location
+    stamp = url.findtext("{*}lastmod")
+    if stamp:
+        date.fromisoformat(stamp)
+    sitemap[location] = stamp
 index = json.loads((out/"forum/posts/index.json").read_text(encoding="utf-8"))
 cards = Document(out/"forum/index.html").links
 assert len(cards) == len(index) and len(cards) > 0
@@ -52,6 +71,17 @@ assert len(reachable) >= len(cards)
 for html_file in reachable:
     page = Document(html_file)
     assert page.h1 == 1 and len(page.article_text) > 50 and page.canonical in sitemap, html_file
+    assert page.alternates[page.lang] == page.canonical == origin + "/" + html_file.parent.relative_to(out).as_posix() + "/"
+    locale = page.lang.split("-")[0]
+    form = f"https://promo.travelfrontiers.pt/{locale}/pedido"
+    assert page.contacts == [form, form], html_file
+    assert page.quote and page.quote.geturl().split("?")[0] == form, html_file
+    assert parse_qs(page.quote.query).get("destination"), html_file
+    for target in page.links:
+        assert origin + target in sitemap, (html_file, target)
+    markup = html_file.read_text(encoding="utf-8")
+    schema = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', markup)[1])
+    assert sitemap[page.canonical] == schema.get("dateModified", schema["datePublished"]), html_file
     assert (out/page.hero.lstrip("/")).read_bytes()[8:12] == b"WEBP"
     for target in page.alternates.values():
         assert target in sitemap
@@ -65,6 +95,9 @@ for name in ("index.html","en/index.html","fr/index.html","seguros/index.html","
     assert (out/name).is_file()
 for locale, file in [("pt", "index.html"), ("en", "en/index.html"), ("fr", "fr/index.html")]:
     html = (out / file).read_text(encoding="utf-8")
+    if locale != "pt":
+        assert f'href="/privacy.html?lang={locale}"' in html
+        assert not re.search(r'<meta [^>]*(recruit|recrut)', html, re.I)
     assert html.count(f'href="https://promo.travelfrontiers.pt/{locale}/pedido" data-request-form-link') >= 6
     assert 'id="cookieModal"' in html and 'id="cookieSaveSettings"' in html
     assert "promotions-fab" not in html and 'onclick="changeLanguage' not in html
