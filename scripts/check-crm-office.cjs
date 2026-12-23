@@ -6,7 +6,7 @@ const id="12345678-1234-4123-8123-123456789abc",second="22345678-1234-4123-8123-
 function load(file,clock=Date,env=process.env){
  const source=ts.transpileModule(fs.readFileSync(path.join(__dirname,"..",file),"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,mod={exports:{}};
  const req=name=>name==="next/server"?{NextResponse:{json:(body,options={})=>({body,status:options.status||200})}}:name==="@/lib/crm-api"?{isAuthorizedStudioUser:async()=>authorized,supabaseAdminConfig:()=>({url:"https://synthetic.invalid",headers:{apikey:"synthetic"}})}:name.startsWith("@/")?load("src/"+name.slice(2)+".ts"):name.startsWith("./")?load(path.join(path.dirname(file),name+".ts")):require(name);
- new Function("require","module","exports","Date","process","fetch",source)(req,mod,mod.exports,clock,{env},async(url,init={})=>{calls.push({url,init});const reply=replies.shift();if(!reply)throw new Error("Unexpected fetch: "+url);return {ok:reply.status===undefined||reply.status<400,status:reply.status||200,json:async()=>reply.data,headers:new Headers(reply.headers||{})};});return mod.exports;
+ new Function("require","module","exports","Date","process","fetch",source)(req,mod,mod.exports,clock,{env},async(url,init={})=>{calls.push({url,init});const reply=replies.shift();if(!reply)throw new Error("Unexpected fetch: "+url);return {ok:reply.status===undefined||reply.status<400,status:reply.status||200,json:async()=>reply.data,text:async()=>JSON.stringify(reply.data??[]),headers:new Headers(reply.headers||{})};});return mod.exports;
 }
 const request=(body={},query="")=>({text:async()=>JSON.stringify(body),json:async()=>body,headers:new Headers(),nextUrl:new URL("https://synthetic.invalid/"+query)});
 const reset=(...items)=>{calls=[];replies=items;};
@@ -28,11 +28,11 @@ const reset=(...items)=>{calls=[];replies=items;};
  assert.equal(calls.length,0);
  for(const [now,today] of [["2026-12-20T01:00:00Z","2026-12-20"],["2027-07-14T23:15:00Z","2027-07-15"]]){
   instant=now;
-  reset({status:204,headers:{"Content-Range":"*/2"}},{status:204,headers:{"Content-Range":"*/0"}});
-  assert.deepEqual((await completion.GET(cronRequest)).body,{completed:2});
-  assert.deepEqual((await completion.GET(cronRequest)).body,{completed:0});
-  assert.equal(calls.length,2);
-  for(const {url,init} of calls){
+  reset({status:204,headers:{"Content-Range":"*/2"}},{data:[]},{status:204,headers:{"Content-Range":"*/0"}},{data:[]});
+  assert.deepEqual((await completion.GET(cronRequest)).body,{completed:2,sharesPurged:0});
+  assert.deepEqual((await completion.GET(cronRequest)).body,{completed:0,sharesPurged:0});
+  assert.equal(calls.length,4);
+  for(const {url,init} of calls.filter(call=>call.url.includes("/crm_trips?"))){
    const {pathname,searchParams:q}=new URL(url);
    assert.equal(pathname,"/rest/v1/crm_trips");
    assert.equal(init.method,"PATCH");

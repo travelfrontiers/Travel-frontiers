@@ -6,6 +6,7 @@ import { useClient, useCurrentUser } from "sanity";
 import { Archive, ArchiveRestore, Trash2, ArrowUpRight, Check, Copy, Moon, Sun, CalendarDays, FileWarning, Inbox, ListTodo, Plane, Send, ShieldCheck, Users } from "lucide-react";
 import styles from "./crm-studio-tool.module.css";
 import CrmDriveDocuments from "./crm-drive-documents";
+import CrmTravelShareManager from "./crm-travel-share-manager";
 import CrmNasMigration from "./crm-nas-migration";
 
 import CrmDocumentScanner from "./crm-document-scanner";
@@ -1972,6 +1973,7 @@ export default function CrmStudioTool() {
             <button type="button" className={archiveButton + " min-h-11"} onClick={()=>showSection("summary","trip-editor-"+trip.id)}>Editar viajantes</button>
             </CrmTripPanel>
             <CrmTripPanel id={trip.id} tab="documents" active={tripTab}>
+            {tripTab==="documents"&&<CrmTravelShareManager key={trip.id} tripId={trip.id} authorizedFetch={authorizedFetch}/>}
             {!trip.archived_at && trip.status !== "cancelled" && Number(financeByTrip.get(trip.id)?.customer_net) > 0 &&
               <div className="mb-3 rounded-xl bg-slate-50 p-4 text-sm">
                 {trip.tasks.some(task => task.id === deliveryTaskId(trip.id) && task.completed) ? "Roteiro entregue ao cliente" :

@@ -18,7 +18,7 @@ const services=[
 test("summary uses recorded facts, excludes cancelled, unrelated and internal fields",()=>{
   const {subject,body}=buildTravelSummary("pt",fields,services);
   assert.match(subject,/Tóquio/);assert.match(body,/TF-DEMO/);assert.match(body,/FA123 · LIS → NRT/);
-  assert.match(body,/09:45/);assert.match(body,/08:30/);assert.match(body,/Hotel Example/);assert.match(body,/Seguro viagem · Por confirmar/);
+  assert.match(body,/09:45/);assert.match(body,/08:30/);assert.match(body,/Hotel Example/);assert.match(body,/WhatsApp/);assert.match(body,/Seguro viagem · Por confirmar/);
   assert.doesNotMatch(body,/SECRET123|Private notes|Transfer cancelado|900|100/);
   assert.match(buildTravelSummary("en",fields,services).body,/To be confirmed/);
   assert.match(buildTravelSummary("fr",{},[]).body,/Aucun service/);

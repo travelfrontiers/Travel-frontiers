@@ -16,6 +16,7 @@ import { precontractDeliveryBody, precontractDocumentGroups } from "@/lib/crm-pr
 import { invoiceFile, invoiceLocked, invoiceOwner, invoiceTrip, verifyInvoiceBytes } from "@/lib/crm-invoice";
 import { agencyPaymentDetails, agencyPaymentTemplate, hasAgencyPaymentTemplate, includesCurrentAgencyAccounts } from "@/lib/crm-agency-payment";
 import { buildTravelSummary, eligibleTravelSummaryDocuments, type TravelSummaryService, type TravelSummaryDocument } from "@/lib/crm-travel-summary";
+import { verifySharesForEmail, renderTravelShares, expiresAfterReturn, shareList } from "@/lib/crm-travel-document-shares";
 import { invoiceMessage } from "@/lib/crm-invoice-template";
 
 export const runtime = "nodejs";
@@ -103,7 +104,9 @@ export async function GET(request: NextRequest) {
         rows<TravelSummaryService>(config, "crm_trip_services", new URLSearchParams({ trip_id: "eq." + tripId, service_type: "in.(flight,accommodation,transfer,insurance)", select: "service_type,title,starts_on,ends_on,booking", order: "starts_on.asc.nullslast,sort_order.asc,id" })),
         rows<TravelSummaryDocument>(config, "crm_drive_files", new URLSearchParams({ trip_id: "eq." + tripId, invoice_client_id: "is.null", mime_type: "eq.application/pdf", select: "id,trip_id,drive_file_id,file_name,mime_type,invoice_client_id", order: "created_at.desc,id" })),
       ]);
-      return { ...buildTravelSummary(context.language, context.fields, services), documents: eligibleTravelSummaryDocuments(tripId, documents) };
+      const [tripDates] = await emailRest<{return_date:string|null}[]>(config,"crm_trips",{id:"eq."+tripId,select:"return_date",limit:"1"});
+      const expiresOn = tripDates?.return_date ? expiresAfterReturn(tripDates.return_date) : null;
+      return { ...buildTravelSummary(context.language, context.fields, services), documents: eligibleTravelSummaryDocuments(tripId, documents), expiresOn, shares: await shareList(config,tripId) };
     })() : null;
     return privateJson({ context, templates, history, quoteDocuments, driveClientId: process.env.GOOGLE_DRIVE_CLIENT_ID || null, ...(travelSummary && { travelSummary }) });
   } catch (error) { return failure(error); }
@@ -171,32 +174,6 @@ async function invoiceAttachment(config: EmailConfig, context: EmailContext, for
   return { id:record.id, clientId:owner.id, message, attachment:{filename,content,contentType:"application/pdf",role:"other"} satisfies Attachment };
 }
 
-async function verifyTravelSummaryAttachments(config: EmailConfig, context: EmailContext, form: FormData, attachments: Attachment[]) {
-  const manifest = form.getAll("summary_document");
-  if (manifest.length !== attachments.length || new Set(manifest).size !== manifest.length ||
-      attachments.some(item=>item.role!=="other") || form.get("copy_agency")==="true") {
-    throw new CrmError("Revê os anexos do resumo antes de enviar.");
-  }
-  const ids = manifest.filter(value=>value!=="public-contact");
-  if (ids.some(value=>!uuid(value))) throw new CrmError("Documento inválido.");
-  const records = ids.length ? await rows<TravelSummaryDocument>(config,"crm_drive_files",new URLSearchParams({
-    trip_id:"eq."+context.id,id:"in.("+ids.join(",")+")",invoice_client_id:"is.null",mime_type:"eq.application/pdf",
-    select:"id,trip_id,drive_file_id,file_name,mime_type,invoice_client_id",order:"id.asc",
-  })) : [];
-  const eligible = eligibleTravelSummaryDocuments(context.id,records);
-  for (const [index,value] of manifest.entries()) {
-    const item = attachments[index];
-    if (value==="public-contact") {
-      if (item.contentType==="image/png" && item.filename==="Contacto-Travel-Frontiers.png") continue;
-    } else {
-      const row = eligible.find(doc=>doc.id===value);
-      const filename = row?.file_name.replace(/[\u0000-\u001f/\\]/g,"_").trim().slice(0,180) || "Documento.pdf";
-      if (row && item.contentType==="application/pdf" && item.filename===filename) continue;
-    }
-    throw new CrmError("Um documento mudou ou já não está disponível para os destinatários. Volta a selecionar os anexos.",409);
-  }
-}
-
 async function send(config: EmailConfig, request: Request, type: string) {
   let form: FormData;
   try {
@@ -216,9 +193,10 @@ async function send(config: EmailConfig, request: Request, type: string) {
   const context = await contextFor(config, form.get("scope"), form.get("id"), form.get("version") ? Number(form.get("version")) : undefined);
   const isInvoice = form.get("template") === "invoice";
   const key = isInvoice ? "invoice" : templateFor(context, form.get("template"));
-  if (form.get("travel_summary") === "true") {
+  const summaryMode = form.get("travel_summary") === "true";
+  if (summaryMode) {
     const contacts = new Set(context.contacts.flatMap(contact => contact.email ? [contact.email.toLowerCase()] : []));
-    if (context.scope !== "trip" || key !== "before_trip" || form.get("reviewed_summary") !== "true" || form.get("copy_agency") === "true" || cc || recipients.some(address => !contacts.has(address))) {
+    if (context.scope !== "trip" || key !== "before_trip" || form.get("reviewed_summary") !== "true" || form.get("copy_agency") === "true" || cc || form.get("reply_id") || recipients.some(address => !contacts.has(address))) {
       throw new CrmError("Revê os documentos e seleciona apenas destinatários associados a esta viagem, sem cópias adicionais.");
     }
     if (invoiceLocked(await invoiceTrip(config,context.id))) throw new CrmError("Esta viagem está arquivada ou cancelada.",409);
@@ -232,7 +210,9 @@ async function send(config: EmailConfig, request: Request, type: string) {
     throw new CrmError("A FIN e as condições gerais já acompanham este modelo.");
   }
   const attachments = invoice ? [invoice.attachment] : await attachmentsFrom(form);
-  if (form.get("travel_summary") === "true") await verifyTravelSummaryAttachments(config,context,form,attachments);
+  if(summaryMode && attachments.length) throw new CrmError("Atualiza o CRM: o resumo utiliza ligações e QR codes, não anexos PDF.",409);
+  const shares = summaryMode ? await verifySharesForEmail(config,context.id,id,form) : [];
+  const shareContent = summaryMode ? await renderTravelShares(shares,context.language) : null;
   const quoteDocuments = key === "quote" ? configuredQuoteDocuments() : null;
   const required = key === "invoice" ? undefined : quoteDocuments ? ["quote" as const] : emailTemplates[key].required;
   const missing = required?.filter(role => !attachments.some(file => file.role === role));
@@ -262,6 +242,10 @@ async function send(config: EmailConfig, request: Request, type: string) {
   const outgoingBody = key === "precontract" ? precontractDeliveryBody(body, messageLanguage) :
     quoteDocuments ? quoteBodyWithLinks(body, context.language) : body;
   const message = formatCrmEmail(outgoingBody, messageLanguage, quoteDocuments, signatureCid, precontractGroups);
+  if(shareContent){
+    message.text += "\n\n"+shareContent.text;
+    message.html = message.html.replace('<div style="margin-top:20px">',shareContent.html+'<div style="margin-top:20px">');
+  }
   if ([...message.text].length > mailBodyLimit) throw new CrmError("Encurta a mensagem para incluir a assinatura e os links.");
   const signature = await readFile(join(process.cwd(), "public", "email-signature-inline.jpg")).catch(() => {
     throw new CrmError("Não foi possível incluir a assinatura. Tenta novamente.", 503);
@@ -277,13 +261,14 @@ async function send(config: EmailConfig, request: Request, type: string) {
       { filename: "assinatura-travel-frontiers.jpg", content: signature, contentType: "image/jpeg",
         contentDisposition: "inline", cid: signatureCid },
       ...attachments.map(({ filename, content, contentType }) => ({ filename, content, contentType })),
+      ...(shareContent?.attachments ?? []),
     ],
   });
 
   const started = await rpc<boolean>(config, "crm_begin_email_send", { p_message: {
     ...associations(context), ...(invoice && { client_id: invoice.clientId }), id, template_key: reply ? null : key, internet_message_id: messageId,
     sender: user.toLowerCase(), recipient: recipients.join(", "), cc, subject, body: message.text,
-    attachments: invoice ? [{ filename:invoice.attachment.filename, role:"invoice", invoice_id:invoice.id }] : attachments.map(({ filename, role }) => ({ filename, role })),
+    attachments: invoice ? [{ filename:invoice.attachment.filename, role:"invoice", invoice_id:invoice.id }] : summaryMode ? shares.map(({row})=>({filename:row.file_name,role:"other",share_id:row.id})) : attachments.map(({ filename, role }) => ({ filename, role })),
   } });
   if (!started) throw new CrmError("Este envio já foi registado. Atualiza o histórico e confirma o estado no Roundcube.", 409);
 

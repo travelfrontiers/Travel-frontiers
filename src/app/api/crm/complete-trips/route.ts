@@ -3,6 +3,8 @@ import { supabaseAdminConfig } from "@/lib/crm-api";
 import { lisbonDay } from "@/lib/crm-calendar";
 import { privateJson } from "@/lib/crm-office-api";
 
+import { cleanupTravelShares } from "@/lib/crm-travel-document-shares";
+
 export const runtime = "nodejs";
 
 // Bound catch-up to returns covered by this rollout. Never backfill older records.
@@ -38,7 +40,8 @@ export async function GET(request: NextRequest) {
     });
     if (!response.ok) throw new Error("trip_update_failed");
     const count = response.headers.get("content-range")?.match(/\/(\d+)$/)?.[1];
-    return privateJson({ completed: count === undefined ? null : Number(count) });
+    const sharesPurged=await cleanupTravelShares(config).catch(()=>null);
+    return privateJson({ completed: count === undefined ? null : Number(count), sharesPurged });
   } catch {
     return privateJson({ error: "Falha na conclusão automática de viagens." }, 502);
   }

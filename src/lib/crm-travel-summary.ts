@@ -1,7 +1,6 @@
 import type { EmailLanguage } from "./crm-email-templates";
 
-// Deliberate public contact, already published as Travel Frontiers' WhatsApp link.
-// Never put a private CRM document or access token in a QR code.
+// Public contact, already published on the Travel Frontiers site.
 export const travelSummaryPublicContact = "https://wa.me/351918376604";
 export const travelSummaryAttachmentLimit = 3_800_000;
 export const travelSummaryFileLimit = 10;
@@ -13,9 +12,9 @@ export type TravelSummaryService = {
 };
 
 const copies = {
-  pt: { summary: "Resumo da viagem", hello: "Olá!", intro: "Segue o resumo da tua viagem. Guarda este email para consultares a informação antes e durante a viagem.", destination: "Destino", period: "Datas", reference: "Referência", flights: "Voos", hotels: "Alojamentos", transfers: "Transferes", insurance: "Seguro", unconfirmed: "Por confirmar", confirmed: "Confirmado", noServices: "Ainda sem serviços registados para este resumo.", goodbye: "Se tiveres dúvidas, responde a este email ou contacta-me pela Travel Frontiers.", signoff: "Um abraço" },
-  en: { summary: "Travel summary", hello: "Hello!", intro: "Here is your travel summary. Keep this email for reference before and during your trip.", destination: "Destination", period: "Dates", reference: "Reference", flights: "Flights", hotels: "Accommodation", transfers: "Transfers", insurance: "Insurance", unconfirmed: "To be confirmed", confirmed: "Confirmed", noServices: "No services have been recorded for this summary yet.", goodbye: "If you have any questions, reply to this email or contact me through Travel Frontiers.", signoff: "Best wishes" },
-  fr: { summary: "Récapitulatif du voyage", hello: "Bonjour !", intro: "Voici le récapitulatif de ton voyage. Conserve cet e-mail pour le consulter avant et pendant ton séjour.", destination: "Destination", period: "Dates", reference: "Référence", flights: "Vols", hotels: "Hébergements", transfers: "Transferts", insurance: "Assurance", unconfirmed: "À confirmer", confirmed: "Confirmé", noServices: "Aucun service n’a encore été enregistré pour ce récapitulatif.", goodbye: "Si tu as des questions, réponds à cet e-mail ou contacte-moi via Travel Frontiers.", signoff: "À bientôt" },
+  pt: { summary: "Resumo da viagem", hello: "Olá!", intro: "Segue o resumo da tua viagem. Guarda este email para consultares a informação antes e durante a viagem.", destination: "Destino", period: "Datas", reference: "Referência", flights: "Voos", hotels: "Alojamentos", transfers: "Transferes", insurance: "Seguro", unconfirmed: "Por confirmar", confirmed: "Confirmado", noServices: "Ainda sem serviços registados para este resumo.", goodbye: "Se tiveres dúvidas antes ou durante a viagem, contacta-me diretamente pelo WhatsApp.", signoff: "Um abraço" },
+  en: { summary: "Travel summary", hello: "Hello!", intro: "Here is your travel summary. Keep this email for reference before and during your trip.", destination: "Destination", period: "Dates", reference: "Reference", flights: "Flights", hotels: "Accommodation", transfers: "Transfers", insurance: "Insurance", unconfirmed: "To be confirmed", confirmed: "Confirmed", noServices: "No services have been recorded for this summary yet.", goodbye: "If you have any questions before or during your trip, contact me directly on WhatsApp.", signoff: "Best wishes" },
+  fr: { summary: "Récapitulatif du voyage", hello: "Bonjour !", intro: "Voici le récapitulatif de ton voyage. Conserve cet e-mail pour le consulter avant et pendant ton séjour.", destination: "Destination", period: "Dates", reference: "Référence", flights: "Vols", hotels: "Hébergements", transfers: "Transferts", insurance: "Assurance", unconfirmed: "À confirmer", confirmed: "Confirmé", noServices: "Aucun service n’a encore été enregistré pour ce récapitulatif.", goodbye: "Si tu as des questions avant ou pendant ton séjour, contacte-moi directement sur WhatsApp.", signoff: "À bientôt" },
 } as const;
 
 function clean(value?: string | null) { return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 240) : ""; }

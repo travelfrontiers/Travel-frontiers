@@ -9,23 +9,25 @@ import type { EmailContext } from "@/lib/crm-email-context";
 import { officeButton as button, officeInput as input, officeSecondary as secondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { downloadCrmDrivePdf, loadGoogle } from "@/lib/crm-drive-client";
 import { downloadNasFile, isNasFile } from "@/lib/crm-nas-client";
-import { travelSummaryAttachmentFits, travelSummaryAttachmentLimit, travelSummaryPublicContact, type TravelSummaryDocument, type TravelSummaryRole } from "@/lib/crm-travel-summary";
+import { travelSummaryPublicContact, type TravelSummaryDocument, type TravelSummaryRole } from "@/lib/crm-travel-summary";
 import { precontractBodyWithFields } from "@/lib/crm-precontract-fields";
 import { documentationFields, precontractDeliveryBody, precontractDocumentationBody, precontractInsuranceNote, type PrecontractDocumentGroups } from "@/lib/crm-precontract-documents";
 
 export type CrmEmailMessage = {
   id: string; direction: "in" | "out"; state: string; occurred_at: string;
   sender: string; recipient: string; cc: string | null; subject: string; body: string;
-  attachments: { filename: string }[]; proposal_version: number | null;
+  attachments: { filename: string; share_id?: string }[]; proposal_version: number | null;
 };
 type Template = { key: EmailTemplateKey; label: string; subject: string; body: string; required: EmailAttachmentRole[]; precontractGroups?: PrecontractDocumentGroups | null };
-type EmailData = { context: EmailContext; templates: Template[]; history: CrmEmailMessage[]; quoteDocuments: QuoteDocumentLinks | null; driveClientId: string | null; travelSummary?: { subject: string; body: string; documents: TravelSummaryDocument[] } };
+type SharedDocument = {id:string;document_id:string;role:Exclude<TravelSummaryRole,"qr">;file_name:string;expires_on:string;created_at:string;revoked_at:string|null;};
+type EmailData = { context: EmailContext; templates: Template[]; history: CrmEmailMessage[]; quoteDocuments: QuoteDocumentLinks | null; driveClientId: string | null; travelSummary?: { subject: string; body: string; documents: TravelSummaryDocument[]; expiresOn:string|null; shares:SharedDocument[] } };
 type Candidate = { key: string; subject: string; date: string };
 type Draft = { template: Template; subject: string; body: string; operationId: string; to: string; copyAgency: boolean; reply?: CrmEmailMessage };
 const states: Record<string, string> = { sent: "Enviado", received: "Recebido", sending: "Envio pendente de confirmação", uncertain: "Confirma a entrega no Roundcube", failed: "Falhou" };
 const languageNames = { pt: "Português", en: "Inglês", fr: "Francês" };
 const summaryRoles: Record<Exclude<TravelSummaryRole,"qr">, string> = { voucher: "Voucher", itinerary: "Roteiro", insurance: "Apólice / seguro", other: "Outro documento da viagem" };
-type SummaryFile = { id: string; role: TravelSummaryRole; file: File };
+type SummaryFile = { id: string; role: Exclude<TravelSummaryRole,"qr">; file: File; share?: {id:string;token:string} };
+const shareMax=20*1024*1024,shareTotal=60*1024*1024;
 const roles = Object.keys(emailAttachmentLabels) as EmailAttachmentRole[];
 const formatDate = (date: string) => new Date(date).toLocaleString("pt-PT");
 
@@ -122,25 +124,31 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
     const entry = data?.travelSummary?.documents.find(doc => doc.id === summaryDocId);
     if (!entry || entry.trip_id !== id || summaryFiles.some(item=>item.id===entry.id)) return;
     await run(async()=>{
-      const file = await downloadNasFile(authorizedFetch, entry.drive_file_id, travelSummaryAttachmentLimit);
+      const file = await downloadNasFile(authorizedFetch, entry.drive_file_id, shareMax);
       if (file.type !== "application/pdf" || await file.slice(0,5).text() !== "%PDF-") throw new Error("O documento já não é um PDF válido.");
       const candidate = [...summaryFiles, { id: entry.id, role: summaryRole, file }];
-      if (!travelSummaryAttachmentFits(candidate.map(item=>item.file))) throw new Error("Os anexos ultrapassam os 3,8 MB ou 10 ficheiros. Podes preparar uma cópia leve em Documentos e selecioná-la aqui.");
+      if (candidate.length>10||candidate.reduce((sum,item)=>sum+item.file.size,0)>shareTotal) throw new Error("Seleciona no máximo dez documentos, até 60 MB no total.");
       setSummaryFiles(candidate); setSummaryDocId(""); setSummaryReviewed("");
     });
   }
-  async function addSummaryQr() {
-    await run(async()=>{
-      const QRCode = await import("qrcode");
-      const dataUrl = await QRCode.toDataURL(travelSummaryPublicContact,{ width: 360, margin: 4, errorCorrectionLevel: "M" });
-      const encoded = dataUrl.split(",")[1];
-      if (!encoded || !dataUrl.startsWith("data:image/png;base64,")) throw new Error("Não foi possível preparar o QR.");
-      const bytes = Uint8Array.from(atob(encoded), char=>char.charCodeAt(0));
-      const file = new File([bytes],"Contacto-Travel-Frontiers.png",{type:"image/png"});
-      const candidate: SummaryFile[] = [...summaryFiles.filter(item=>item.role!=="qr"),{id:"public-contact",role:"qr",file}];
-      if (!travelSummaryAttachmentFits(candidate.map(item=>item.file))) throw new Error("O QR ultrapassa o limite dos anexos. Retira um ficheiro ou não incluas o QR.");
-      setSummaryFiles(candidate); setSummaryReviewed("");
-    });
+  async function shareRequest(body:object){
+    const response=await authorizedFetch("/api/crm/travel-document-shares",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||"Não foi possível preparar a ligação do documento.");return result;
+  }
+  async function prepareSummaryShare(item:SummaryFile,operationId:string){
+    if(item.share)return item.share;
+    const digest=await crypto.subtle.digest("SHA-256",await item.file.arrayBuffer());
+    const sha256=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+    const grant=await shareRequest({action:"prepare",tripId:id,documentId:item.id,operationId,role:item.role,size:item.file.size,sha256});
+    const url=new URL(grant.uploadUrl);
+    const supabase=new URL(process.env.NEXT_PUBLIC_SUPABASE_URL||"");
+    if(url.origin!==supabase.origin||url.protocol!=="https:"||!url.pathname.startsWith("/storage/v1/object/upload/sign/crm-travel-document-shares/")||!url.searchParams.get("token"))throw new Error("Ligação privada inválida.");
+    const body=new FormData();body.append("cacheControl","0");body.append("",item.file);
+    const upload=await fetch(url,{method:"PUT",body,headers:{"x-upsert":"false"},credentials:"omit",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(120000)});
+    if(!upload.ok)throw new Error("Não foi possível guardar a cópia privada. Nenhum email foi enviado.");
+    const share={id:grant.id as string,token:grant.token as string};
+    setSummaryFiles(files=>files.map(file=>file.id===item.id?{...file,share}:file));
+    return share;
   }
   function previewSummaryFile(file: File) {
     const url = URL.createObjectURL(file);
@@ -149,7 +157,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
   }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !selectedRecipients.addresses.length || selectedRecipients.invalid || oversized || summaryMode && (!summaryReviewValid || !summaryRecipientsValid)) return;
+    if (!draft || !selectedRecipients.addresses.length || selectedRecipients.invalid || oversized || summaryMode && (!summaryReviewValid || !summaryRecipientsValid || (summaryFiles.length>0&&!data?.travelSummary?.expiresOn))) return;
     await run(async () => {
       const form = new FormData();
       for (const [key, value] of Object.entries({
@@ -159,7 +167,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
       for (const role of roles) for (const file of attachments[role] ?? []) form.append("file_" + role, file);
       if (summaryMode) {
         form.set("travel_summary","true"); form.set("reviewed_summary","true");
-        for (const item of summaryFiles) { form.append("file_other",item.file); form.append("summary_document",item.id); }
+        for (const item of summaryFiles) { const share=await prepareSummaryShare(item,draft.operationId); form.append("summary_document",JSON.stringify(share)); }
       }
       const result = await request(form).catch(async cause => { await load().catch(() => {}); throw cause; });
       setDraft(null);
@@ -183,11 +191,11 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
   const canSync = Boolean(data?.context.recipient || data?.history.some(message => message.direction === "out"));
   const missing = draft ? missingEmailFields(draft.subject + "\n" + draft.body) : [];
   const missingAttachments = draft?.template.required.filter(role => !attachments[role]?.length) ?? [];
-  const allFiles = [...Object.values(attachments).flat(),...summaryFiles.map(item=>item.file)];
+  const allFiles = Object.values(attachments).flat();
   const summaryRecipientsValid = selectedRecipients.addresses.every(address=>data?.context.contacts.some(contact=>contact.email===address));
   const summaryReviewKey = draft ? JSON.stringify([id,draft.to,draft.subject,draft.body,summaryFiles.map(item=>[item.id,item.role,item.file.size])]) : "";
   const summaryReviewValid = Boolean(summaryReviewKey && summaryReviewed===summaryReviewKey);
-  const oversized = allFiles.length > 10 || allFiles.reduce((sum, file) => sum + file.size, 0) > 3_800_000;
+  const oversized = summaryMode ? summaryFiles.length>10||summaryFiles.reduce((sum,item)=>sum+item.file.size,0)>shareTotal : allFiles.length > 10 || allFiles.reduce((sum, file) => sum + file.size, 0) > 3_800_000;
 
   return <section className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
     <button type="button" aria-expanded={open} className="w-full text-left font-semibold text-slate-900" disabled={busy} onClick={() => {
@@ -224,6 +232,10 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
           setNotice(`Envio SMTP: ${smtp ? "ligado" : "indisponível"}. Receção IMAP: ${imap ? "ligada" : "indisponível"}.`);
         })}>Verificar ligação ao Roundcube</button></>}
         {summaryMode && <><p className="text-sm text-slate-600">Revê o resumo e os destinatários desta viagem. O email só é enviado quando confirmares.</p>{!draft && <button type="button" className={secondary} disabled={busy} onClick={()=>void run(async()=>{const current=await load();const template=current.templates.find(item=>item.key==="before_trip");if(!template)throw new Error("O modelo de pré-viagem não está disponível.");compose(template,undefined,undefined,current);})}>Preparar novo resumo</button>}</>}
+        {summaryMode&&Boolean(data.travelSummary?.shares?.length)&&<details className="rounded-xl border border-slate-200 p-3">
+          <summary className="cursor-pointer font-semibold">Gerir ligações de documentos ({data.travelSummary!.shares.length})</summary>
+          <ul className="divide-y divide-slate-200 text-sm">{data.travelSummary!.shares.map(share=><li key={share.id} className="flex flex-wrap items-center gap-2 py-2"><span className="grow break-all">{summaryRoles[share.role]} · {share.file_name} · até {share.expires_on.split("-").reverse().join("/")}{share.revoked_at?" · Revogada":""}</span>{!share.revoked_at&&<button type="button" className="underline text-red-700" disabled={busy} onClick={()=>{if(window.confirm("Revogar esta ligação? O PDF original fica no NAS."))void run(async()=>{await shareRequest({action:"revoke",tripId:id,id:share.id});await load();setNotice("Ligação revogada.");});}}>Revogar</button>}</li>)}</ul>
+        </details>}
         {!summaryMode && !data.context.recipient && <p className="text-sm text-slate-600">Podes indicar os destinatários manualmente no rascunho.</p>}
         {draft && !model && <form className="space-y-3" onSubmit={send}>
           <fieldset className="space-y-2">
@@ -257,8 +269,8 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
               Enviar cópia para {agencyCopyAddress}
             </label>}
           </fieldset>
-          <label className="block text-sm">Assunto<input required maxLength={240} className={input} value={draft.subject} onChange={event => setDraft({ ...draft, subject: event.target.value })} /></label>
-          <label className="block text-sm">Mensagem<textarea required maxLength={24000} rows={12} className={input} value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })} /></label>
+          <label className="block text-sm">Assunto<input required maxLength={240} className={input} disabled={busy} value={draft.subject} onChange={event => setDraft({ ...draft, subject: event.target.value })} /></label>
+          <label className="block text-sm">Mensagem<textarea required maxLength={24000} rows={12} className={input} disabled={busy} value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })} /></label>
           <div className="space-y-2">
             <p className="text-sm font-semibold">Assinatura</p>
             {/* The same remote image is used by email clients. */}
@@ -280,20 +292,21 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
             {!draft.template.precontractGroups && <p role="alert" className="text-red-700">Há documentos do modelo sem link disponível.</p>}
           </div>}
           {summaryMode ? <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
-            <legend className="text-sm font-semibold">Documentação da viagem · 3,8 MB no total</legend>
-            <p className="text-xs text-slate-600">Seleciona apenas PDFs apropriados para todos os destinatários. Faturas e documentos identificados como pessoais ou internos não estão disponíveis nesta lista. Nenhum PDF é incluído automaticamente.</p>
+            <legend className="text-sm font-semibold">Documentos da viagem · QR code + ligação</legend>
+            <p className="text-xs text-slate-600">Seleciona apenas PDFs apropriados para todos os destinatários. Faturas e documentos identificados como pessoais ou internos não estão disponíveis nesta lista. Os PDFs não seguem em anexo. É guardada uma cópia privada, acessível através da ligação ou do QR code. Quem tiver a ligação pode consultar o ficheiro.</p>
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="text-sm">Tipo de documento<select className={input} value={summaryRole} disabled={busy} onChange={event=>setSummaryRole(event.target.value as Exclude<TravelSummaryRole,"qr">)}>{Object.entries(summaryRoles).map(([role,label])=><option key={role} value={role}>{label}</option>)}</select></label>
               <label className="text-sm">Documento guardado na viagem<select className={input} value={summaryDocId} disabled={busy} onChange={event=>setSummaryDocId(event.target.value)}><option value="">Seleciona um PDF</option>{data.travelSummary?.documents.filter(doc=>!summaryFiles.some(item=>item.id===doc.id)).map(doc=><option key={doc.id} value={doc.id}>{doc.file_name}</option>)}</select></label>
             </div>
-            <button type="button" className={secondary} disabled={busy||!summaryDocId} onClick={()=>void addSummaryDocument()}>Anexar PDF da viagem</button>
+            <button type="button" className={secondary} disabled={busy||!summaryDocId} onClick={()=>void addSummaryDocument()}>Adicionar QR code do documento</button>
             {!data.travelSummary?.documents.length && <p className="text-xs text-slate-600">Sem PDFs disponíveis. Guarda primeiro o voucher, o roteiro ou a apólice em Documentos.</p>}
-            <div className="flex flex-wrap items-center gap-2 text-sm"><button type="button" className={secondary} disabled={busy||summaryFiles.some(item=>item.role==="qr")} onClick={()=>void addSummaryQr()}>Adicionar QR de contacto WhatsApp (opcional)</button><a href={travelSummaryPublicContact} className="underline" target="_blank" rel="noreferrer">Destino público do QR</a></div>
-            {summaryFiles.length>0&&<ul className="divide-y divide-slate-200 text-sm">{summaryFiles.map(item=><li key={item.id} className="flex flex-wrap items-center gap-2 py-2"><span className="min-w-0 grow break-all"><strong>{item.role==="qr"?"QR de contacto":summaryRoles[item.role]}</strong> · {item.file.name} ({Math.ceil(item.file.size/1024)} KB)</span><button type="button" className="underline" disabled={busy} onClick={()=>previewSummaryFile(item.file)}>Pré-visualizar</button><button type="button" className="underline text-red-700" disabled={busy} onClick={()=>{setSummaryFiles(files=>files.filter(file=>file.id!==item.id));setSummaryReviewed("");}}>Retirar</button></li>)}</ul>}
-            <p className="text-xs text-slate-600">{allFiles.length} ficheiro(s) · {(allFiles.reduce((sum,file)=>sum+file.size,0)/1_000_000).toFixed(2)} MB / 3,8 MB.</p>
-            {!summaryFiles.some(item=>item.role==="voucher") && <p role="status" className="text-sm text-orange-800">Ainda não foi anexado um voucher.</p>}
-            {!summaryFiles.some(item=>item.role==="itinerary") && <p role="status" className="text-sm text-orange-800">Ainda não foi anexado um roteiro.</p>}
-            <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" className="size-4 shrink-0 appearance-auto" checked={summaryReviewValid} disabled={busy} onChange={event=>setSummaryReviewed(event.currentTarget.checked?summaryReviewKey:"")} /><span>Revisto: confirmei a informação, os destinatários e cada anexo. Os documentos selecionados são adequados a todos os destinatários. Aceito eventuais documentos em falta indicados acima.</span></label>
+            {data.travelSummary?.expiresOn?<p className="text-xs text-slate-600">Ligações válidas até {data.travelSummary.expiresOn.split("-").reverse().join("/")} (um mês após o regresso), com revogação antecipada. Até 20 MB por PDF e 60 MB no total.</p>:<p className="text-sm text-orange-800">Define a data de regresso para gerar ligações.</p>}
+            <p className="text-xs">O email inclui também uma <a className="underline" href={travelSummaryPublicContact} target="_blank" rel="noreferrer">ligação direta ao WhatsApp</a>.</p>
+            {summaryFiles.length>0&&<ul className="divide-y divide-slate-200 text-sm">{summaryFiles.map(item=><li key={item.id} className="flex flex-wrap items-center gap-2 py-2"><span className="min-w-0 grow break-all"><strong>{summaryRoles[item.role]} · QR + ligação</strong> · {item.file.name} ({Math.ceil(item.file.size/1024)} KB)</span><button type="button" className="underline" disabled={busy} onClick={()=>previewSummaryFile(item.file)}>Pré-visualizar</button><button type="button" className="underline text-red-700" disabled={busy} onClick={()=>{setSummaryFiles(files=>files.filter(file=>file.id!==item.id));setSummaryReviewed("");}}>Retirar</button></li>)}</ul>}
+            <p className="text-xs text-slate-600">{summaryFiles.length} documento(s) · {(summaryFiles.reduce((sum,item)=>sum+item.file.size,0)/1_000_000).toFixed(2)} MB. Os PDFs não seguem em anexo.</p>
+            {!summaryFiles.some(item=>item.role==="voucher") && <p role="status" className="text-sm text-orange-800">Ainda não foi selecionado um voucher.</p>}
+            {!summaryFiles.some(item=>item.role==="itinerary") && <p role="status" className="text-sm text-orange-800">Ainda não foi selecionado um roteiro.</p>}
+            <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" className="size-4 shrink-0 appearance-auto" checked={summaryReviewValid} disabled={busy} onChange={event=>setSummaryReviewed(event.currentTarget.checked?summaryReviewKey:"")} /><span>Revisto: confirmei a informação, os destinatários e cada documento. Os PDFs são adequados a todos os destinatários e autorizo as ligações durante o prazo indicado. Aceito eventuais documentos em falta indicados acima.</span></label>
           </fieldset> : <fieldset className="grid gap-3 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-semibold">Anexos · até 3,8 MB no total</legend>
             {roles.filter(role => role === "other" || draft.template.required.includes(role)).map(role => <div key={role}>
@@ -310,9 +323,9 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
             </div>)}
           </fieldset>}
           {missing.length > 0 && <p className="text-sm text-orange-800">Completa no texto os campos assinalados: {missing.map(field => field.replaceAll("_", " ")).join(", ")}.</p>}
-          {oversized && <p className="text-sm text-red-700">O limite é de 10 ficheiros e 3,8 MB no total.</p>}
+          {oversized && <p className="text-sm text-red-700">{summaryMode?"O limite é de 10 documentos e 60 MB no total.":"O limite é de 10 ficheiros e 3,8 MB no total."}</p>}
           <div className="flex flex-wrap gap-2">
-            <button className={button} disabled={busy || oversized || data.context.archived || !selectedRecipients.addresses.length || selectedRecipients.invalid || summaryMode && (!summaryReviewValid || !summaryRecipientsValid) || Boolean(missing.length || missingAttachments.length) || draft.template.key === "precontract" && !draft.reply && !draft.template.precontractGroups}>Enviar email</button>
+            <button className={button} disabled={busy || oversized || data.context.archived || !selectedRecipients.addresses.length || selectedRecipients.invalid || summaryMode && (!summaryReviewValid || !summaryRecipientsValid || (summaryFiles.length>0&&!data?.travelSummary?.expiresOn)) || Boolean(missing.length || missingAttachments.length) || draft.template.key === "precontract" && !draft.reply && !draft.template.precontractGroups}>Enviar email</button>
             {!summaryMode && <button type="button" className={secondary} disabled={busy} onClick={() => setModel(draft.template)}>Editar modelo</button>}
             <button type="button" className={secondary} disabled={busy} onClick={() => setDraft(null)}>Fechar rascunho</button>
           </div>
@@ -349,7 +362,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
             <summary className="cursor-pointer break-words"><strong>{message.subject}</strong> · {states[message.state]} · {formatDate(message.occurred_at)}{message.proposal_version ? " · v" + message.proposal_version : ""}</summary>
             <p className="mt-2 break-all text-xs text-slate-600">{message.sender} → {message.recipient}{message.cc ? " · CC " + message.cc : ""}</p>
             <p className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words">{message.body}</p>
-            {!!message.attachments.length && <p className="mt-2 break-all text-xs">Anexos: {message.attachments.map(file => file.filename).join(", ")}</p>}
+            {!!message.attachments.length && <p className="mt-2 break-all text-xs">Documentos: {message.attachments.map(file => file.filename+(file.share_id?" (QR + ligação)":"")).join(", ")}</p>}
             {message.direction === "in" && (scope !== "proposal" || message.proposal_version === version) && <div className="mt-2 flex flex-wrap gap-2">
               <button type="button" className={secondary} disabled={busy || Boolean(draft)} onClick={() => {
                 const template = data.templates.find(item => !item.required.length && item.key !== "precontract");
