@@ -295,7 +295,7 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  result=await form.POST(request(lead,{"x-forwarded-for":"192.0.2.1"}));assert.equal(result.status,429);assert.equal(mails,0);assert.ok(calls[0].url.endsWith("/rpc/crm_submit_public_request"));const payload=JSON.parse(calls[0].init.body);assert.equal(payload.p_lead.travel_period,lead.travel_period);assert.match(payload.p_client_hash,/^[a-f0-9]{64}$/);assert.ok(!calls[0].init.body.includes("192.0.2.1"));
  reply={ok:true,status:200,data:{duplicate:true}};result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(mails,0);
  reply={ok:true,status:200,data:{duplicate:false}};result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(mails,1);assert.match(lastMail.text,/Período aproximado: Segunda quinzena de abril/);
- // The existing private operations bot receives a single generic alert per accepted, new web request.
+ // The existing private operations bot receives a single summary alert per accepted, new web request.
  env.CRM_OPERATIONS_BOT_TOKEN="123:synthetic_token";
  env.CRM_OPERATIONS_CHAT_ID="12345";
  let telegramMode="ok", duplicate=false, telegramCount=0;
@@ -313,7 +313,12 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  assert.equal(telegramCount,1);assert.equal(mails,before+1);
  assert.equal(alerts[0].chat_id,"12345");assert.match(alerts[0].text,/Novo pedido de viagem/);
  assert.match(alerts[0].text,/https:\/\/promo\.travelfrontiers\.pt\/admin\/crm/);
- assert.doesNotMatch(alerts[0].text,/Synthetic Test|synthetic@example\.invalid|Segunda quinzena/);
+ assert.match(alerts[0].text,/Nome: Synthetic Test/);
+ assert.match(alerts[0].text,/Destino: Synthetic/);
+ assert.match(alerts[0].text,/Datas: Segunda quinzena de abril \(flexível\)/);
+ assert.match(alerts[0].text,/Viajantes: 2 adultos \+ 2 crianças/);
+ assert.match(alerts[0].text,/Orçamento por pessoa: 1\.500 € – 2\.000 €/);
+ assert.doesNotMatch(alerts[0].text,/synthetic@example\.invalid/);
  assert.equal(alerts[0].link_preview_options.is_disabled,true);
  assert.equal(calls.length,2);
  duplicate=true;result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(telegramCount,1);
@@ -323,8 +328,21 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  telegramMode="rejected";result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(result.body.notificationPending,true);assert.equal(telegramCount,4);
  mailFails=false;telegramMode="ok";const savedHost=env.CRM_SMTP_HOST;delete env.CRM_SMTP_HOST;
  result=await form.POST(request(lead));assert.equal(result.status,200);assert.equal(result.body.notificationPending,false);assert.equal(telegramCount,5);
- env.CRM_SMTP_HOST=savedHost;delete env.CRM_OPERATIONS_BOT_TOKEN;delete env.CRM_OPERATIONS_CHAT_ID;
- console.log("New lead alerts: post-insert only, deduplicated, private chat, no personal data, independent email fallback.");
+ env.CRM_SMTP_HOST=savedHost;
+ const exactStart=lisbonDay();
+ const exactEnd=lisbonDay(new Date(Date.now()+3*86400000));
+ result=await form.POST(request({...lead,language:"fr",date_flexible:false,travel_period:null,departure_date:exactStart,return_date:exactEnd,adults:1,children_count:0,children_ages:[],budget:"undecided",phone:"+351000000000",notes:"Private note"}));
+ assert.equal(result.status,200);assert.equal(telegramCount,6);
+ assert.ok(alerts[5].text.includes("Datas: "+exactStart.split("-").reverse().join("/")+" a "+exactEnd.split("-").reverse().join("/")));
+ assert.match(alerts[5].text,/Viajantes: 1 adulto/);
+ assert.match(alerts[5].text,/Orçamento por pessoa: Ainda não defini/);
+ assert.doesNotMatch(alerts[5].text,/Private note|\+351000000000|synthetic@example\.invalid/);
+ result=await form.POST(request({...lead,full_name:"Synthetic\nFalso: sim",destination:"Madeira https://example.invalid",travel_period:"Abril @testhandle"}));
+ assert.equal(result.status,200);assert.equal(telegramCount,7);
+ assert.match(alerts[6].text,/Nome: Synthetic Falso: sim/);
+ assert.doesNotMatch(alerts[6].text,/example\.invalid|@testhandle|\nFalso:/);
+ delete env.CRM_OPERATIONS_BOT_TOKEN;delete env.CRM_OPERATIONS_CHAT_ID;
+ console.log("New lead alerts: post-insert only, deduplicated, private chat, requested summary only, independent email fallback.");
  reply={ok:true,status:200,data:{duplicate:true}};
  const today=lisbonDay();
  const later=lisbonDay(new Date(Date.now()+3*86400000));

@@ -19,9 +19,20 @@ function validDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+// Keep untrusted form values on one line and omit links/handles in the alert.
+function alertField(value: string): string {
+  return value.replace(/\p{Cf}/gu, "").replace(/[\p{Cc}\s]+/gu, " ")
+    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+|\S+@\S+|@[a-z0-9_]+|\b(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?:[/:?#]\S*)?/giu, "[ligação omitida]")
+    .trim() || "Por confirmar";
+}
+
+function telegramDate(date: string): string {
+  return date.split("-").reverse().join("/");
+}
+
 // Alerts go only to the same private chat already configured for CRM operations.
-// No visitor-controlled contact details or links are copied into Telegram.
-async function notifyNewRequestTelegram(): Promise<boolean> {
+// The requested summary omits contact details and free-form notes.
+async function notifyNewRequestTelegram(summary: string): Promise<boolean> {
   const token = (process.env.CRM_OPERATIONS_BOT_TOKEN || process.env.CRM_TELEGRAM_BOT_TOKEN)?.trim();
   const chat = (process.env.CRM_OPERATIONS_CHAT_ID || process.env.CRM_TELEGRAM_CHAT_ID)?.trim();
   if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token) || !chat || !/^[1-9]\d{0,15}$/.test(chat)) {
@@ -34,7 +45,7 @@ async function notifyNewRequestTelegram(): Promise<boolean> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         chat_id: chat,
-        text: "🔔 Travel Frontiers · Novo pedido de viagem\n\nRecebeste um novo pedido pelo formulário do site. Consulta Pedidos no CRM:\nhttps://promo.travelfrontiers.pt/admin/crm",
+        text: summary,
         link_preview_options: { is_disabled: true },
       }),
       signal: AbortSignal.timeout(8000),
@@ -105,7 +116,7 @@ export async function POST(request: NextRequest) {
     console.warn("Trip request rejected: invalid travelers or child ages");
     return NextResponse.json({ error: "invalid_request", field: "travelers" }, { status: 400 });
   }
-  if (!budget || !budgetLabels[budget]) {
+  if (!budget || !Object.hasOwn(budgetLabels, budget)) {
     console.warn("Trip request rejected: invalid budget");
     return NextResponse.json({ error: "invalid_request", field: "budget" }, { status: 400 });
   }
@@ -145,7 +156,27 @@ export async function POST(request: NextRequest) {
     const result = await response.json() as { duplicate?: boolean };
     if (result.duplicate) return NextResponse.json({ ok: true, duplicate: true });
     // Start the Telegram notification immediately after the insert, independently of SMTP.
-    const telegram = notifyNewRequestTelegram();
+    const dates = departure_date && return_date
+      ? `${telegramDate(departure_date)} a ${telegramDate(return_date)}${date_flexible ? " (flexíveis)" : ""}`
+      : [
+          travel_period ? `${alertField(travel_period)} (flexível)` : null,
+          departure_date ? `partida ${telegramDate(departure_date)}` : null,
+          return_date ? `regresso ${telegramDate(return_date)}` : null,
+        ].filter(Boolean).join(" · ");
+    const travelers = `${adults} ${adults === 1 ? "adulto" : "adultos"}${children_ages.length ? ` + ${children_ages.length} ${children_ages.length === 1 ? "criança" : "crianças"}` : ""}`;
+    const summary = [
+      "🔔 Travel Frontiers · Novo pedido de viagem",
+      "",
+      `Nome: ${alertField(full_name)}`,
+      `Destino: ${alertField(destination)}`,
+      `Datas: ${dates}`,
+      `Viajantes: ${travelers}`,
+      `Orçamento por pessoa: ${budgetLabels[budget].pt}`,
+      "",
+      "Consultar no CRM:",
+      "https://promo.travelfrontiers.pt/admin/crm",
+    ].join("\n");
+    const telegram = notifyNewRequestTelegram(summary);
     const smtpHost = process.env.CRM_SMTP_HOST;
     const smtpUser = process.env.CRM_SMTP_USER;
     const smtpPassword = process.env.CRM_SMTP_PASSWORD;
