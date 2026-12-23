@@ -192,7 +192,7 @@ export default function TripRequestForm({ lang, initialDestination = "", today =
         <label className="space-y-2 text-sm font-medium text-slate-800 public-dark:text-slate-100">{t.details}<textarea className={inputClass} name="notes" rows={4} maxLength={4000} placeholder={t.detailsHint} /></label>
       </div>
       <label className="hidden" aria-hidden="true">Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
-      <label className="flex items-start gap-3 text-sm leading-6 text-slate-700 public-dark:text-slate-200"><input name="consent_privacy" type="checkbox" required className="mt-1 size-4 accent-teal-800" /><span>{t.privacy} <a href="https://www.travelfrontiers.pt/privacy.html" target="_blank" rel="noreferrer" className="underline">{t.privacyLink}</a> {t.privacyEnd}</span></label>
+      <label className="flex items-start gap-3 text-sm leading-6 text-slate-700 public-dark:text-slate-200"><input name="consent_privacy" type="checkbox" required className="mt-1 size-4 accent-teal-800" /><span>{t.privacy} <a href={`https://www.travelfrontiers.pt/privacy.html?lang=${lang}`} target="_blank" rel="noreferrer" className="underline">{t.privacyLink}</a> {t.privacyEnd}</span></label>
       {message && <div ref={confirmationRef} id="trip-request-confirmation" role={success ? "status" : "alert"} tabIndex={-1} className={`rounded-xl border p-4 text-sm font-medium outline-none ${success ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-red-200 bg-red-50 text-red-800"}`}>{message}</div>}
       <button className="rounded-full bg-teal-800 px-7 py-3 font-semibold text-white transition hover:bg-teal-900 disabled:cursor-wait disabled:opacity-60" type="submit" disabled={busy}>{busy ? t.sending : t.send}</button>
     </form>

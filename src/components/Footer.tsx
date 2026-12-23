@@ -145,7 +145,7 @@ export default function Footer({ lang }: FooterProps) {
                         </div>
                         <div className="flex gap-6">
                             <a
-                                href="https://www.travelfrontiers.pt/privacy.html"
+                                href={`https://www.travelfrontiers.pt/privacy.html?lang=${lang}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="hover:text-orange-500 transition-colors duration-300"
