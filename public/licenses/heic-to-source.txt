@@ -1,0 +1,22 @@
+Optional HEIC/HEIF image decoder (local processing only)
+
+heic-to 1.4.2, copyright Hopper Gee and contributors
+https://github.com/hoppergee/heic-to
+https://github.com/hoppergee/heic-to/tree/v1.4.2
+https://registry.npmjs.org/heic-to/-/heic-to-1.4.2.tgz
+Licensed GNU Lesser General Public License version 3 or later.
+See heic-to-1.4.2-LGPL-3.txt and heic-to-GPL-3.txt.
+GPL v3 full text: https://www.gnu.org/licenses/gpl-3.0.txt
+
+The unmodified CSP-safe decoder distribution is separately served at
+/ocr-assets/heic/heic-to.mjs. The build copies the pinned upstream module
+(heic-to/dist/csp/heic-to.js) byte-for-byte; it is not bundled into the CRM.
+This module is optional and replaceable with a compatible modified build.
+Source and the upstream scripts for building it are in the package/repository
+above.
+
+The heic-to README identifies its included libheif version as 1.21.2.
+Corresponding upstream source, releases and building instructions:
+https://github.com/strukturag/libheif/tree/v1.21.2
+https://github.com/strukturag/libheif/releases/tag/v1.21.2
+https://github.com/hoppergee/heic-to/blob/v1.4.2/README.md
