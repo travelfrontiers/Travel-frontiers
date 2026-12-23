@@ -225,6 +225,15 @@ function readPortuguesePassportZone(scans: string[], today: string, cover: NonNu
   for (const scan of scans) {
     const rows = scan.split(/\r?\n/).map(mrzRow).filter(Boolean);
     for (let index = 0; index < rows.length; index++) {
+      // A damaged right half of the MRZ must not discard the independently
+      // checked number and birth date at its start. Require the complete
+      // printed cover and both check digits; never accept an unchecked number.
+      const prefix = rows[index].match(/^([A-Z]{2}[0-9OQILZSB]{6})<([0-9OQILZSB])PRT([0-9OQILZSB]{6})([0-9OQILZSB])/);
+      if (prefix) {
+        const number = prefix[1].slice(0, 2) + numericOcr(prefix[1].slice(2));
+        if (checked(number + "<", numericOcr(prefix[2])) &&
+            mrzDate(prefix[3], prefix[4], today, true) === cover.birth_date) found.add(number);
+      }
       // Sparse OCR can split the bottom row or lose its leading characters.
       for (const row of [rows[index], rows[index] + (rows[index + 1] || "")]) {
         const zone = row.match(/([A-Z0-9<])?PRT([A-Z0-9]{6})([A-Z0-9])[MFX<]([A-Z0-9]{6})([A-Z0-9])/);

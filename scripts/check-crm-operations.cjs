@@ -308,6 +308,15 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  assert.equal(recognizedLayout.full_name, "Ana Maria Silva Exemplo");
  assert.equal(recognizedLayout.expires_on, "2035-09-25");
  assert.equal(readIdentityPage([noisyCover,foldedRows,damagedRow],"2026-11-13",["XY123457"]).document_number, "");
+ // The end of a skewed MRZ can be unreadable while its number and birth
+ // check digits remain valid. No unchecked or conflicting number is accepted.
+ const clipped = validNumber + "<" + numberCheck + "PRT900912" + birthCheck + "F35";
+ assert.equal(readIdentityPage([noisyCover, clipped],"2026-11-11").document_number,validNumber);
+ assert.equal(readIdentityPage([noisyCover, validNumber + "<" + (Number(numberCheck)+1)%10 + "PRT900912" + birthCheck],"2026-11-11").document_number,"");
+ assert.equal(readIdentityPage([noisyCover, validNumber + "<" + numberCheck + "PRT900913" + checkDigit("900913")],"2026-11-11").document_number,"");
+ const otherNumber="XY223356";
+ const otherClipped=otherNumber + "<" + checkDigit(otherNumber+"<") + "PRT900912" + birthCheck;
+ assert.equal(readIdentityPage([noisyCover,clipped,otherClipped],"2026-11-11").document_number,"");
  const alternative=read("PASSAPORTE\nSobrenome / Surname\nCOSTA TESTE\nGiven name(s): MARTA JOANA\nPassport No.\nXY123456\nD.O.B. 12/09/1990\nDate of expiration 25/09/2035");
  assert.deepEqual(alternative,{document_type:"passport",full_name:"Marta Joana Costa Teste",birth_date:"1990-09-12",expires_on:"2035-09-25",document_number:"XY123456"});
 

@@ -559,6 +559,12 @@ export async function scanClientDocument(
           }
           if (!isCompleteReading(best)) best = await readMachineZone(worker,PSM.SINGLE_BLOCK,orientedPage,scans,best,today,signal,passportNumbers);
         }
+        // The text detector can miss every numbered line when glare or the
+        // fold between passport pages dominates the initial image. Geometric
+        // crops are a last resort independent of those detected bounding boxes.
+        if (!isCompleteReading(best) && best.document_type !== "identity_card") {
+          best = await recoverPassportRegions(worker, PSM, orientedPage, scans, best, today, signal, onProgress);
+        }
         readings.push(best);
       } finally {
         if (orientedPage !== page) {orientedPage.width=0;orientedPage.height=0;}
@@ -569,6 +575,77 @@ export async function scanClientDocument(
     if(worker) await worker.terminate().catch(()=>{});
     for(const { image } of pages) {image.width=0;image.height=0;}
   }
+}
+
+// A contrast-normalized grayscale copy helps with the shadow across the
+// printed passport and MRZ. No image leaves the browser.
+function normalizePassportCrop(sample: HTMLCanvasElement) {
+  const {result, context} = canvas(sample.width, sample.height);
+  context.drawImage(sample, 0, 0);
+  const image = context.getImageData(0, 0, result.width, result.height);
+  const histogram = new Uint32Array(256);
+  const data = image.data;
+  for (let pixel = 0; pixel < data.length; pixel += 4) {
+    const gray = Math.round(.299 * data[pixel] + .587 * data[pixel+1] + .114 * data[pixel+2]);
+    data[pixel] = data[pixel+1] = data[pixel+2] = gray;
+    histogram[gray]++;
+  }
+  const total = data.length / 4;
+  let low = 0, high = 255, count = 0;
+  while (low < 255 && (count += histogram[low]) < total * .02) low++;
+  count = 0;
+  while (high > 0 && (count += histogram[high]) < total * .02) high--;
+  if (high - low > 10) for (let pixel = 0; pixel < data.length; pixel += 4) {
+    const gray = Math.round((data[pixel] - low) * 255 / (high - low));
+    data[pixel] = data[pixel+1] = data[pixel+2] = gray;
+  }
+  context.putImageData(image, 0, 0);
+  return result;
+}
+
+async function recoverPassportRegions(worker: OcrWorker, modes: typeof import("tesseract.js").PSM,
+  page: HTMLCanvasElement, scans: string[], reading: DocumentReading, today: string,
+  signal: AbortSignal, onProgress: (message: string) => void) {
+  let best = reading;
+  // Retain every original reading; only adopt a fallback which adds evidence
+  // without deleting or contradicting previously recognized fields.
+  function consider(text: string) {
+    const candidate = readIdentityPage([...scans, text], today);
+    const keys = Object.keys(best) as (keyof DocumentReading)[];
+    const compatible = keys.every(key => !best[key] || (key === "full_name"
+      ? String(best[key]).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase() === String(candidate[key]).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+      : best[key] === candidate[key]));
+    // Keep agreeing scans even if they do not yet add a field, since the
+    // cover and the machine-readable zone establish evidence together.
+    if (compatible) {
+      scans.push(text);
+      best = candidate;
+    }
+  }
+  const samples = [
+    {box:[.12,.015,.77,.275], mode:modes.SPARSE_TEXT, machine:false, normalize:false},
+    {box:[.10,0,.80,.36], mode:modes.SPARSE_TEXT, machine:false, normalize:true},
+    {box:[.10,.06,.80,.38], mode:modes.SPARSE_TEXT, machine:false, normalize:true},
+    {box:[.06,.73,.96,.96], mode:modes.SINGLE_BLOCK, machine:true, normalize:true},
+    {box:[.06,.77,.96,.96], mode:modes.SINGLE_BLOCK, machine:true, normalize:true},
+    {box:[.06,.68,.96,.98], mode:modes.SINGLE_BLOCK, machine:true, normalize:true},
+  ];
+  for (const {box:[left,top,right,bottom], mode,machine,normalize} of samples) {
+    signal.throwIfAborted();
+    if (isCompleteReading(best)) break;
+    if (!machine && best.full_name && best.birth_date && best.expires_on) continue;
+    if (machine && best.document_number && best.document_type) continue;
+    onProgress(machine ? "A verificar os dígitos de controlo do passaporte…" : "A ler os campos impressos separadamente…");
+    const width = page.width * (right-left);
+    const cropped = cropRegion(page,page.width*left,page.height*top,page.width*right,page.height*bottom,Math.min(2,2000/width));
+    if (!cropped) continue;
+    const sample = normalize ? normalizePassportCrop(cropped) : cropped;
+    try {
+      await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:machine?"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<":""});
+      consider((await abortable(worker.recognize(sample),signal)).data.text);
+    } finally { cropped.width=cropped.height=sample.width=sample.height=0; }
+  }
+  return best;
 }
 
 async function readMachineZone(worker: OcrWorker, mode: OcrPageMode, page: HTMLCanvasElement, scans: string[], reading: DocumentReading, today: string, signal: AbortSignal, passportNumbers: string[] = []) {
