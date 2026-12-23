@@ -158,21 +158,60 @@ function printedDocumentNumber(lines: string[]) {
   return found.size === 1 ? [...found][0] : "";
 }
 
-export function readPortuguesePassportCover(scans: string[]) {
-  for (const scan of scans) {
-    const lines = scan.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    const surname = labelledName(lines, /^\[01\]/);
-    const given = labelledName(lines, /^\[02\]/);
-    const birth = lines.find(line => /^\[05\]/.test(line));
-    const expiry = lines.find(line => /^\[11\]/.test(line));
-    if (!surname || !given || !birth || !expiry) continue;
-    const birthDate = printedDate(birth);
-    const expiresOn = printedDate(expiry);
-    if (birthDate && expiresOn && birthDate < expiresOn) {
-      return { full_name: given + " " + surname, birth_date: birthDate, expires_on: expiresOn };
+// The large numbered labels on the Portuguese passport can be read even
+// when the small bilingual labels and MRZ are damaged. OCR often confuses
+// brackets with braces, O with zero, or the opening bracket with I/1/J.
+const coverFieldLabel = (field: "01" | "02" | "05" | "11") => new RegExp(
+  `^[\\[({I1LJ|]\\s*${field.replace("0", "[0O]")}\\s*[\\])}]\\s*`,
+);
+const anyCoverField = /^[\[({I1LJ|]\s*[0O1]\s*\d\s*[\])}]/;
+export const isPortuguesePassportCoverLabel = (line: string) => (["01", "02", "05", "11"] as const).some(field => coverFieldLabel(field).test(fold(line.trim())));
+function coverFields(scan: string) {
+  const lines = scan.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  function date(field: "05" | "11") {
+    const label = coverFieldLabel(field);
+    const dates = new Set<string>();
+    for (const [index, line] of lines.entries()) {
+      if (!label.test(fold(line))) continue;
+      const next = lines[index + 1] || "";
+      // Do not mistake the next numbered field for the value of this field.
+      const value = printedDate(line) || (!anyCoverField.test(fold(next)) && !fieldLabel.test(fold(next)) ? printedDate(next) : "");
+      if (value) dates.add(value);
     }
+    return dates.size === 1 ? [...dates][0] : "";
   }
-  return null;
+  const surname = labelledName(lines, coverFieldLabel("01"));
+  const given = labelledName(lines, coverFieldLabel("02"));
+  return { full_name: surname && given ? given + " " + surname : "", birth_date: date("05"), expires_on: date("11") };
+}
+
+export function readPortuguesePassportCover(scans: string[]) {
+  const complete = scans.map(coverFields).filter(fields =>
+    fields.full_name && fields.birth_date && fields.expires_on && fields.birth_date < fields.expires_on);
+  const first = complete[0];
+  return first && complete.every(fields => nameKey(fields.full_name) === nameKey(first.full_name) &&
+    fields.birth_date === first.birth_date && fields.expires_on === first.expires_on) ? first : null;
+}
+
+// A missing expiry or birth date must not discard an otherwise legible name.
+// A field is suggested only when the numbered candidates agree. Confirmed MRZ
+// fields keep precedence; the review checkbox remains mandatory in the CRM.
+function partialCoverFields(scans: string[], result: DocumentReading, today: string) {
+  const candidates = scans.map(coverFields).filter(fields =>
+    (!fields.birth_date || fields.birth_date <= today) &&
+    (!fields.birth_date || !fields.expires_on || fields.birth_date < fields.expires_on) &&
+    (!result.birth_date || !fields.birth_date || result.birth_date === fields.birth_date) &&
+    (!result.expires_on || !fields.expires_on || result.expires_on === fields.expires_on) &&
+    (!result.full_name || !fields.full_name || nameKey(result.full_name) === nameKey(fields.full_name)));
+  const unique = (values: string[], key = (value: string) => value) => {
+    const nonempty = values.filter(Boolean);
+    return nonempty.length && new Set(nonempty.map(key)).size === 1 ? nonempty[0] : "";
+  };
+  const names = unique(candidates.map(fields => fields.full_name), nameKey);
+  // Numbered dates are meaningful when a second field of the same cover was
+  // recognized; a stray "[11]" elsewhere is not passport evidence.
+  const dates = candidates.filter(fields => fields.full_name || (fields.birth_date && fields.expires_on));
+  return { full_name: names, birth_date: unique(dates.map(fields => fields.birth_date)), expires_on: unique(dates.map(fields => fields.expires_on)) };
 }
 
 function readPortuguesePassportZone(scans: string[], today: string, cover: NonNullable<ReturnType<typeof readPortuguesePassportCover>>, printedNumbers: string[]) {
@@ -265,7 +304,8 @@ export function readIdentityPage(scans: string[], today: string, passportNumbers
   }
   if (!result.document_type) {
     if (/\bCARTAO\s+DE\s+CIDADAO\b/.test(normalized)) result.document_type = "identity_card";
-    else if (/\b(PASSAPORTE|PASSPORT|PASSEPORT)\b/.test(normalized)) result.document_type = "passport";
+    else if (/\b(PASSAPORTE|PASSPORT|PASSEPORT)\b/.test(normalized) ||
+      (readPortuguesePassportCover(scans) && lines.some(line => /^P[A-Z<]PRT[A-Z<]{4}/.test(mrzRow(line))))) result.document_type = "passport";
   }
   if (result.document_type === "passport") {
     const partial = partialPortuguesePassport(scans, today);
@@ -289,18 +329,30 @@ export function readIdentityPage(scans: string[], today: string, passportNumbers
   const cover = result.document_type === "passport" ? readPortuguesePassportCover(scans) : null;
   if (cover && cover.birth_date <= today && !verified.some(candidate =>
     (candidate.birth_date && candidate.birth_date !== cover.birth_date) ||
-    (candidate.expires_on && candidate.expires_on !== cover.expires_on))) {
+    (candidate.expires_on && candidate.expires_on !== cover.expires_on) ||
+    (candidate.full_name && nameKey(candidate.full_name) !== nameKey(cover.full_name)))) {
     const checkedNumber = readPortuguesePassportZone(scans, today, cover, [printedNumber, ...passportNumbers].filter(Boolean));
     result.full_name = cover.full_name;
     result.birth_date = cover.birth_date;
     result.expires_on = cover.expires_on;
-    if (!verified.some(candidate => candidate.document_number)) result.document_number = checkedNumber;
+    if (!verified.some(candidate => candidate.document_number)) {
+      const partial = partialPortuguesePassport(scans, today);
+      const matchedPartial = partial && partial.birth === cover.birth_date && partial.expiry === cover.expires_on ? partial.number : "";
+      // Do not lose a uniquely and explicitly labelled printed number just
+      // because the name/dates were recovered from the much larger panel.
+      // Unlabelled crop candidates still require a matching MRZ check digit.
+      const labelledNumber = printedNumber && passportNumbers.every(raw => raw.slice(0, 2) + numericOcr(raw.slice(2)) === printedNumber) ? printedNumber : "";
+      result.document_number = checkedNumber || matchedPartial || labelledNumber;
+    }
   }
-  const coverSurname = result.document_type === "passport" ? labelledName(lines, /^\[01\]/) : "";
-  const coverGiven = coverSurname ? labelledName(lines, /^\[02\]/) : "";
-  const coverName = coverGiven ? coverGiven + " " + coverSurname : "";
-  const visibleName = coverName && result.full_name && nameKey(coverName) === nameKey(result.full_name) ? coverName : printedName;
-  if (visibleName && (!result.full_name || nameKey(visibleName) === nameKey(result.full_name))) result.full_name = visibleName;
+  const fields = result.document_type === "passport" ? partialCoverFields(scans, result, today) : null;
+  if (fields) {
+    if (fields.full_name && (!result.full_name || nameKey(fields.full_name) === nameKey(result.full_name))) result.full_name = fields.full_name;
+    if (!result.birth_date && fields.birth_date && (!result.expires_on || fields.birth_date < result.expires_on)) result.birth_date = fields.birth_date;
+    if (!result.expires_on && fields.expires_on && (!result.birth_date || fields.expires_on > result.birth_date)) result.expires_on = fields.expires_on;
+  }
+  if (printedName && !result.full_name) result.full_name = printedName;
+  else if (printedName && nameKey(printedName) === nameKey(result.full_name) && !fields?.full_name) result.full_name = printedName;
   if (result.birth_date && result.expires_on && result.expires_on < result.birth_date) result.expires_on = "";
   return result;
 }

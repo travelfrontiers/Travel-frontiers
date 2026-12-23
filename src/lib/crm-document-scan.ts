@@ -1,6 +1,6 @@
 import type { TicketTextItem } from "./crm-trip-pdf";
 import {lisbonDay} from "./crm-calendar";
-import {combineIdentityPages, missingIdentityFields, readIdentityPage, readPortuguesePassportCover, type DocumentReading} from "./crm-document-ocr";
+import {combineIdentityPages, isPortuguesePassportCoverLabel, missingIdentityFields, readIdentityPage, readPortuguesePassportCover, type DocumentReading} from "./crm-document-ocr";
 import type {PSM as OcrPageMode, Worker as OcrWorker} from "tesseract.js";
 
 const assets="/ocr-assets";
@@ -70,6 +70,23 @@ function cropRegion(page: HTMLCanvasElement, left: number, top: number, right: n
 }
 
 type RecognizedLine = { text: string; bbox: {x0: number; y0: number; x1: number; y1: number} };
+
+// When an OCR pass sees part of the large numbered passport panel, re-read
+// that panel separately rather than relying solely on the tiny MRZ rows.
+function locatePassportCover(page: HTMLCanvasElement, lines: RecognizedLine[]) {
+  const numbered = lines.filter(line => isPortuguesePassportCoverLabel(line.text));
+  if (numbered.length < 2) return null;
+  const left = Math.min(...numbered.map(line => line.bbox.x0));
+  const right = Math.max(...numbered.map(line => line.bbox.x1));
+  const top = Math.min(...numbered.map(line => line.bbox.y0));
+  const bottom = Math.max(...numbered.map(line => line.bbox.y1));
+  const height = Math.max(...numbered.map(line => line.bbox.y1 - line.bbox.y0));
+  if (height < 3 || bottom - top > page.height * .45) return null;
+  // Include adjacent missed lines and enough width for long names, without
+  // mixing the biographical page or the rest of the photograph into the crop.
+  const width = Math.min(page.width, Math.max(right-left+height*3, page.width*.5));
+  return cropRegion(page,left-height*2,top-height*3,left+width,bottom+height*3,Math.min(2,2000/width));
+}
 
 function locatePassportZone(page: HTMLCanvasElement, lines: RecognizedLine[]) {
   const compact = (line: RecognizedLine) => line.text.toUpperCase().replace(/\s/g, "");
@@ -457,8 +474,28 @@ export async function scanClientDocument(
       const scans = [text, initial.data.text].filter(Boolean);
       let best = readIdentityPage(scans, today);
       let orientedPage = page;
-      const zone = !isCompleteReading(best) && locatePassportZone(page, (initial.data.blocks || []).flatMap(block =>
-        block.paragraphs.flatMap(paragraph => paragraph.lines)));
+      const initialLines = (initial.data.blocks || []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
+      if ((!best.full_name || !best.expires_on) && best.document_type !== "identity_card") {
+        const coverRegion = locatePassportCover(page, initialLines);
+        if (coverRegion) {
+          try {
+            onProgress("A verificar o nome e as datas impressas…");
+            // Sparse text preserves the numbering and line boundaries.
+            scans.push((await abortable(worker.recognize(coverRegion),signal)).data.text);
+            best = readIdentityPage(scans,today);
+            if (!best.full_name || !best.expires_on) {
+              const {result,context} = canvas(coverRegion.width,coverRegion.height);
+              try {
+                context.filter = "grayscale(1) contrast(1.4)";
+                context.drawImage(coverRegion,0,0);
+                scans.push((await abortable(worker.recognize(result),signal)).data.text);
+                best = readIdentityPage(scans,today);
+              } finally { result.width = result.height = 0; }
+            }
+          } finally { coverRegion.width = coverRegion.height = 0; }
+        }
+      }
+      const zone = !isCompleteReading(best) && locatePassportZone(page, initialLines);
       try {
         if (zone) {
           onProgress("A ler a zona inferior do passaporte…");

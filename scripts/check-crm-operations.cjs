@@ -276,6 +276,34 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  assert.equal(readIdentityPage([passportCover, numberlessRow], "2026-11-13", [validNumber]).document_number, validNumber);
  assert.equal(readIdentityPage([passportCover, numberlessRow], "2026-11-13", ["XY123457"]).document_number, "");
  assert.equal(read("PASSAPORTE\nVálido até 05.06.2031").expires_on,"2031-06-05");
+ // Numbered Portuguese passport panel: independent fields, including bracket
+ // artefacts and O/0 confusion seen in photographs. Synthetic values only.
+ const noisyCover = "PASSAPORTE\n{O1] SILVA EXEMPLO\nJO2] ANA MARIA\n105) 12.09.1990\n{11} 25.09.2035";
+ const numbered = read(noisyCover);
+ assert.equal(numbered.full_name,"Ana Maria Silva Exemplo");
+ assert.equal(numbered.birth_date,"1990-09-12");
+ assert.equal(numbered.expires_on,"2035-09-25");
+ assert.equal(numbered.document_number, "");
+ assert.equal(read(noisyCover + "\nPassport No. XY123456").document_number, "XY123456");
+ assert.equal(readIdentityPage([noisyCover + "\nPassport No. XY123456"],"2026-11-11",["XY223356"]).document_number, "");
+ const missingExpiry = read("PASSAPORTE\n{O1] SILVA EXEMPLO\nJO2] ANA MARIA\n105) 12.09.1990\n{11}");
+ assert.equal(missingExpiry.full_name,"Ana Maria Silva Exemplo");
+ assert.equal(missingExpiry.expires_on, "");
+ const missingName = read("PASSAPORTE\n[01] SILVA EXEMPLO\n[05] 12.09.1990\n{11} 25.09.2035");
+ assert.equal(missingName.full_name, "");
+ assert.equal(missingName.expires_on, "2035-09-25");
+ const splitBirth = read("PASSAPORTE\n[01] SILVA EXEMPLO\n[02] ANA MARIA\n[05]\n[11] 25.09.2035");
+ assert.equal(splitBirth.birth_date, "");
+ assert.equal(splitBirth.expires_on, "2035-09-25");
+ const ambiguousNames = readIdentityPage(["PASSAPORTE\n[01] SILVA EXEMPLO\n[02] ANA MARIA", "[01] COSTA EXEMPLO\n[02] SOFIA MARIA"], "2026-11-11");
+ assert.equal(ambiguousNames.full_name, "");
+ const strayNumbered = read("PASSAPORTE\n[11] 25.09.2035");
+ assert.equal(strayNumbered.expires_on, "");
+ const recognizedLayout = readIdentityPage([noisyCover.replace("PASSAPORTE\n", ""), "P<PRTSILVA<EXEMPLO<<ANA<MARIA<"], "2026-11-11");
+ assert.equal(recognizedLayout.document_type, "passport");
+ assert.equal(recognizedLayout.full_name, "Ana Maria Silva Exemplo");
+ assert.equal(recognizedLayout.expires_on, "2035-09-25");
+ assert.equal(readIdentityPage([noisyCover,foldedRows,damagedRow],"2026-11-13",["XY123457"]).document_number, "");
  const alternative=read("PASSAPORTE\nSobrenome / Surname\nCOSTA TESTE\nGiven name(s): MARTA JOANA\nPassport No.\nXY123456\nD.O.B. 12/09/1990\nDate of expiration 25/09/2035");
  assert.deepEqual(alternative,{document_type:"passport",full_name:"Marta Joana Costa Teste",birth_date:"1990-09-12",expires_on:"2035-09-25",document_number:"XY123456"});
 
