@@ -161,10 +161,13 @@ function printedDocumentNumber(lines: string[]) {
 // The large numbered labels on the Portuguese passport can be read even
 // when the small bilingual labels and MRZ are damaged. OCR often confuses
 // brackets with braces, O with zero, or the opening bracket with I/1/J.
-const coverFieldLabel = (field: "01" | "02" | "05" | "11") => new RegExp(
-  `^[\\[({I1LJ|]\\s*${field.replace("0", "[0O]")}\\s*[\\])}]\\s*`,
-);
-const anyCoverField = /^[\[({I1LJ|]\s*[0O1]\s*\d\s*[\])}]/;
+const coverFieldLabel = (field: "01" | "02" | "05" | "11") => {
+  const digits = field.replace("0", "[0O]?");
+  // Partial OCR may omit the opening bracket/leading zero, or render the
+  // closing bracket as 1. Require whitespace or end of line after the label.
+  return new RegExp(`^(?:[\\[({I1LJ|]\\s*${digits}\\s*[\\])}I1L|]|${digits}\\s*[\\])}])(?=\\s|$)\\s*`);
+};
+const anyCoverField = /^(?:[\[({I1LJ|]\s*[0O1]?\d\s*[\])}I1L|]|[0O1]?\d\s*[\])}])(?=\s|$)/;
 export const isPortuguesePassportCoverLabel = (line: string) => (["01", "02", "05", "11"] as const).some(field => coverFieldLabel(field).test(fold(line.trim())));
 function coverFields(scan: string) {
   const lines = scan.split(/\r?\n/).map(line => line.trim()).filter(Boolean);

@@ -284,6 +284,10 @@ const request=(body,headers={})=>({nextUrl:new URL("https://crm.invalid/api/crm"
  assert.equal(numbered.birth_date,"1990-09-12");
  assert.equal(numbered.expires_on,"2035-09-25");
  assert.equal(numbered.document_number, "");
+ const truncatedLabels = read("PASSAPORTE\n101] SILVA EXEMPLO\n2) ANA MARIA\n1051 12.09.1990\n11] 25.09.2035");
+ assert.equal(truncatedLabels.full_name,"Ana Maria Silva Exemplo");
+ assert.equal(truncatedLabels.birth_date,"1990-09-12");
+ assert.equal(truncatedLabels.expires_on,"2035-09-25");
  assert.equal(read(noisyCover + "\nPassport No. XY123456").document_number, "XY123456");
  assert.equal(readIdentityPage([noisyCover + "\nPassport No. XY123456"],"2026-11-11",["XY223356"]).document_number, "");
  const missingExpiry = read("PASSAPORTE\n{O1] SILVA EXEMPLO\nJO2] ANA MARIA\n105) 12.09.1990\n{11}");
