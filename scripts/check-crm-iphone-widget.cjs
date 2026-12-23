@@ -20,10 +20,19 @@ const tasks = [
   f("cancelled", "2027-07-15T08:00:00Z", "2027-07-16T11:00:00Z", "cancelled"),
   f("outside", "2027-07-30T08:00:00Z", "2027-08-01T10:00:00Z"),
 ];
+const trip = (id, status = "confirmed", archived_at = null, departure_date = null, return_date = null) => ({id,status,archived_at,departure_date,return_date});
+const trips = [trip("active","confirmed",null,"2027-07-18","2027-07-31"), trip("completed","completed",null,"2027-07-18"), trip("cancelled","cancelled"), trip("archived","confirmed","2027-07-14")];
+const task = (id, trip_id, due_at, extra = {}) => ({id,trip_id,due_at,completed:false,source_service_id:null,...extra});
+const manualTasks = [task("today","active","2027-07-14T23:30:00Z"),task("past","completed","2027-07-13T10:00:00Z"),task("future","active","2027-07-20T10:00:00Z"),task("done","active","2027-07-20T10:00:00Z",{completed:true}),task("generated","active","2027-07-20T10:00:00Z",{source_service_id:"flight"}),task("cancelled","cancelled","2027-07-20T10:00:00Z"),task("archived","archived","2027-07-20T10:00:00Z"),task("outside","active","2027-08-03T10:00:00Z"),task("undated","active",null)];
+const service = (id, starts_on, booking_status, trip_id="active", ends_on=starts_on) => ({id,trip_id,service_type:"accommodation",starts_on,ends_on,booking_status,departure_at:null});
+const services = [service("hotel","2027-07-18","pending"),service("confirmed","2027-07-18","confirmed"),service("cancelled","2027-07-18","cancelled"),service("past","2027-07-01","pending"),service("undated",null,"pending"),service("archive","2027-07-18","pending","archived"),service("completed","2027-07-18","pending","completed")];
 const fakeFetch = async (url, init) => {
   calls.push({url: new URL(url), init});
+  const u = new URL(url);
   const data = url.includes("crm_payment_deadlines")
-    ? [{due_on:"2027-07-14"}, {due_on:"2027-07-15"}, {due_on:"2027-07-21"}] : tasks;
+    ? [{due_on:"2027-07-14"}, {due_on:"2027-07-15"}, {due_on:"2027-07-21"}]
+    : u.pathname.endsWith("/crm_trips") ? trips : u.pathname.endsWith("/crm_trip_services") ? services
+    : u.searchParams.get("source_service_id") === "is.null" ? manualTasks : tasks;
   return { ok: !upstreamFailure, headers: new Headers({"Content-Range": `0-${data.length-1}/${data.length}`}), json: async () => data };
 };
 function load(file) {
@@ -64,7 +73,7 @@ async function main() {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.deepEqual(summary, {version:1, updatedAt:"2027-07-14T23:15:00.000Z",
-    payments:{pending:2,overdue:1,next:"2027-07-15"}, checkins:{pending:2,open:1,next:"2027-07-14T22:00:00Z"}});
+    payments:{pending:2,overdue:1,next:"2027-07-15"}, actions:{pending:6,urgent:2,next:"2027-07-13",nextKind:"Tarefa"}, checkins:{pending:2,open:1,next:"2027-07-14T22:00:00Z"}});
   assert.equal(calls[0].url.searchParams.get("due_on"), "lte.2027-07-22");
   assert.equal(calls[1].url.searchParams.get("completed"), "eq.false");
   assert.equal(calls[1].url.searchParams.get("crm_trips.archived_at"), "is.null");
@@ -104,7 +113,7 @@ async function main() {
   assert.match(await simulate({configured:false, demo:true}), /DADOS FICTÍCIOS/);
   assert.match(await simulate({configured:false}), /Ligação por configurar/);
   assert.match(await simulate({configured:true, fail:true}), /Não foi possível atualizar/);
-  assert.match(await simulate({configured:true}), /1 em atraso.*1 aberto.*15\/07 · 00:15/);
+  assert.match(await simulate({configured:true}), /1 em atraso.*1 aberto.*Ações · 14d.*6.*2 urgentes.*Tarefa: 13\/07.*15\/07 · 00:15/);
   console.log("OK: autorização, leitura sem escrita, Lisboa, dados mínimos, erro e widget em simulação.");
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

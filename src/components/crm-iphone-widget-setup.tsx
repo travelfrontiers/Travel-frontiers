@@ -55,7 +55,7 @@ function Pairing({ authorizedFetch }: Props) {
   }
   return (
     <div className="mt-1 max-w-lg space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-      <p>Prepara a ligação no iPhone e cola a chave em <strong>Scriptable → Ligar ou testar CRM</strong>. A chave só dá acesso ao resumo.</p>
+      <p>Prepara a ligação no iPhone e cola a chave em <strong>Scriptable → Ligar ou testar CRM</strong>. A chave só dá acesso ao resumo de pagamentos, check-ins e ações de viagem.</p>
       {key ? <button type="button" className={button} onClick={() => void copy()}>Copiar chave</button> :
         <button type="button" className={button} disabled={busy} onClick={() => void prepare()}>{busy ? "A preparar…" : "Preparar ligação"}</button>}
       {status && <p role="status">{status}</p>}

@@ -14,6 +14,8 @@ Para registar o **GBN** numa viagem existente, abre **Viagens → ficha da viage
 
 ## 1. Começar o dia em Início
 
+- A agenda está no topo: **Tarefas e ações prioritárias**, pagamentos, check-ins e contactos. Carrega diretamente numa ação para abrir a respetiva ficha; não é necessário expandir o detalhe dos prazos.
+
 - Em **Negócio**, compara as vendas confirmadas e as comissões previstas com os recebimentos líquidos do período. Os recebimentos usam a data do movimento, mesmo que a venda seja anterior.
 - **Desde o início** conta a partir de 1 de setembro de 2026. **Histórico completo** inclui também as datas anteriores. Os saldos em aberto são atuais e independentes do período.
 - Se uma secção estiver indisponível, usa **Tentar novamente** junto do aviso. As outras secções continuam acessíveis.

@@ -5,7 +5,8 @@ const key = "pt.travelfrontiers.crm.iphone-widget.token.v1";
 const date = new Date();
 const sample = { version: 1, updatedAt: date.toISOString(),
   payments: { pending: 3, overdue: 1, next: "2027-01-08" },
-  checkins: { pending: 2, open: 1, next: "2027-01-06T09:30:00Z" } };
+  checkins: { pending: 2, open: 1, next: "2027-01-06T09:30:00Z" },
+  actions: { pending: 3, urgent: 1, next: "2027-01-08", nextKind: "Tarefa" } };
 function valid(data) {
   function count(n) { return Number.isSafeInteger(n) && n >= 0; }
   return data?.version === 1 && Number.isFinite(Date.parse(data.updatedAt)) &&
@@ -13,7 +14,10 @@ function valid(data) {
     (data.payments.next === null || /^\d{4}-\d{2}-\d{2}$/.test(data.payments.next)) &&
     count(data.checkins?.pending) && count(data.checkins?.open) &&
     data.checkins.open <= data.checkins.pending &&
-    (data.checkins.next === null || Number.isFinite(Date.parse(data.checkins.next)));
+    (data.checkins.next === null || Number.isFinite(Date.parse(data.checkins.next))) &&
+    count(data.actions?.pending) && count(data.actions?.urgent) && data.actions.urgent <= data.actions.pending &&
+    (data.actions.next === null || /^\d{4}-\d{2}-\d{2}$/.test(data.actions.next)) &&
+    (data.actions.nextKind === null || ["Tarefa", "Hotel", "Voo", "Partida", "Regresso"].includes(data.actions.nextKind));
 }
 async function load(token) {
   const request = new Request(endpoint);
@@ -63,13 +67,16 @@ function render(result, demo) {
     label(widget, "Toca para abrir o CRM", 11, "B6C2D3");
     return widget;
   }
-  const { payments, checkins, updatedAt } = result.data;
+  const { payments, checkins, actions, updatedAt } = result.data;
   const row = widget.addStack();
-  column(row, "Pagamentos · 7 dias", payments.pending, payments.overdue + " em atraso",
+  column(row, "Pagamentos · 7d", payments.pending, payments.overdue + " em atraso",
     payments.next ? "Próximo: " + when(payments.next) : null, payments.overdue > 0);
   row.addSpacer();
-  column(row, "Check-ins · 14 dias", checkins.pending, checkins.open + (checkins.open === 1 ? " aberto" : " abertos"),
+  column(row, "Check-ins · 14d", checkins.pending, checkins.open + (checkins.open === 1 ? " aberto" : " abertos"),
     checkins.next ? "Próx.: " + when(checkins.next, true) : null, checkins.open > 0);
+  row.addSpacer();
+  column(row, "Ações · 14d", actions.pending, actions.urgent + " urgentes",
+    actions.next ? actions.nextKind + ": " + when(actions.next) : actions.pending ? "Sem data" : null, actions.urgent > 0);
   widget.addSpacer();
   label(widget, demo ? "EXEMPLO · DADOS FICTÍCIOS" : "Atualizado " + when(updatedAt, true) + " (Lisboa)", 10, "B6C2D3");
   return widget;

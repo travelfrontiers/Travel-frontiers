@@ -1458,15 +1458,16 @@ export default function CrmStudioTool() {
               <button className={archiveButton} onClick={() => void Promise.all([refresh(), refreshFinance(), loadFlow(), loadWork()])}>Atualizar</button>
             </div>
           </header>
+          <CrmAgenda today={today} payments={dashboardData?.payments??null} loading={workLoading}
+            contactsUnavailable={!dashboardData?.contacts||dashboardData.contacts.partial}
+            tripsUnavailable={!!unavailable.trips}
+            priorities={priorities}
+            pay={p=>{openTrip(p.trip_id,"payments");setTripPaymentFocus({due:p.due_on,id:p.id});}}
+            open={openAgendaItem}/>
           <CrmBusinessOverview today={today} finance={financeSummaries} loading={workLoading || financeListStatus==="loading"}
             data={financeListStatus==="ready" ? dashboardData?.business ?? null : null}
             onOpen={id=>openTrip(id,"summary")} onCommissions={openPendingCommissions}
             onRetry={()=>void Promise.all([loadWork(),refreshFinance()])}/>
-          <CrmAgenda today={today} payments={dashboardData?.payments??null} loading={workLoading}
-            contactsUnavailable={!dashboardData?.contacts||dashboardData.contacts.partial}
-            priorities={priorities}
-            pay={p=>{openTrip(p.trip_id,"payments");setTripPaymentFocus({due:p.due_on,id:p.id});}}
-            open={openAgendaItem}/>
           {activeTrips.some(t=>t.status==="travelling")&&<div className="mb-3 flex flex-wrap items-center gap-2"><strong>Em viagem</strong>{activeTrips.filter(t=>t.status==="travelling").map(t=><button key={t.id} className={archiveButton} onClick={()=>openTrip(t.id)}>{t.destination} · {tripClientName(t,clients,leads)}</button>)}</div>}
           <section aria-label="Seguimento das reservas" className="mb-4 grid grid-cols-2 items-start gap-2 lg:grid-cols-4">
             <button type="button" onClick={dashboardMetrics[0].action} className="flex min-h-14 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left hover:border-orange-500"><Inbox className="size-4 shrink-0 text-orange-800"/><strong className="text-xl tabular-nums">{newLeads.length}</strong><span className="text-xs font-medium">Novos pedidos ↗</span></button>

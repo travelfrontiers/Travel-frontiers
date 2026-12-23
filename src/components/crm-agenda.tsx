@@ -1,4 +1,4 @@
-import { Wallet, Plane, MessagesSquare, ChevronRight } from "lucide-react";
+import { Wallet, Plane, MessagesSquare, ChevronRight, ListTodo } from "lucide-react";
 import type { DashboardPayment, DashboardPriority } from "@/lib/crm-dashboard";
 import { formatMoney, formatFinanceDate } from "@/lib/crm-finance";
 type Row = {
@@ -16,6 +16,7 @@ export default function CrmAgenda({
   open,
   loading,
   contactsUnavailable,
+  tripsUnavailable,
 }: {
   payments: DashboardPayment[] | null;
   priorities: DashboardPriority[];
@@ -24,6 +25,7 @@ export default function CrmAgenda({
   open: (item: DashboardPriority) => void;
   loading: boolean;
   contactsUnavailable: boolean;
+  tripsUnavailable: boolean;
 }) {
   const due: Row[] = (payments ?? [])
     .filter((p) => Number(p.amount_remaining) > 0)
@@ -37,9 +39,9 @@ export default function CrmAgenda({
       date: p.due_on,
       open: () => pay(p),
     }));
-  const items = (kind: DashboardPriority["kind"]): Row[] =>
+  const items = (kind: DashboardPriority["kind"] | "actions"): Row[] =>
     priorities
-      .filter((i) => i.kind === kind)
+      .filter((i) => kind === "actions" ? !["checkin", "followup", "payment"].includes(i.kind) : i.kind === kind)
       .map((i) => ({
         id: i.id,
         title: i.title.replace(/^Check-in · /, ""),
@@ -48,8 +50,9 @@ export default function CrmAgenda({
         open: () => open(i),
       }));
   const groups = [
+    ["Tarefas e ações prioritárias", ListTodo, items("actions"), tripsUnavailable],
     ["Pagamentos a vencer", Wallet, due, !payments],
-    ["Próximos check-ins", Plane, items("checkin"), false],
+    ["Próximos check-ins", Plane, items("checkin"), tripsUnavailable],
     [
       "Contactos por fazer",
       MessagesSquare,
@@ -58,7 +61,7 @@ export default function CrmAgenda({
     ],
   ] as const;
   return (
-    <section aria-label="Agenda" className="mb-5 grid gap-3 md:grid-cols-3">
+    <section aria-label="Agenda" className="mb-5 grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
       {groups.map(([label, Icon, rows, missing]) => (
         <article
           key={label}

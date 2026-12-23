@@ -3,6 +3,7 @@ import { isAuthorizedStudioUser, supabaseAdminConfig } from "@/lib/crm-api";
 import { privateJson, rows } from "@/lib/crm-office-api";
 import { addDays, lisbonDay } from "@/lib/crm-calendar";
 import { bookingAlerts } from "@/lib/crm-trip-alerts";
+import { widgetActions, type WidgetTrip, type WidgetTask, type WidgetService } from "@/lib/crm-widget-actions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
   const paymentsThrough = addDays(today, 7);
   const checkinsThrough = addDays(today, 14);
   try {
-    const [payments, tasks] = await Promise.all([
+    const [payments, tasks, trips, manualTasks, services] = await Promise.all([
       rows<{ due_on: string }>(config, "crm_payment_deadlines", new URLSearchParams({
         select: "due_on", status: "neq.cancelled", archived_at: "is.null",
         amount_remaining: "gt.0", due_on: "lte." + paymentsThrough, order: "due_on,id",
@@ -53,6 +54,19 @@ export async function GET(request: Request) {
         completed: "eq.false", due_at: "lt." + addDays(checkinsThrough, 2) + "T00:00:00Z",
         "crm_trips.status": "not.in.(cancelled,completed)", "crm_trips.archived_at": "is.null",
         "crm_trip_services.service_type": "eq.flight", order: "due_at,id",
+      })),
+      rows<WidgetTrip>(config, "crm_trips", new URLSearchParams({
+        select: "id,status,archived_at,departure_date,return_date", archived_at: "is.null", status: "neq.cancelled", order: "id",
+      })),
+      rows<WidgetTask>(config, "crm_trip_tasks", new URLSearchParams({
+        select: "id,trip_id,due_at,completed,source_service_id,crm_trips!inner(status,archived_at)",
+        "crm_trips.archived_at": "is.null", "crm_trips.status": "neq.cancelled", completed: "eq.false", source_service_id: "is.null",
+        due_at: "lt." + addDays(checkinsThrough, 2) + "T00:00:00Z", order: "due_at,id",
+      })),
+      rows<WidgetService>(config, "crm_trip_services", new URLSearchParams({
+        select: "id,trip_id,service_type,starts_on,ends_on,departure_at,booking_status:booking->>status,crm_trips!inner(status,archived_at)",
+        "crm_trips.archived_at": "is.null", "crm_trips.status": "not.in.(cancelled,completed)",
+        service_type: "in.(flight,accommodation)", order: "id",
       })),
     ]);
     const checkins = tasks.flatMap(task => {
@@ -70,6 +84,7 @@ export async function GET(request: Request) {
     return privateJson({
       version: 1, updatedAt,
       payments: { pending: activePayments.length, overdue: payments.length - activePayments.length, next: activePayments[0]?.due_on ?? null },
+      actions: widgetActions(trips, manualTasks, services, today, now.getTime()),
       checkins: { pending: checkins.length, open: checkins.filter(at => Date.parse(at) <= now.getTime()).length, next: checkins[0] ?? null },
     });
   } catch {
