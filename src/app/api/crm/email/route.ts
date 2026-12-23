@@ -14,6 +14,7 @@ import { readPrecontractTemplate } from "@/lib/crm-precontract-email";
 import { precontractDeliveryBody, precontractDocumentGroups } from "@/lib/crm-precontract-documents";
 
 import { invoiceFile, invoiceLocked, invoiceOwner, invoiceTrip, verifyInvoiceBytes } from "@/lib/crm-invoice";
+import { agencyPaymentDetails, agencyPaymentTemplate, hasAgencyPaymentTemplate, includesCurrentAgencyAccounts } from "@/lib/crm-agency-payment";
 import { invoiceMessage } from "@/lib/crm-invoice-template";
 
 export const runtime = "nodejs";
@@ -76,6 +77,11 @@ export async function GET(request: NextRequest) {
       readStoredTemplates(config, context.language),
       context.scope === "lead" ? null : readPrecontractTemplate(config),
     ]);
+    if (context.scope !== "lead") {
+      context.fields.dados_bancarios = agencyPaymentDetails(context.language);
+      const precontractLanguage = stored.some(entry => entry.template_key === "precontract") ? context.language : "pt";
+      context.precontractFields = { ...(context.precontractFields ?? context.fields), dados_bancarios: agencyPaymentDetails(precontractLanguage) };
+    }
     const quoteDocuments = configuredQuoteDocuments();
     const templates = Object.entries(emailTemplates).flatMap(([key, template]) => {
       if (key === "booking" && !context.firstPaymentRecorded) return [];
@@ -85,7 +91,7 @@ export async function GET(request: NextRequest) {
       if (!copy || key === "precontract" && !precontract) return [];
       const linkedQuote = key === "quote" && quoteDocuments;
       return [{ key, label: template.label + (key === "precontract" && !edited && context.language !== "pt" ? " (PT)" : ""),
-        required: linkedQuote ? ["quote"] : template.required ?? [], subject: copy.subject, body: copy.body,
+        required: linkedQuote ? ["quote"] : template.required ?? [], subject: copy.subject, body: agencyPaymentTemplate(key, copy.body),
         ...(key === "precontract" && { precontractGroups: precontractDocumentGroups(precontract?.attachments ?? []) }) }];
     });
     return privateJson({ context, templates, history, quoteDocuments, driveClientId: process.env.GOOGLE_DRIVE_CLIENT_ID || null });
@@ -198,6 +204,11 @@ async function send(config: EmailConfig, request: Request, type: string) {
       context.scope === "proposal" && reply.proposal_version !== context.proposal_version) {
       throw new CrmError("O email de referência não pertence a esta versão ou destinatário.");
     }
+  }
+
+  if (!reply && hasAgencyPaymentTemplate(key)) {
+    if (!agencyPaymentDetails("pt")) throw new CrmError("Os dados bancários da GupiTravel estão indisponíveis. O email não foi enviado.", 503);
+    if (!includesCurrentAgencyAccounts(body)) throw new CrmError("O email não inclui os dois IBAN atuais da GupiTravel. Atualiza o CRM e volta a rever o modelo antes do envio.", 409);
   }
 
   const signatureCid = `tf-signature-${id}@travelfrontiers.pt`;

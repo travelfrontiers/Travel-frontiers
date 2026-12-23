@@ -6,7 +6,7 @@ Abre o [CRM](https://promo.travelfrontiers.pt/admin/crm) e entra com a conta Goo
 
 Usa o menu lateral para abrir **Início**, **Pedidos**, **Viagens**, **Clientes** e **Financeiro**. Pagamentos e Comissões ficam em Financeiro. Em **Mais** encontras as ferramentas de apoio e as propostas antigas. A lupa abre a pesquisa.
 
-O botão **Links** junto à lupa reúne Airmet, Cotur, Gupi, Promoções e a opção de copiar o IBAN da GupiTravel.
+O botão **Links** junto à lupa reúne Airmet, Cotur, Gupi, Promoções e os botões para copiar cada IBAN da GupiTravel (CGD ou ABANCA). Os modelos de orçamento, pré-contratual e confirmação incluem as duas alternativas de transferência; revê o rascunho antes do envio.
 
 Pedidos e Viagens abrem em lista. O Kanban continua disponível para acompanhar fases. Na ficha da viagem, consulta o **Resumo** e os próximos prazos. Usa **Registar pagamento**, **Adicionar fatura** ou **Abrir roteiro** para ir diretamente à tarefa disponível. Abrir um roteiro guardado conserva o programa.
 

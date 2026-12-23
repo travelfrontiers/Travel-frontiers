@@ -6,7 +6,7 @@ const documents = [
   { slug: "seguro-basic", filename: "Garantias-e-Capitais-Seguro-Basic.pdf", label: "Seguro Normal · Garantias e capitais", group: "insurance" },
   { slug: "seguro-silver-plus", filename: "Silver-Plus.pdf", label: "Exemplo Silver Plus · Certificado e coberturas", group: "insurance" },
   { slug: "seguro-plus-nota", filename: "doc_civ153.pdf", label: "Opção Plus · Nota informativa sobre cancelamento antecipado", group: "insurance" },
-  { slug: "iban", filename: "IbanGupiTravel.pdf", label: "IBAN da GupiTravel", group: "payment" },
+  { slug: "iban", filename: "IbanGupiTravel.pdf", label: "Comprovativo de IBAN da GupiTravel · CGD", group: "payment" },
 ] as const;
 const origin = "https://promo.travelfrontiers.pt/documentos-pre-contratuais/";
 export const precontractInsuranceNote = "A documentação de referência é a do Seguro Normal. O Silver Plus é um exemplo de opção superior. Receber estes documentos não significa que o seguro superior tenha sido contratado.";

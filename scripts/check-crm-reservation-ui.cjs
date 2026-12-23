@@ -144,6 +144,7 @@ let rejectDocuments;
 global.fetch = async (url, options = {}) => {
   requests.push([url, options.method || "GET"]);
   if(url.endsWith("/documents") && !rejectDocuments)return new Promise((_,reject)=>{rejectDocuments=reject;});
+  if (url.includes("/agency-iban?bank=")) return Response.json({iban:url.endsWith("CGD")?"CGD-TEST":"ABANCA-TEST"});
   if (url.includes("billing=1")) return Response.json({
     rows: clients.map(c => ({ id: c.id, name: c.full_name, paid: 50000, invoiced: 30000, pending: 20000, hasTaxId: true })),
     currency: "EUR", unassigned: 0, splitRevision: 1, total: 80000, financeVersion: summary.version,
@@ -215,7 +216,15 @@ async function run() {
   assert(all("#crm-sidebar button").find(b => b.textContent === "Propostas").closest("[hidden]"));
   await click("Links");
   assert.deepEqual(all("#crm-links a").map(a=>a.textContent.trim()), ["Airmet","Cotur","Gupi","Studio · Promoções"]);
-  assert(sel("#crm-links").textContent.includes("Copiar IBAN GupiTravel"));
+  assert(sel("#crm-links").textContent.includes("Copiar IBAN GupiTravel · CGD"));
+  assert(sel("#crm-links").textContent.includes("Copiar IBAN GupiTravel · ABANCA"));
+  const copied = [];
+  Object.defineProperty(w.navigator,"clipboard",{value:{writeText: async value=>copied.push(value)}, configurable:true});
+  // The component uses navigator (browser global).
+  Object.defineProperty(global,"navigator",{value:w.navigator, configurable:true});
+  await click("Copiar IBAN GupiTravel · CGD");
+  await click("Copiar IBAN GupiTravel · ABANCA");
+  assert.deepEqual(copied,["CGD-TEST","ABANCA-TEST"]);
   await click(sel('[aria-label="Fechar links"]'));
   assert(!sel("#crm-links"));
   await click("Pagamentos");

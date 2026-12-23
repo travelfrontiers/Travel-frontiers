@@ -242,6 +242,13 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     assert.equal(recipientHelpers.parseEmailRecipients("a@example.invalid,Nome <b@example.invalid>").invalid, true);
     let composedMail, envelopeSent, loggedMail, finalState;
     let partialDelivery = false;
+    const syntheticIban = (bank, account) => {
+        const prefix = bank + account.padStart(15, "0");
+        return ("PT50" + prefix + String(98n - BigInt(prefix + "00") % 97n).padStart(2, "0")).match(/.{1,4}/g).join(" ");
+    };
+    const paymentEnv = { CRM_GUPITRAVEL_IBAN: syntheticIban("0035","90003"), CRM_GUPITRAVEL_IBAN_ABANCA: syntheticIban("0170","90004") };
+    const agencyPayment = load("src/lib/crm-agency-payment.ts", {}, paymentEnv);
+    const precontractModel = {subject:"Condições de teste",body:"IBAN: segue em anexo.",attachments:["IbanGupiTravel.pdf"]};
     const email = load("src/app/api/crm/email/route.ts", {
         "@/lib/crm-office-api": {
             crmConfig: async () => ({}), uuid: () => true,
@@ -255,8 +262,8 @@ function load(file, mocks = {}, env = {}, network = fetch) {
             },
         },
         "@/lib/crm-email-context": {
-            isEmailScope: () => true, emailRest: async () => [],
-            loadEmailContext: async () => ({ scope: "proposal", language: "pt", recipient: "client@example.invalid" }),
+            isEmailScope: () => true, emailRest: async () => [], emailScopeFilter: () => ({}),
+            loadEmailContext: async () => ({ scope:"proposal",language:"pt",recipient:"client@example.invalid",fields:{},currentVersion:1,proposal_version:1,proposalStatus:"draft" }),
         },
         "@/lib/crm-mailbox": {
             mailBodyLimit: 24000,
@@ -279,11 +286,22 @@ function load(file, mocks = {}, env = {}, network = fetch) {
         "@/lib/crm-invoice": {},
         "@/lib/crm-invoice-template": load("src/lib/crm-invoice-template.ts"),
         "@/lib/crm-precontract-documents": signatureDeps["./crm-precontract-documents"],
-        "@/lib/crm-precontract-email": { readPrecontractTemplate: async () => null },
+        "@/lib/crm-precontract-email": { readPrecontractTemplate: async () => precontractModel },
+        "@/lib/crm-agency-payment": agencyPayment,
         "@/lib/crm-email-signature": signature,
         "@/lib/crm-email-recipients": recipientHelpers,
         "@/lib/studio-request": controls,
+    }, {}, async url => {
+        assert.equal(url,"https://promo.travelfrontiers.pt/documentos-pre-contratuais/iban");
+        return new Response("%PDF-1.4", {headers:{"content-type":"application/pdf"}});
     });
+    const draftResponse = await email.GET({nextUrl:new URL("https://site.test/api/crm/email?scope=proposal&id=example-proposal")});
+    assert.equal(draftResponse.status,200);
+    const paymentDraft = await draftResponse.json();
+    const precontract = paymentDraft.templates.find(t=>t.key==="precontract");
+    const paymentPreview = load("src/lib/crm-email-templates.ts").fillEmailTemplate(precontract.body,paymentDraft.context.precontractFields);
+    assert.ok(paymentPreview.includes(paymentEnv.CRM_GUPITRAVEL_IBAN)&&paymentPreview.includes(paymentEnv.CRM_GUPITRAVEL_IBAN_ABANCA));
+    assert.doesNotMatch(paymentPreview,/segue em anexo/);
     const quoteForm = new FormData();
     quoteForm.set("operation_id", "example-operation");
     quoteForm.set("scope", "proposal");
@@ -294,6 +312,16 @@ function load(file, mocks = {}, env = {}, network = fetch) {
     quoteForm.set("file_quote", new File(["%PDF-1.4"], "proposta.pdf", { type: "application/pdf" }));
     quoteForm.set("to", "First@example.invalid, second@example.invalid; first@example.invalid");
     const sendQuote = () => email.POST(new Request("https://site.test/api/crm/email", { method: "POST", body: quoteForm }));
+    assert.equal((await sendQuote()).status,409); // stale draft must be reviewed, not silently changed
+    assert.equal(composedMail,undefined);
+    quoteForm.set("template","precontract");
+    quoteForm.set("body",paymentPreview);
+    assert.equal((await sendQuote()).status,200);
+    assert.ok(composedMail.text.includes(paymentEnv.CRM_GUPITRAVEL_IBAN));
+    assert.ok(composedMail.text.includes(paymentEnv.CRM_GUPITRAVEL_IBAN_ABANCA));
+    assert.match(composedMail.text,/Comprovativo de IBAN da GupiTravel · CGD/);
+    quoteForm.set("template","quote");
+    quoteForm.set("body","Segue a proposta.\n"+agencyPayment.agencyPaymentDetails("pt"));
     const quoteResult = await sendQuote();
     assert.equal(quoteResult.status, 200);
     assert.deepEqual(envelopeSent, ["first@example.invalid", "second@example.invalid"]);

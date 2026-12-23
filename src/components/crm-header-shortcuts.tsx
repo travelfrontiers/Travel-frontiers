@@ -10,19 +10,19 @@ const partners = [
 const button = "flex w-full min-h-11 items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium disabled:opacity-60";
 
 export default function CrmHeaderShortcuts({ authorizedFetch, connected }: { authorizedFetch: AuthorizedFetch; connected: boolean }) {
-  const [copying, setCopying] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  async function copyIban() {
+  async function copyIban(bank: "CGD" | "ABANCA") {
     if (copying || !connected) return;
-    setCopying(true);
-    setCopied(false);
+    setCopying(bank);
+    setCopied(null);
     setError("");
     try {
       const clipboard = navigator.clipboard;
       if (!clipboard) throw new Error("O navegador não permite copiar neste ecrã.");
-      const value = authorizedFetch("/api/crm/agency-iban").then(async response => {
+      const value = authorizedFetch("/api/crm/agency-iban?bank=" + bank).then(async response => {
         const data = await response.json();
         if (!response.ok || typeof data.iban !== "string" || !data.iban) {
           throw new Error(data.error || "O IBAN da GupiTravel está indisponível.");
@@ -37,15 +37,14 @@ export default function CrmHeaderShortcuts({ authorizedFetch, connected }: { aut
       } else {
         await clipboard.writeText(await value);
       }
-      setCopied(true);
+      setCopied(bank);
     } catch (cause) {
       setError(cause instanceof Error && cause.name === "Error" ? cause.message : "Não foi possível copiar o IBAN.");
     } finally {
-      setCopying(false);
+      setCopying(null);
     }
   }
 
-  const Icon = copied ? Check : Copy;
   return <div role="group" aria-label="Atalhos do CRM">
     {partners.map(partner => <a className={button} key={partner.name} href={partner.url}
       target="_blank" rel="noopener noreferrer" aria-label={partner.name + " (abre num novo separador)"}>
@@ -54,10 +53,13 @@ export default function CrmHeaderShortcuts({ authorizedFetch, connected }: { aut
     <a className={button} href="/admin" target="_blank" rel="noopener noreferrer">
       Studio · Promoções<ArrowUpRight className="size-4" aria-hidden="true"/>
     </a>
-    <button type="button" className={button} disabled={!connected || copying} onClick={() => void copyIban()}>
-      {copying ? "A copiar…" : "Copiar IBAN GupiTravel"}<Icon className="size-4" aria-hidden="true" />
-    </button>
-    <span role="status" className={error ? "w-full text-sm text-red-700" : "sr-only"}>{error || (copied ? "IBAN copiado." : "")}</span>
-    {copied && <span className="text-sm font-medium text-orange-800" aria-hidden="true">IBAN copiado</span>}
+    {(["CGD", "ABANCA"] as const).map(bank => {
+      const Icon = copied === bank ? Check : Copy;
+      return <button key={bank} type="button" className={button} disabled={!connected || Boolean(copying)} onClick={() => void copyIban(bank)}>
+        {copying === bank ? "A copiar…" : "Copiar IBAN GupiTravel · " + bank}<Icon className="size-4" aria-hidden="true" />
+      </button>;
+    })}
+    <span role="status" className={error ? "w-full text-sm text-red-700" : "sr-only"}>{error || (copied ? "IBAN " + copied + " copiado." : "")}</span>
+    {copied && <span className="text-sm font-medium text-orange-800" aria-hidden="true">IBAN {copied} copiado</span>}
   </div>;
 }
