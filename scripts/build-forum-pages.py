@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import xml.etree.ElementTree as ET
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from markdown_it import MarkdownIt
 import nh3
@@ -28,7 +28,7 @@ SAFE_TAGS = {"p", "h2", "h3", "h4", "h5", "h6", "a", "ul", "ol", "li", "strong",
 MD = MarkdownIt("commonmark", {"html": False}).enable("table")
 MARKER = "<!-- FORUM_GENERATED_HEAD -->"
 FIELDS = ["title", "title_pt", "title_fr", "excerpt", "excerpt_pt", "excerpt_fr", "readTime", "readTime_pt",
-          "readTime_fr", "thumbnail", "tags", "destination", "category", "date", "author", "likes"]
+          "readTime_fr", "thumbnail", "tags", "destination", "destination_en", "destination_fr", "category", "date", "date_en", "date_fr", "author", "likes"]
 # Repeated names/proper nouns don't prove language. These legacy French bodies were
 # translated but shipped with Portuguese titles. Do not edit the bot's JSON.
 FR_TITLES = {
@@ -41,7 +41,7 @@ FR_TITLES = {
 }
 WORDS = {lang: set(words.split()) for lang, words in {
     "pt": "que não uma para com dos das são mais onde pelo pela pelos viagem esta este ficar como você sua são foi ao vale sobre muito os num nos na pode leste",
-    "en": "the is are have you your their from with into will can would should which while what about were most this these that each some it's stay visit outside and",
+    "en": "the is are have you your their from with into will can would should which while what about were most this these that each some it's stay visit outside and through trails hike",
     "fr": "les une des dans pour avec sur vous votre vos leurs c'est n'est qu'il l'on qui sont très cette aux plutôt peut faire quand chez sans cette depuis entre",
 }.items()}
 BY = {"pt": "por", "en": "by", "fr": "par"}
@@ -70,6 +70,47 @@ def languages(post):
         if body and normalized(body) != normalized(pt) and body_language(body) == lang:
             result[lang] = body
     return result
+
+# Curated translations live separately from the Telegram feed. Never overwrite
+# a translated body supplied by the feed with an older editorial fallback.
+DESTINATIONS = {
+    "sicilia": ("Sicília", "Sicily", "Sicile"),
+    "bulgaria-segredos": ("Bulgária", "Bulgaria", "Bulgarie"),
+    "quioto-japan": ("Quioto", "Kyoto", "Kyoto"),
+    "japan-tokyo-itinerary": ("Japão", "Japan", "Japon"),
+    "4-dias-em-praga-historia-e-gastronomia": ("Praga", "Prague", "Prague"),
+    "4-dias-costa-amalfitana-italia-imperdiveis": ("Costa Amalfitana", "Amalfi Coast", "Côte amalfitaine"),
+    "melhores-mercados-de-natal-escapadinha-tres-dias": ("Mercados de Natal", "Christmas markets", "Marchés de Noël"),
+    "sargaco-nas-caraibas-e-dicas-para-ferias": ("Caraíbas", "Caribbean", "Caraïbes"),
+    "iceland-budget-tips": ("Islândia", "Iceland", "Islande"),
+    "iceland-hiking-guide": ("Islândia", "Iceland", "Islande"),
+    "malta-hidden-gems": ("Malta", "Malta", "Malte"),
+}
+QUOTE = {"pt": "Pedir orçamento", "en": "Request a quote", "fr": "Demander un devis"}
+
+def add_editions(src, post):
+    id = post["id"]
+    if id in DESTINATIONS:
+        post["destination"], post["destination_en"], post["destination_fr"] = DESTINATIONS[id]
+    cta = post.get("cta") or {}
+    if "curatess" in text(cta.get("text_fr")):
+        cta.update(text_fr="Vous souhaitez un itinéraire personnalisé pour votre voyage ?", button_fr="Demander un devis")
+    existing = languages(post)
+    for lang in ("en", "fr"):
+        edition = src / "editions" / lang / (id + ".md")
+        if not edition.exists() or lang in existing:
+            continue
+        published, heading, body = edition.read_text(encoding="utf-8").strip().split("\n", 2)
+        body = body.strip()
+        if not heading.startswith("# ") or body_language(body) != lang:
+            raise ValueError(f"Check heading and language of {edition}")
+        suffix = "" if lang == "en" else "_fr"
+        post["content" + suffix] = body
+        post["title" + suffix] = heading[2:].strip()
+        post["excerpt" + suffix] = body.split("\n", 1)[0]
+        minutes = (len(body.split()) + 199) // 200
+        post["readTime" + suffix] = f"{minutes} min " + ("read" if lang == "en" else "de lecture")
+        post["date_" + lang] = date.fromisoformat(published).isoformat()
 
 def title_for(post, lang):
     if lang == "fr" and post["id"] in FR_TITLES and body_language(text(post.get("title_fr"))) != "fr":
@@ -141,10 +182,12 @@ def sitemap(root, out, pages):
     tag = lambda n: f"{{{NS}}}{n}"
     tree = ET.parse(root / "sitemap.xml")
     top = tree.getroot()
-    for entry in list(top):
-        loc = entry.findtext(tag("loc"), default="")
-        if urlsplit(loc).path == "/forum/post.html":
-            top.remove(entry)
+    # The guide list changes when a new article or translation is published.
+    for entry in top:
+        if entry.findtext(tag("loc")) == ORIGIN + "/forum/":
+            updated = entry.find(tag("lastmod"))
+            if updated is not None:
+                updated.text = max(updated.text, max(day for _, day in pages))
     for path, lastmod in pages:
         entry = ET.SubElement(top, tag("url"))
         ET.SubElement(entry, tag("loc")).text = ORIGIN + path
@@ -153,7 +196,7 @@ def sitemap(root, out, pages):
     ET.indent(tree, space="  ")
     tree.write(out / "sitemap.xml", encoding="utf-8", xml_declaration=True)
 
-def static_page(template, post, lang, body, routes, image):
+def static_page(template, post, lang, body, routes, image, labels):
     id = post["id"]
     url = ORIGIN + routes[id][lang]
     path, w, h = image
@@ -161,13 +204,16 @@ def static_page(template, post, lang, body, routes, image):
     desc = description(post, lang, body)
     alternates = {LANGS[k]: ORIGIN+v for k,v in routes[id].items()}
     alternates["x-default"] = ORIGIN+routes[id]["pt"]
+    published = post.get("date_" + lang, post["date"])
+    destination = post.get("destination_" + lang, post["destination"])
+    quote_url = f"https://promo.travelfrontiers.pt/{lang}/pedido?destination={quote(destination, safe='')}"
     schema = {"@context":"https://schema.org","@type":"Article","headline":title,"description":desc,
               "mainEntityOfPage":url,"image":ORIGIN+path,"inLanguage":LANGS[lang],
               "author":{"@type":"Person","name":post["author"]},
               "publisher":{"@type":"Organization","name":"Travel Frontiers","url":ORIGIN+"/"},
-              "datePublished":post["date"]}
+              "datePublished":published}
     updated = text(post.get("updated_at"))[:10]
-    if updated:
+    if updated and updated > published:
         schema["dateModified"] = date.fromisoformat(updated).isoformat()
     head = f'<link rel="canonical" href="{esc(url)}">\n<meta name="description" content="{esc(desc)}">\n'
     head += "\n".join(f'<link rel="alternate" hreflang="{k}" href="{esc(v)}">' for k,v in alternates.items())
@@ -177,6 +223,10 @@ def static_page(template, post, lang, body, routes, image):
     head += f'\n<script type="application/ld+json">{json_script(schema)}</script>'
     ui = {key:post[key] for key in ["id","author","date","destination","tags","likes","affiliateLink","cta","relatedPosts"] if key in post}
     ui.update(title=title,title_pt=title,title_fr=title,readTime=text(post.get("readTime" if lang=="en" else f"readTime_{lang}")),thumbnail=path)
+    ui.update(date=published, destination=destination)
+    ui["relatedPosts"] = [ref for ref in (ui.get("relatedPosts") or []) if ref in routes and ref != id]
+    if (ui.get("cta") or {}).get("link") == ORIGIN + "/#contact":
+        ui["cta"] = {**ui["cta"], "link":quote_url}
     head += f'\n<script id="forum-guide-data" type="application/json">{json_script(ui)}</script>'
     head += f'\n<script id="forum-guide-routes" type="application/json">{json_script(routes)}</script>'
     page = replace_once(template, MARKER, head)
@@ -186,14 +236,38 @@ def static_page(template, post, lang, body, routes, image):
     page = re.sub(r'    *<div id="postLoading"[^>]+>[^<]+</div>', '        <div id="postLoading" class="hidden"></div>',page,count=1)
     page = replace_once(page, '<h1 id="postTitle"></h1>',f'<h1 id="postTitle">{esc(title)}</h1>')
     for tag in ["Author","Date","ReadTime","Destination"]:
-        values = {"Author":BY[lang]+" "+post["author"],"Date":post["date"],
-                  "ReadTime":ui["readTime"],"Destination":post["destination"]}
+        values = {"Author":BY[lang]+" "+post["author"],"Date":published,
+                  "ReadTime":ui["readTime"],"Destination":destination}
         page = re.sub(f'(<span id="post{tag}"[^>]+>)(</span>)',
                       lambda m:m[1]+esc(values[tag])+m[2], page,count=1)
     page = replace_once(page, '<img id="postImage" src="" alt="" class="post-thumbnail">',
                         f'<img id="postImage" src="{path}" alt="{esc(title)}" width="{w}" height="{h}" fetchpriority="high" class="post-thumbnail">')
     page = replace_once(page, '<div id="postBody" class="post-text"></div>',
                         f'<div id="postBody" class="post-text">{article_html(body)}</div>')
+    page = replace_once(page, '<a id="guideQuote" class="guide-quote" hidden></a>',
+                        f'<a id="guideQuote" class="guide-quote" href="{esc(quote_url)}">{QUOTE[lang]} · {esc(destination)}</a>')
+    cta = ui.get("cta") or {}
+    if cta.get("link") == quote_url:
+        prompt = cta.get("text_" + lang) or cta.get("text") or ""
+        page = replace_once(page, '<h3 id="ctaTitle"></h3>', f'<h3 id="ctaTitle">{esc(prompt)}</h3>')
+        button = cta.get("button_" + lang) or cta.get("button") or QUOTE[lang]
+        page = replace_once(page, '<a id="ctaButton" href="#" class="btn btn-primary">Contact me</a>',
+                            f'<a id="ctaButton" href="{esc(quote_url)}" class="btn btn-primary">{esc(button)}</a>')
+    if lang != "pt":
+        page = page.replace('href="https://promo.travelfrontiers.pt/pt', f'href="https://promo.travelfrontiers.pt/{lang}')
+        page = page.replace('href="/#', f'href="/{lang}/#').replace('href="/" data-site-home', f'href="/{lang}/" data-site-home')
+        page = page.replace('href="/forum/"', f'href="/forum/?lang={lang}"')
+        page = page.replace('href="' + ORIGIN + '/"', f'href="{ORIGIN}/{lang}/"')
+        page = page.replace('id="langCode">PT', 'id="langCode">' + lang.upper())
+        def translate(match):
+            value = labels
+            for key in match[2].split("."):
+                value = value[key]
+            return match[1] + esc(value)
+        page = re.sub(r'(data-translate="([\w.]+)">)[^<]*', translate, page)
+        for key in ("role", "bio"):
+            page = re.sub(r'(<[^>]+id="author' + key.capitalize() + r'"[^>]*>)[^<]*',
+                          lambda m: m[1]+esc(labels["author"][key]), page)
     return page
 
 def landing_previews(root, out):
@@ -258,7 +332,11 @@ def build(root, out):
         if slug in seen:
             raise ValueError(f"Duplicate public guide slug: {slug}")
         seen.add(slug)
+        add_editions(src, post)
         variants[p.stem] = languages(post)
+        for lang in ("en", "fr"):
+            if (src / "editions" / lang / (p.stem + ".md")).exists() and lang not in variants[p.stem]:
+                raise ValueError(f"{p.stem}: missing {lang} edition")
         posts[p.stem] = post
     if not posts:
         raise ValueError("No guides found")
@@ -272,14 +350,17 @@ def build(root, out):
     entries = []
     pages = []
     template = (src/"post.html").read_text(encoding="utf-8")
+    script = (src / "script.js").read_text(encoding="utf-8")
+    translations, _ = json.JSONDecoder().raw_decode(script.split("const forumTranslations = ", 1)[1])
     for id in order:
         post = posts[id]
         image = optimize(root,out,post.get("thumbnail"),cache)
         out_post = {**post,"thumbnail":image[0]}
         for lang in variants[id]:
             url = routes[id][lang]
-            write(out / url.lstrip("/") / "index.html",static_page(template,post,lang,variants[id][lang],routes,image))
-            pages.append((url,text(post.get("updated_at"))[:10] or post["date"]))
+            write(out / url.lstrip("/") / "index.html",static_page(template,post,lang,variants[id][lang],routes,image,translations[lang]))
+            published = post.get("date_" + lang, post["date"])
+            pages.append((url, max(published, text(post.get("updated_at"))[:10])))
         for lang in LANGS:
             out_post["title" if lang=="en" else f"title_{lang}"] = title_for(post,lang) if lang in variants[id] else title_for(post,"pt")
             if lang in variants[id]:

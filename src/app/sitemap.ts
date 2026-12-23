@@ -10,19 +10,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const routes: MetadataRoute.Sitemap = [
         {
             url: `${siteUrl}/pt`,
-            lastModified: new Date(),
             changeFrequency: "daily",
             priority: 1.0,
         },
         {
             url: `${siteUrl}/en`,
-            lastModified: new Date(),
             changeFrequency: "daily",
             priority: 0.9,
         },
         {
             url: `${siteUrl}/fr`,
-            lastModified: new Date(),
             changeFrequency: "daily",
             priority: 0.9,
         },
@@ -48,9 +45,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
         for (const promo of promotions) {
             if (promo.slug && isSiteLocale(promo.language)) {
+                const updated = promo._updatedAt ? Date.parse(promo._updatedAt) : NaN;
                 routes.push({
                     url: `${siteUrl}/${promo.language}/promo/${encodeURIComponent(promo.slug)}`,
-                    lastModified: promo._updatedAt ? new Date(promo._updatedAt) : new Date(),
+                    ...(Number.isFinite(updated) && updated <= Date.now() ? { lastModified: new Date(updated) } : {}),
                     changeFrequency: "weekly",
                     priority: 0.8,
                 });

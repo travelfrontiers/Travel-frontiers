@@ -167,9 +167,12 @@
 
 <script>
 function showLang(lang) {
+    if (!['pt', 'en', 'fr'].includes(lang)) return;
+    document.documentElement.lang = lang;
     document.querySelectorAll('.policy-text').forEach(el => el.classList.remove('active'));
     document.getElementById('policy-' + lang).classList.add('active');
 }
+showLang(new URLSearchParams(location.search).get('lang'));
 </script>
 
 <footer class="footer">
