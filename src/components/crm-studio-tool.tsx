@@ -635,7 +635,8 @@ export default function CrmStudioTool() {
     if(item.kind==="checkin"){
       const task=trips.find(t=>t.id===target.id)?.tasks.find(t=>"booking-"+t.id===item.id);
       if(task?.source_service_id)setTripItemFocus("crm-trip-service-"+task.source_service_id);
-    }else if(target.tripTab==="communications")setTripItemFocus("reservation-flow-"+target.id);
+    }else if(item.kind==="booking" && item.id.startsWith("booking-"))setTripItemFocus("crm-trip-service-"+item.id.slice(8));
+    else if(target.tripTab==="communications")setTripItemFocus("reservation-flow-"+target.id);
     else if(target.tripTab==="posttrip")setTripItemFocus(target.id+"-panel-posttrip");
   }
   function openTarget(target: OpenTarget) {
@@ -1111,6 +1112,20 @@ export default function CrmStudioTool() {
       await reloadTrips();
       if (!service) form.reset();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível guardar o serviço."); }
+    finally { setSaving(false); }
+  }
+
+  async function confirmHotel(trip: Trip, service: TripService) {
+    if (saving || service.service_type !== "accommodation" || trip.archived_at || ["completed", "cancelled"].includes(trip.status) || ["confirmed", "cancelled"].includes(service.booking?.status || "")) return;
+    setSaving(true); setError("");
+    try {
+      const response = await authorizedFetch("/api/crm/trip-services", { method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "confirm-hotel", id: service.id, trip_id: trip.id }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Não foi possível confirmar o hotel.");
+      setTrips(current => current.map(item => item.id === trip.id ? { ...item, services: item.services.map(s => s.id === service.id ? { ...s, ...result.service } : s) } : item));
+      await reloadTrips();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Não foi possível confirmar o hotel."); }
     finally { setSaving(false); }
   }
 
@@ -1988,6 +2003,7 @@ export default function CrmStudioTool() {
                 onSave={(event, service) => void saveTripService(event, trip, service)}
                 onDelete={service => void deleteTripService(trip, service)}
                 onCheckin={(id, completed) => void toggleCheckin(trip, id, completed)}
+                onConfirmHotel={trip.archived_at || ["completed", "cancelled"].includes(trip.status) ? undefined : service => void confirmHotel(trip, service)}
                 finance={service => <CrmServiceFinanceEditor tripId={trip.id} service={service} authorizedFetch={authorizedFetch} onChanged={reloadTrips} />} />
             </CrmTripPanel>)}
             <CrmTripPanel id={trip.id} tab="communications" active={tripTab}

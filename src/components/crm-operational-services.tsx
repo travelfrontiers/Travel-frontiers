@@ -17,11 +17,12 @@ const date = (value: string | null | undefined) => value?.split("-").reverse().j
 const formattedOpening = (at: string, zone: string | undefined) =>
   new Intl.DateTimeFormat("pt-PT", { dateStyle: "short", timeStyle: "short", timeZone: zone || "Europe/Lisbon" }).format(new Date(at));
 
-export function CrmOperationalServices<T extends Service>({ type, items, tasks, saving, onSave, onDelete, onCheckin, finance, now, authorizedFetch }: {
+export function CrmOperationalServices<T extends Service>({ type, items, tasks, saving, onSave, onDelete, onCheckin, onConfirmHotel, finance, now, authorizedFetch }: {
   authorizedFetch: AuthorizedFetch;
   type: "flight" | "accommodation"; items: T[]; tasks: Task[]; saving: boolean; now: number;
   onSave: (event: FormEvent<HTMLFormElement>, service?: T) => void;
   onDelete: (service: T) => void; onCheckin: (id: string, completed: boolean) => void;
+  onConfirmHotel?: (service: T) => void;
   finance: (service: T) => ReactNode;
 }) {
   const flight = type === "flight";
@@ -48,7 +49,11 @@ export function CrmOperationalServices<T extends Service>({ type, items, tasks, 
           <div className="min-w-0"><h5 className="font-bold">{item.title}</h5>
             <p className="text-sm text-slate-600">{(flight ? [item.provider, info.flight_number, [info.origin, info.destination_airport].filter(Boolean).join(" → ")] :
               [info.city, info.destination, item.provider]).filter(Boolean).join(" · ")}</p></div>
-          <span className={status === "confirmed" || status === "cancelled" ? "text-sm text-slate-600" : "text-sm font-semibold text-amber-800"}>{bookingStates[status]}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={status === "confirmed" || status === "cancelled" ? "text-sm text-slate-600" : "text-sm font-semibold text-amber-800"}>{bookingStates[status]}</span>
+            {!flight && status !== "confirmed" && status !== "cancelled" && onConfirmHotel &&
+              <button type="button" className={officeButton + " min-h-11"} disabled={saving} onClick={() => onConfirmHotel(item)}>Confirmar reserva</button>}
+          </div>
         </header>
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
           <div><dt className="text-slate-600">{flight ? "Partida" : "Check-in"}</dt>
