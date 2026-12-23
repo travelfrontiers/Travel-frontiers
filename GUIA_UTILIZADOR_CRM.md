@@ -166,6 +166,13 @@ As diferenças aparecem na reconciliação. Quando o valor confirmado estiver re
 - **Histórico** ajuda a seguir alterações e notas internas. Em **Duplicados**, revê as duas fichas e os dados finais antes de confirmar uma junção.
 
 
+## Preparar documentos de viagem
+
+- Em **Viagens → Documentos → Preparar PDF**, com o Tailscale ligado, seleciona os PDFs da mesma viagem que estão no NAS. Ordena os documentos, indica páginas (por exemplo `1,3-5`) e a rotação, se necessário. Cria o dossiê, revê as páginas e guarda uma cópia separada. Os originais não são substituídos; faturas, passaportes, formulários interativos e PDFs protegidos/assinados não devem ser incluídos neste editor. A navegação interna de um roteiro pode não ser preservada no dossiê.
+- Para um PDF, **Preparar cópia leve** tenta reduzir a estrutura sem reamostrar imagens; se não reduzir, mantém o original. Em **Adicionar fatura**, quando este excede 3,8 MB, revê a cópia e, se couber no limite, guarda primeiro o original em Documentos e depois a cópia otimizada separadamente para envio individual. A verificação da fatura e destinatário mantém-se. Documentos assinados/protegidos não são transformados.
+- Em **Serviços e OCR** e na leitura de **Clientes → Documentos**, seleciona fotografias JPG/PNG/WebP/HEIC. A pré-visualização permite rodar, recortar e ordenar páginas, incluindo reunir fotografias num PDF para leitura. O processamento ocorre no browser sem serviço externo; os originais mantêm-se. Rever os campos lidos antes de guardar continua obrigatório.
+- Em **Viagens → Emails e roteiro → Acompanhar a reserva → Preparar email de viagem**, após o primeiro pagamento, o CRM prepara um resumo dos dados registados. Escolhe os destinatários associados e os PDFs adequados (voucher, roteiro, apólice) já guardados em Documentos. O limite é 10 anexos e 3,8 MB no total. O QR opcional aponta apenas para o contacto público da Travel Frontiers; não dá acesso a documentos privados. Revê o texto e anexos antes de confirmar o envio. Não marca automaticamente o roteiro como entregue.
+
 ## Editor de roteiros
 
 - Para um roteiro sem venda, abre **Roteiros → Novo roteiro independente**. Dá-lhe um título e carrega em **Criar roteiro**. O rascunho fica na lista de roteiros, sem criar viagem no CRM nem chamar a IA. Podes preencher os dados manualmente no editor ou anexar um PDF, DOCX ou TXT de até 4 MB na secção **Ficheiro de origem** do próprio editor. Anexar não extrai dados automaticamente.

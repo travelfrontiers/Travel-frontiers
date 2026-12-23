@@ -1,0 +1,13 @@
+Travel Frontiers CRM - document preparation components
+
+PDF manipulation: pdf-lib 1.17.1 (MIT)
+Source: https://github.com/Hopding/pdf-lib/tree/v1.17.1
+License: pdf-lib-1.17.1.txt
+
+QR generation: qrcode 1.5.4 (MIT)
+Source: https://github.com/soldair/node-qrcode/tree/v1.5.4
+License: qrcode-1.5.4.txt
+
+Functional inspiration: OmniTools 0.7.0 (MIT)
+https://github.com/iib0011/omni-tools/tree/18e02bac593b7b3d91a8932b5b23d9a409033529
+The CRM uses its own integrations and retains the original PDF files.

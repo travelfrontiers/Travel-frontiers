@@ -6,7 +6,9 @@ import { authorizeDrive, drive, loadGoogle } from "@/lib/crm-drive-client";
 import { uploadCrmDriveFile } from "@/lib/crm-drive-upload";
 import { uploadNasFile, finalizeNasFile, isNasFile, markNasInvoice, reassignNasInvoice, type CrmStoredFile, type NasPending } from "@/lib/crm-nas-client";
 import { invoiceMaxBytes } from "@/lib/crm-invoice-template";
+import { invoiceOriginalLabel } from "@/lib/crm-invoice-light-copy";
 import CrmStoredDocument from "./crm-stored-document";
+import CrmPreparePdf, {PdfPreview} from "./crm-prepare-pdf";
 type StoredFile = CrmStoredFile;
 type InvoiceContact = { nif?:string|null; id: string; full_name: string };
 type ProposalFile = { proposal_id: string; version: number; proposal_title: string; file_name: string; drive_file_id: string };
@@ -38,6 +40,10 @@ export default function CrmDriveDocuments({ onReadService,revision=0,startInvoic
   const [marking,setMarking]=useState<{fileId:string;clientId:string}|null>(null);
   const canFileInvoice=Boolean(nasEnabled&&tripId&&invoiceClients?.length);
   const [selected, setSelected] = useState<File[]>([]);
+  const [lightCopy,setLightCopy]=useState<{source:File;copy:File;pending?:NasPending}|null>(null);
+  const largeInvoice=invoiceMode&&canFileInvoice&&selected.length===1&&selected[0].size>invoiceMaxBytes?selected[0]:null;
+  const lightPending=Boolean(lightCopy?.pending);
+
   const [hint,setHint]=useState<{file:File;clientId:string|null;total:string|null}|null>(null);
   const invoiceKeys=JSON.stringify(invoiceClients?.map(({id,nif})=>({id,nif}))??[]);
   const candidate=canFileInvoice&&invoiceMode&&selected.length===1&&selected[0].size<=invoiceMaxBytes?selected[0]:null;
@@ -102,6 +108,33 @@ export default function CrmDriveDocuments({ onReadService,revision=0,startInvoic
     if (original) setSelected(current => current.filter(item => item !== original));
     setMessage(existing ? "Este ficheiro já está nesta ficha." : file.source === "picker" ? "Ficheiro do Drive associado à ficha." : "Ficheiro guardado no Drive e associado à ficha.");
     await onUploaded?.(saved, original);
+  }
+
+  async function prepareLightInvoice(file:File){
+    if(busy||lightPending||file.size>20*1024*1024)return;
+    setBusy(true);setError("");setMessage("");setLightCopy(null);
+    try{
+      const {prepareInvoiceLightCopy}=await import("@/lib/crm-invoice-light-copy");
+      setLightCopy(await prepareInvoiceLightCopy(file));
+    }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível preparar uma cópia segura.");}
+    finally{setBusy(false);}
+  }
+  // The invoice email still verifies the exact hash of the registered copy. Never replace
+  // the original, remove its pages, rasterize it or bypass the recipient/integrity checks.
+  async function retainOriginalAndUseCopy(){
+    if(!lightCopy||lightCopy.source!==largeInvoice||!tripId||!nasEnabled||busy)return;
+    setBusy(true);setError("");setMessage("");
+    try{
+      const original=new File([lightCopy.source],invoiceOriginalLabel(lightCopy.source.name),{type:"application/pdf"});
+      const receipt=lightCopy.pending??await uploadNasFile(authorizedFetch,original,{tripId});
+      setLightCopy({...lightCopy,pending:receipt});
+      const saved=await finalizeNasFile(authorizedFetch,receipt);
+      if(!saved?.id||!isNasFile(saved.drive_file_id)||saved.invoice_client_id)throw Error("O NAS não confirmou a associação do original. A cópia não foi selecionada.");
+      setFiles(current=>[saved,...current.filter(item=>item.id!==saved.id)]);
+      setSelected([lightCopy.copy]);setLightCopy(null);
+      setMessage("O original foi guardado em Documentos. Confirma o cliente e guarda a cópia otimizada separadamente como fatura para envio.");
+    }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível preservar o original. A cópia não foi selecionada.");}
+    finally{setBusy(false);}
   }
 
   async function upload() {
@@ -201,8 +234,8 @@ export default function CrmDriveDocuments({ onReadService,revision=0,startInvoic
     {picking && <button type="button" className={"ml-2 mt-3 " + officeSecondary} onClick={() => pickerRequest.current?.abort()}>Cancelar seleção</button>}
     {pending && <p className="mt-2 text-xs text-slate-600">Por associar: {pending.name} <button type="button" disabled={busy} className="underline" onClick={() => { setPending(null); setError(""); }}>Cancelar associação</button></p>}
     {canFileInvoice && <div className="mt-4 flex flex-wrap items-end gap-3">
-      <label className="text-xs font-medium">Tipo de documento<select className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" value={invoiceMode?"invoice":"document"} disabled={busy||!!nasPending}
-        onChange={event=>{setInvoiceMode(event.target.value==="invoice");setInvoiceOwnerId("");setError("");}}>
+      <label className="text-xs font-medium">Tipo de documento<select className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" value={invoiceMode?"invoice":"document"} disabled={busy||!!nasPending||lightPending}
+        onChange={event=>{setLightCopy(null);setInvoiceMode(event.target.value==="invoice");setInvoiceOwnerId("");setError("");}}>
         <option value="document">Documento</option><option value="invoice">Fatura</option></select></label>
       {invoiceMode && <label className="text-xs font-medium">Cliente da fatura<select className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" value={invoiceOwnerId} disabled={busy||!!nasPending}
         onChange={event=>setInvoiceOwnerId(event.target.value)}><option value="">Escolher cliente…</option>
@@ -212,15 +245,27 @@ export default function CrmDriveDocuments({ onReadService,revision=0,startInvoic
       {hint.total?"Total detetado · "+hint.total+" · ":""}
       {hint.clientId?<button type="button" className="underline" disabled={busy||!!nasPending} onClick={()=>setInvoiceOwnerId(hint.clientId!)}>Usar cliente sugerido pelo NIF · {invoiceClients?.find(c=>c.id===hint.clientId)?.full_name}</button>:"Confirma manualmente o cliente e o total da fatura."}
     </>}</div>}
+    {largeInvoice && <div className="mt-3 space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
+      <p className="font-semibold">A fatura excede 3,8 MB ({(largeInvoice.size/1_000_000).toFixed(2)} MB).</p>
+      <p>Prepara uma cópia sem perda de conteúdo. O original será preservado; documentos assinados, protegidos ou interativos não serão modificados.</p>
+      {!lightCopy&&<button type="button" className={officeSecondary} disabled={busy||largeInvoice.size>20*1024*1024} onClick={()=>void prepareLightInvoice(largeInvoice)}>Preparar cópia leve</button>}
+      {lightCopy&&lightCopy.source===largeInvoice&&<>
+        <p role="status">Cópia: {(lightCopy.copy.size/1_000_000).toFixed(2)} MB. Revê o conteúdo antes de selecionar.</p>
+        <div className="grid gap-3 md:grid-cols-2"><div className="min-w-0"><p className="text-xs font-semibold">Original</p><PdfPreview file={lightCopy.source}/></div><div className="min-w-0"><p className="text-xs font-semibold">Cópia otimizada</p><PdfPreview file={lightCopy.copy}/></div></div>
+        <div className="flex flex-wrap gap-2"><button className={officeSecondary} disabled={busy} type="button" onClick={()=>void retainOriginalAndUseCopy()}>{lightPending?"Concluir ligação do original":"Guardar original e usar cópia leve"}</button>{!lightPending&&<button className={officeSecondary} disabled={busy} type="button" onClick={()=>setLightCopy(null)}>Cancelar cópia</button>}</div>
+      </>}
+    </div>}
     {selected.length > 0 && <p className="mt-2 text-xs text-slate-600">Por guardar: {selected.map(file => file.name).join(", ")}</p>}
     {!nasEnabled && !googleClientId ? <p className="mt-3 text-xs text-amber-800">A ligação ao Google Drive precisa de ser concluída na configuração do CRM.</p> :
-      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">{invoiceMode?"Fatura em PDF · até 3,8 MB":"PDF, JPG ou PNG · até 20 MB"}<input aria-label="Ficheiro para guardar" key={files.length} type="file" multiple={!invoiceMode&&(multiple??!onChooseLinked)} accept={invoiceMode?"application/pdf,.pdf":"application/pdf,image/jpeg,image/png"} disabled={busy || Boolean(pending) || Boolean(nasPending)} onChange={event=>{setSelected(Array.from(event.target.files??[]));if(invoiceMode)setInvoiceOwnerId("");}} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending && !nasPending) || (invoiceMode && !invoiceOwnerId && !nasPending)} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending || nasPending ? "Concluir associação" : invoiceMode ? "Guardar fatura" : nasEnabled ? "Guardar no NAS" : "Guardar no Drive"}</button></div>}
+      <div className="mt-3 flex flex-wrap items-center gap-2"><label className="min-w-0 flex-1 text-xs font-medium">{invoiceMode?"Fatura em PDF · até 3,8 MB":"PDF, JPG ou PNG · até 20 MB"}<input aria-label="Ficheiro para guardar" key={files.length} type="file" multiple={!invoiceMode&&(multiple??!onChooseLinked)} accept={invoiceMode?"application/pdf,.pdf":"application/pdf,image/jpeg,image/png"} disabled={busy || Boolean(pending) || Boolean(nasPending)||lightPending} onChange={event=>{setLightCopy(null);setSelected(Array.from(event.target.files??[]));if(invoiceMode)setInvoiceOwnerId("");}} className="mt-1 block w-full rounded-lg border border-slate-300 p-2" /></label><button type="button" disabled={busy || !ready || (!selected.length && !pending && !nasPending) || (invoiceMode && !invoiceOwnerId && !nasPending)||Boolean(largeInvoice)||lightPending} onClick={() => void upload()} className="rounded-full bg-orange-800 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "A guardar…" : pending || nasPending ? "Concluir associação" : invoiceMode ? "Guardar fatura" : nasEnabled ? "Guardar no NAS" : "Guardar no Drive"}</button></div>}
   </>;
   return <section className="mt-5 border-t border-slate-200 pt-4"><h4 className="text-sm font-semibold">Documentos da ficha · {files.length}</h4>
     <p className="mt-1 text-xs text-slate-500">{nasEnabled ? "Os novos ficheiros são guardados no NAS. Os documentos anteriores continuam disponíveis." : "Escolhe um ficheiro já no Drive ou envia um novo do teu dispositivo."}</p>
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {message && <p role="status" className="mt-2 text-sm text-emerald-700">{message}</p>}
     {invoiceClients!==undefined && uploadControls}
+    {tripId && nasEnabled && ready && !startInvoice && !onChooseLinked && <CrmPreparePdf key={tripId} tripId={tripId} files={files} authorizedFetch={authorizedFetch}
+      disabled={busy || Boolean(nasPending) || lightPending} onSaved={saved=>setFiles(current=>[saved,...current.filter(item=>item.id!==saved.id)])}/>}
     {categories.map(label=>{const group=files.filter(file=>(file.invoice_client_id?"Faturas":category(file.file_name))===label);return group.length?<details key={label} open className="mt-3 rounded-lg border border-slate-200 p-2"><summary className="cursor-pointer text-sm font-semibold">{label} · {group.length}</summary><ul className="mt-3 space-y-2">{group.map((file) => <li key={file.id} className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">

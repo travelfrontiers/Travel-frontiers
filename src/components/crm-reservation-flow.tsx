@@ -51,6 +51,7 @@ export function ReservationFlow({id,paid,balance,delivered,messages,authorizedFe
       <details id={"trip-booking-"+id} open={post?undefined:true}><summary className="cursor-pointer text-sm">{post?"Consultar ou preparar novo pós-contratual":"Preparar pós-contratual"}</summary>
         <CrmEmailPanel scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="booking" onSent={onUpdated} /></details>
       <p id={"trip-itinerary-"+id} tabIndex={-1} className="text-sm">Roteiro · {delivered?"Entregue ao cliente":"Por entregar"}</p>
+      <CrmEmailPanel key={"travel-summary-"+id} scope="trip" id={id} authorizedFetch={authorizedFetch} shortcut="travel_summary" onSent={onUpdated} />
       <div className="flex flex-wrap gap-2">
         <a className={officeSecondary + " inline-flex items-center"} href={itineraryWorkspaceUrl({type:"trip",id})}>Abrir roteiro</a>
         {!delivered && <button type="button" className={officeSecondary} disabled={busy} onClick={()=>void act()}>Marcar roteiro como entregue</button>}

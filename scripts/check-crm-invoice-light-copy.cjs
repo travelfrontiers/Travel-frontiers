@@ -1,0 +1,22 @@
+const assert=require('node:assert/strict');
+const ts=require('typescript');
+const fs=require('node:fs');
+const path=require('node:path');
+const file=path.join(__dirname,'../src/lib/crm-invoice-light-copy.ts');
+const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const mod={exports:{}};
+new Function('require','module','exports',code)(id=>id==='./crm-invoice-template'?{invoiceMaxBytes:3_800_000}:require(id),mod,mod.exports);
+const {prepareInvoiceLightCopy,invoiceOriginalLabel}=mod.exports;
+(async()=>{
+const original=new File(['%PDF-',new Uint8Array(4_000_000)],'fatura.pdf',{type:'application/pdf'});
+const good=new File(['%PDF-','synthetic'], 'optimized.pdf',{type:'application/pdf'});
+const before=Buffer.from(await original.arrayBuffer());
+const result=await prepareInvoiceLightCopy(original,async file=>{assert.equal(Buffer.compare(Buffer.from(await file.arrayBuffer()),before),0);return {file:good,reduced:true};});
+assert.equal(result.source,original);assert.equal(result.copy.name,'Cópia otimizada - fatura.pdf');assert.equal(invoiceOriginalLabel(original.name),'Original de fatura - fatura.pdf');
+assert.equal(Buffer.compare(Buffer.from(await original.arrayBuffer()),before),0);
+await assert.rejects(prepareInvoiceLightCopy(original,async()=>({file:original,reduced:false})),/não conseguiu reduzir/);
+await assert.rejects(prepareInvoiceLightCopy(original,async()=>({file:new File(['not a PDF'],'bad.pdf'),reduced:true})),/não conseguiu reduzir/);
+await assert.rejects(prepareInvoiceLightCopy(good,async()=>{throw Error('must not optimize');}),/entre 3,8 MB e 20 MB/);
+await assert.rejects(prepareInvoiceLightCopy(original,async()=>{throw Error('Documento assinado');}),/assinado/);
+console.log('OK: original preserved, light copy only if valid and smaller, signature rejection retained.');
+})().catch(err=>{console.error(err);process.exitCode=1;});

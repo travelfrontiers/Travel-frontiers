@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type NextRequest } from "next/server";
 import nodemailer from "nodemailer";
-import { crmConfig, CrmError, failure, payload, privateJson, rpc, uuid } from "@/lib/crm-office-api";
+import { crmConfig, CrmError, failure, payload, privateJson, rows, rpc, uuid } from "@/lib/crm-office-api";
 import { emailRest, emailScopeFilter, isEmailScope, loadEmailContext, type EmailConfig, type EmailContext } from "@/lib/crm-email-context";
 import { archiveSentMessage, mailboxSettings, mailBodyLimit, smtpTransport, verifyMailbox, withInbox } from "@/lib/crm-mailbox";
 import { baseEmailTemplate, emailAttachmentLabels, emailTemplates, missingEmailFields, type EmailAttachmentRole, type EmailTemplateKey } from "@/lib/crm-email-templates";
@@ -15,6 +15,7 @@ import { precontractDeliveryBody, precontractDocumentGroups } from "@/lib/crm-pr
 
 import { invoiceFile, invoiceLocked, invoiceOwner, invoiceTrip, verifyInvoiceBytes } from "@/lib/crm-invoice";
 import { agencyPaymentDetails, agencyPaymentTemplate, hasAgencyPaymentTemplate, includesCurrentAgencyAccounts } from "@/lib/crm-agency-payment";
+import { buildTravelSummary, eligibleTravelSummaryDocuments, type TravelSummaryService, type TravelSummaryDocument } from "@/lib/crm-travel-summary";
 import { invoiceMessage } from "@/lib/crm-invoice-template";
 
 export const runtime = "nodejs";
@@ -94,7 +95,17 @@ export async function GET(request: NextRequest) {
         required: linkedQuote ? ["quote"] : template.required ?? [], subject: copy.subject, body: agencyPaymentTemplate(key, copy.body),
         ...(key === "precontract" && { precontractGroups: precontractDocumentGroups(precontract?.attachments ?? []) }) }];
     });
-    return privateJson({ context, templates, history, quoteDocuments, driveClientId: process.env.GOOGLE_DRIVE_CLIENT_ID || null });
+    if (params.get("travel_summary") === "1" && (context.scope !== "trip" || !context.trip_id)) throw new CrmError("Viagem inválida.");
+    const travelSummary = params.get("travel_summary") === "1" && context.scope === "trip" && context.trip_id ? await (async () => {
+      const tripId = context.trip_id!;
+      if (invoiceLocked(await invoiceTrip(config,tripId))) throw new CrmError("Esta viagem está arquivada ou cancelada.",409);
+      const [services, documents] = await Promise.all([
+        rows<TravelSummaryService>(config, "crm_trip_services", new URLSearchParams({ trip_id: "eq." + tripId, service_type: "in.(flight,accommodation,transfer,insurance)", select: "service_type,title,starts_on,ends_on,booking", order: "starts_on.asc.nullslast,sort_order.asc,id" })),
+        rows<TravelSummaryDocument>(config, "crm_drive_files", new URLSearchParams({ trip_id: "eq." + tripId, invoice_client_id: "is.null", mime_type: "eq.application/pdf", select: "id,trip_id,drive_file_id,file_name,mime_type,invoice_client_id", order: "created_at.desc,id" })),
+      ]);
+      return { ...buildTravelSummary(context.language, context.fields, services), documents: eligibleTravelSummaryDocuments(tripId, documents) };
+    })() : null;
+    return privateJson({ context, templates, history, quoteDocuments, driveClientId: process.env.GOOGLE_DRIVE_CLIENT_ID || null, ...(travelSummary && { travelSummary }) });
   } catch (error) { return failure(error); }
 }
 
@@ -160,6 +171,32 @@ async function invoiceAttachment(config: EmailConfig, context: EmailContext, for
   return { id:record.id, clientId:owner.id, message, attachment:{filename,content,contentType:"application/pdf",role:"other"} satisfies Attachment };
 }
 
+async function verifyTravelSummaryAttachments(config: EmailConfig, context: EmailContext, form: FormData, attachments: Attachment[]) {
+  const manifest = form.getAll("summary_document");
+  if (manifest.length !== attachments.length || new Set(manifest).size !== manifest.length ||
+      attachments.some(item=>item.role!=="other") || form.get("copy_agency")==="true") {
+    throw new CrmError("Revê os anexos do resumo antes de enviar.");
+  }
+  const ids = manifest.filter(value=>value!=="public-contact");
+  if (ids.some(value=>!uuid(value))) throw new CrmError("Documento inválido.");
+  const records = ids.length ? await rows<TravelSummaryDocument>(config,"crm_drive_files",new URLSearchParams({
+    trip_id:"eq."+context.id,id:"in.("+ids.join(",")+")",invoice_client_id:"is.null",mime_type:"eq.application/pdf",
+    select:"id,trip_id,drive_file_id,file_name,mime_type,invoice_client_id",order:"id.asc",
+  })) : [];
+  const eligible = eligibleTravelSummaryDocuments(context.id,records);
+  for (const [index,value] of manifest.entries()) {
+    const item = attachments[index];
+    if (value==="public-contact") {
+      if (item.contentType==="image/png" && item.filename==="Contacto-Travel-Frontiers.png") continue;
+    } else {
+      const row = eligible.find(doc=>doc.id===value);
+      const filename = row?.file_name.replace(/[\u0000-\u001f/\\]/g,"_").trim().slice(0,180) || "Documento.pdf";
+      if (row && item.contentType==="application/pdf" && item.filename===filename) continue;
+    }
+    throw new CrmError("Um documento mudou ou já não está disponível para os destinatários. Volta a selecionar os anexos.",409);
+  }
+}
+
 async function send(config: EmailConfig, request: Request, type: string) {
   let form: FormData;
   try {
@@ -179,6 +216,13 @@ async function send(config: EmailConfig, request: Request, type: string) {
   const context = await contextFor(config, form.get("scope"), form.get("id"), form.get("version") ? Number(form.get("version")) : undefined);
   const isInvoice = form.get("template") === "invoice";
   const key = isInvoice ? "invoice" : templateFor(context, form.get("template"));
+  if (form.get("travel_summary") === "true") {
+    const contacts = new Set(context.contacts.flatMap(contact => contact.email ? [contact.email.toLowerCase()] : []));
+    if (context.scope !== "trip" || key !== "before_trip" || form.get("reviewed_summary") !== "true" || form.get("copy_agency") === "true" || cc || recipients.some(address => !contacts.has(address))) {
+      throw new CrmError("Revê os documentos e seleciona apenas destinatários associados a esta viagem, sem cópias adicionais.");
+    }
+    if (invoiceLocked(await invoiceTrip(config,context.id))) throw new CrmError("Esta viagem está arquivada ou cancelada.",409);
+  }
   const invoice = isInvoice ? await invoiceAttachment(config,context,form,recipients) : null;
   if (key === "booking" && !context.firstPaymentRecorded) throw new CrmError("Regista o primeiro pagamento do cliente antes do email pós-contratual.", 409);
   if (context.archived) throw new CrmError("Restaura a ficha antes de enviar.");
@@ -188,6 +232,7 @@ async function send(config: EmailConfig, request: Request, type: string) {
     throw new CrmError("A FIN e as condições gerais já acompanham este modelo.");
   }
   const attachments = invoice ? [invoice.attachment] : await attachmentsFrom(form);
+  if (form.get("travel_summary") === "true") await verifyTravelSummaryAttachments(config,context,form,attachments);
   const quoteDocuments = key === "quote" ? configuredQuoteDocuments() : null;
   const required = key === "invoice" ? undefined : quoteDocuments ? ["quote" as const] : emailTemplates[key].required;
   const missing = required?.filter(role => !attachments.some(file => file.role === role));

@@ -9,6 +9,8 @@ import {lisbonDay} from "@/lib/crm-calendar";
 import {missingIdentityFields, type DocumentReading} from "@/lib/crm-document-ocr";
 import {officeInput as input,officeButton as primary,officeSecondary as secondary,type AuthorizedFetch} from "@/lib/crm-office-types";
 import {downloadNasFile,isNasFile,type CrmStoredFile} from "@/lib/crm-nas-client";
+import CrmOcrImagePreparation from "./crm-ocr-image-preparation";
+import {initialPhotoEdit,moveItem,ocrPhotoAccept,prepareOcrFiles,validationError,type PhotoEdit} from "@/lib/crm-ocr-image-preparation";
 import CrmDocumentPreview, {documentReviewColumns, documentReviewLayout} from "./crm-document-preview";
 
 type ClientIdentity={id:string;full_name:string;birth_date?:string|null;updated_at:string};
@@ -27,6 +29,10 @@ export default function CrmDocumentScanner(props: ScannerProps) {
   const [open,setOpen]=useState(false);
   const [reading,setReading]=useState<DocumentReading|null>(null);
   const [pages,setPages]=useState<Blob[]>([]);
+  const [localFiles,setLocalFiles]=useState<File[]>([]);
+  const [edits,setEdits]=useState<PhotoEdit[]>([]);
+  const [combine,setCombine]=useState(false);
+  const [selection,setSelection]=useState(0);
   const [progress,setProgress]=useState("");
   const [error,setError]=useState("");
   const [saved,setSaved]=useState(false);
@@ -103,6 +109,7 @@ export default function CrmDocumentScanner(props: ScannerProps) {
         props.onRead({reading:result,pages:reviewPages});
         setPages([]);
         setOpen(false);
+        clearLocal();
       } else {
         setReading(result);
       }
@@ -117,11 +124,21 @@ export default function CrmDocumentScanner(props: ScannerProps) {
     }
   }
 
+  function clearLocal() {
+    setLocalFiles([]);setEdits([]);setCombine(false);
+    if(fileInput.current)fileInput.current.value="";
+  }
+  function invalidateLocalRead(){
+    setError("");setReading(null);setPages([]);setSaved(false);
+    if("onRead" in props)props.onRead(null);
+  }
+  function selectLocal(files:File[]){
+    invalidateLocalRead();
+    setLocalFiles(files);setEdits(files.map(()=>({...initialPhotoEdit})));setCombine(false);setSelection(n=>n+1);
+  }
   function scanLocal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const files = Array.from(fileInput.current?.files || []);
-    if (fileInput.current) fileInput.current.value = "";
-    void scan(() => files);
+    void scan(signal=>prepareOcrFiles(localFiles,edits,combine,2,signal));
   }
 
   function scanNas() {
@@ -158,7 +175,7 @@ export default function CrmDocumentScanner(props: ScannerProps) {
       const result=await response.json();
       if(!response.ok) throw new Error(result.error||"Não foi possível guardar o documento.");
       onSaved(result);
-      setReading(null);setPages([]);setSaved(true);setOpen(false);
+      setReading(null);setPages([]);setSaved(true);setOpen(false);clearLocal();
     } catch(cause) {setError(cause instanceof Error?cause.message:"Não foi possível guardar.");}
     finally {setSaving(false);}
   }
@@ -167,18 +184,20 @@ export default function CrmDocumentScanner(props: ScannerProps) {
 
   return <div className={"my-3 space-y-3 " + documentReviewLayout}>
     <button type="button" aria-expanded={open} className={secondary} disabled={disabled || saving || scanning}
-      onClick={()=>{if(open){setReading(null);setPages([]);}setError("");setDriveError("");setSaved(false);setOpen(!open);}}>
+      onClick={()=>{if(open){setReading(null);setPages([]);clearLocal();}setError("");setDriveError("");setSaved(false);setOpen(!open);}}>
       {open?"Fechar leitura":"Ler passaporte ou Cartão de Cidadão"}
     </button>
     {saved&&<p role="status" className="text-sm text-orange-800">Documento e ficha do cliente guardados.</p>}
     {open&&<div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
       <form onSubmit={scanLocal} className="space-y-3">
         <label className={field}>Fotografias ou PDF do documento
-          <input ref={fileInput} type="file" required multiple disabled={disabled||scanning||saving} accept={identityFileTypes.join(",")} className={input}/>
+          <input ref={fileInput} type="file" required multiple disabled={disabled||scanning||saving} accept={ocrPhotoAccept} onChange={event=>selectLocal(Array.from(event.currentTarget.files??[]))} className={input}/>
         </label>
-        <p className="text-xs text-slate-500">Até duas faces ou páginas, 15 MB por ficheiro. A leitura é feita neste navegador.</p>
+        <p className="text-xs text-slate-500">Até duas faces ou páginas, 15 MB por ficheiro. Aceita fotografias HEIC do iPhone. A preparação e a leitura são feitas neste navegador.</p>
+        {localFiles.length>0&&validationError(localFiles,2,combine)&&<p role="alert" className="text-sm text-red-700">{validationError(localFiles,2,combine)}</p>}
+        {localFiles.length>0&&!validationError(localFiles,2,combine)&&<CrmOcrImagePreparation key={selection} files={localFiles} edits={edits} onMove={(from,to)=>{invalidateLocalRead();setLocalFiles(old=>moveItem(old,from,to));setEdits(old=>moveItem(old,from,to));setSelection(n=>n+1);}} onEdit={(index,edit)=>{invalidateLocalRead();setEdits(old=>old.map((e,i)=>i===index?edit:e));}} combine={combine} onCombine={value=>{invalidateLocalRead();setCombine(value);}} maxFiles={2} disabled={disabled||saving||scanning}/>}
         <div className="flex flex-wrap gap-2">
-          <button className={primary} disabled={disabled||scanning||saving}>Ler documento</button>
+          <button className={primary} disabled={disabled||scanning||saving||!!validationError(localFiles,2,combine)}>Ler documento</button>
           {!nasEnabled&&<button type="button" className={secondary} disabled={disabled || scanning || saving || !driveConfig} onClick={scanDrive}>Escolher do Google Drive</button>}
           {scanning&&<button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Interromper</button>}
         </div>

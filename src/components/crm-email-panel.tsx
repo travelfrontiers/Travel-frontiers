@@ -9,6 +9,7 @@ import type { EmailContext } from "@/lib/crm-email-context";
 import { officeButton as button, officeInput as input, officeSecondary as secondary, type AuthorizedFetch } from "@/lib/crm-office-types";
 import { downloadCrmDrivePdf, loadGoogle } from "@/lib/crm-drive-client";
 import { downloadNasFile, isNasFile } from "@/lib/crm-nas-client";
+import { travelSummaryAttachmentFits, travelSummaryAttachmentLimit, travelSummaryPublicContact, type TravelSummaryDocument, type TravelSummaryRole } from "@/lib/crm-travel-summary";
 import { precontractBodyWithFields } from "@/lib/crm-precontract-fields";
 import { documentationFields, precontractDeliveryBody, precontractDocumentationBody, precontractInsuranceNote, type PrecontractDocumentGroups } from "@/lib/crm-precontract-documents";
 
@@ -18,17 +19,19 @@ export type CrmEmailMessage = {
   attachments: { filename: string }[]; proposal_version: number | null;
 };
 type Template = { key: EmailTemplateKey; label: string; subject: string; body: string; required: EmailAttachmentRole[]; precontractGroups?: PrecontractDocumentGroups | null };
-type EmailData = { context: EmailContext; templates: Template[]; history: CrmEmailMessage[]; quoteDocuments: QuoteDocumentLinks | null; driveClientId: string | null };
+type EmailData = { context: EmailContext; templates: Template[]; history: CrmEmailMessage[]; quoteDocuments: QuoteDocumentLinks | null; driveClientId: string | null; travelSummary?: { subject: string; body: string; documents: TravelSummaryDocument[] } };
 type Candidate = { key: string; subject: string; date: string };
 type Draft = { template: Template; subject: string; body: string; operationId: string; to: string; copyAgency: boolean; reply?: CrmEmailMessage };
 const states: Record<string, string> = { sent: "Enviado", received: "Recebido", sending: "Envio pendente de confirmação", uncertain: "Confirma a entrega no Roundcube", failed: "Falhou" };
 const languageNames = { pt: "Português", en: "Inglês", fr: "Francês" };
+const summaryRoles: Record<Exclude<TravelSummaryRole,"qr">, string> = { voucher: "Voucher", itinerary: "Roteiro", insurance: "Apólice / seguro", other: "Outro documento da viagem" };
+type SummaryFile = { id: string; role: TravelSummaryRole; file: File };
 const roles = Object.keys(emailAttachmentLabels) as EmailAttachmentRole[];
 const formatDate = (date: string) => new Date(date).toLocaleString("pt-PT");
 
 export default function CrmEmailPanel({ authorizedFetch, scope, id, version, suggestedPdf, recipientRevision, shortcut, onSent, onAcceptReply }: {
   authorizedFetch: AuthorizedFetch; scope: EmailScope; id: string; version?: number; suggestedPdf?: File | null; recipientRevision?: string;
-  shortcut?: "precontract" | "booking";
+  shortcut?: "precontract" | "booking" | "travel_summary";
   onSent?: (quoteSent: boolean) => Promise<void>; onAcceptReply?: (message: CrmEmailMessage) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -36,19 +39,24 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
   const [draft, setDraft] = useState<Draft | null>(null);
   const [model, setModel] = useState<Template | null>(null);
   const [attachments, setAttachments] = useState<Partial<Record<EmailAttachmentRole, File[]>>>({});
+  const summaryMode = shortcut === "travel_summary";
+  const [summaryFiles,setSummaryFiles] = useState<SummaryFile[]>([]);
+  const [summaryDocId,setSummaryDocId] = useState("");
+  const [summaryRole,setSummaryRole] = useState<Exclude<TravelSummaryRole,"qr">>("voucher");
+  const [summaryReviewed,setSummaryReviewed] = useState("");
   const [unmatched, setUnmatched] = useState<Candidate[]>([]);
   const [driveReady, setDriveReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const load = useCallback(async () => {
-    const query = new URLSearchParams({ scope, id, ...(version ? { version: String(version) } : {}) });
+    const query = new URLSearchParams({ scope, id, ...(version ? { version: String(version) } : {}), ...(summaryMode ? { travel_summary: "1" } : {}) });
     const response = await authorizedFetch("/api/crm/email?" + query);
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     setData(result);
     return result as EmailData;
-  }, [authorizedFetch, scope, id, version]);
+  }, [authorizedFetch, scope, id, version, summaryMode]);
 
   useEffect(() => {
     if (open && !shortcut) return scheduleCrmRead(()=>load().catch(cause => setError(cause.message)));
@@ -69,6 +77,14 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
     const suggestedRecipients = recipientsFor(contextData);
     setModel(null);
     setError("");
+    if (summaryMode) {
+      const summary = contextData.travelSummary;
+      if (!summary) throw new Error("Não foi possível preparar o resumo da viagem.");
+      // Do not change the stored before-trip model. This is a separate editable draft.
+      setDraft({ template, operationId: crypto.randomUUID(), to: "", copyAgency: false, subject: summary.subject, body: summary.body });
+      setAttachments({}); setSummaryFiles([]); setSummaryDocId(""); setSummaryRole("voucher"); setSummaryReviewed("");
+      return;
+    }
     const precontract = template.key === "precontract" && !reply;
     const language = template.label.endsWith(" (PT)") ? "pt" : contextData.context.language;
     const fields = precontract ? { ...(contextData.context.precontractFields ?? contextData.context.fields), ...documentationFields(language) } : contextData.context.fields;
@@ -102,9 +118,38 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
     if (!response.ok) throw new Error(result.error || "Não foi possível concluir a operação.");
     return result;
   }
+  async function addSummaryDocument() {
+    const entry = data?.travelSummary?.documents.find(doc => doc.id === summaryDocId);
+    if (!entry || entry.trip_id !== id || summaryFiles.some(item=>item.id===entry.id)) return;
+    await run(async()=>{
+      const file = await downloadNasFile(authorizedFetch, entry.drive_file_id, travelSummaryAttachmentLimit);
+      if (file.type !== "application/pdf" || await file.slice(0,5).text() !== "%PDF-") throw new Error("O documento já não é um PDF válido.");
+      const candidate = [...summaryFiles, { id: entry.id, role: summaryRole, file }];
+      if (!travelSummaryAttachmentFits(candidate.map(item=>item.file))) throw new Error("Os anexos ultrapassam os 3,8 MB ou 10 ficheiros. Podes preparar uma cópia leve em Documentos e selecioná-la aqui.");
+      setSummaryFiles(candidate); setSummaryDocId(""); setSummaryReviewed("");
+    });
+  }
+  async function addSummaryQr() {
+    await run(async()=>{
+      const QRCode = await import("qrcode");
+      const dataUrl = await QRCode.toDataURL(travelSummaryPublicContact,{ width: 360, margin: 4, errorCorrectionLevel: "M" });
+      const encoded = dataUrl.split(",")[1];
+      if (!encoded || !dataUrl.startsWith("data:image/png;base64,")) throw new Error("Não foi possível preparar o QR.");
+      const bytes = Uint8Array.from(atob(encoded), char=>char.charCodeAt(0));
+      const file = new File([bytes],"Contacto-Travel-Frontiers.png",{type:"image/png"});
+      const candidate: SummaryFile[] = [...summaryFiles.filter(item=>item.role!=="qr"),{id:"public-contact",role:"qr",file}];
+      if (!travelSummaryAttachmentFits(candidate.map(item=>item.file))) throw new Error("O QR ultrapassa o limite dos anexos. Retira um ficheiro ou não incluas o QR.");
+      setSummaryFiles(candidate); setSummaryReviewed("");
+    });
+  }
+  function previewSummaryFile(file: File) {
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a"); link.href=url; link.target="_blank"; link.rel="noopener noreferrer"; link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),60_000);
+  }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !selectedRecipients.addresses.length || selectedRecipients.invalid) return;
+    if (!draft || !selectedRecipients.addresses.length || selectedRecipients.invalid || oversized || summaryMode && (!summaryReviewValid || !summaryRecipientsValid)) return;
     await run(async () => {
       const form = new FormData();
       for (const [key, value] of Object.entries({
@@ -112,9 +157,13 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
         subject: draft.subject, body: draft.body, reply_id: draft.reply?.id || "", to: draft.to, copy_agency: String(draft.copyAgency),
       })) form.set(key, value);
       for (const role of roles) for (const file of attachments[role] ?? []) form.append("file_" + role, file);
+      if (summaryMode) {
+        form.set("travel_summary","true"); form.set("reviewed_summary","true");
+        for (const item of summaryFiles) { form.append("file_other",item.file); form.append("summary_document",item.id); }
+      }
       const result = await request(form).catch(async cause => { await load().catch(() => {}); throw cause; });
       setDraft(null);
-      setAttachments({});
+      setAttachments({}); setSummaryFiles([]); setSummaryReviewed("");
       const sentNotice = result.archived ? "Email enviado e guardado na pasta de enviados do Roundcube."
           : "Email enviado. O histórico está no CRM. Não foi possível guardar uma cópia na pasta de enviados do Roundcube.";
       setNotice(sentNotice);
@@ -134,28 +183,31 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
   const canSync = Boolean(data?.context.recipient || data?.history.some(message => message.direction === "out"));
   const missing = draft ? missingEmailFields(draft.subject + "\n" + draft.body) : [];
   const missingAttachments = draft?.template.required.filter(role => !attachments[role]?.length) ?? [];
-  const allFiles = Object.values(attachments).flat();
+  const allFiles = [...Object.values(attachments).flat(),...summaryFiles.map(item=>item.file)];
+  const summaryRecipientsValid = selectedRecipients.addresses.every(address=>data?.context.contacts.some(contact=>contact.email===address));
+  const summaryReviewKey = draft ? JSON.stringify([id,draft.to,draft.subject,draft.body,summaryFiles.map(item=>[item.id,item.role,item.file.size])]) : "";
+  const summaryReviewValid = Boolean(summaryReviewKey && summaryReviewed===summaryReviewKey);
   const oversized = allFiles.length > 10 || allFiles.reduce((sum, file) => sum + file.size, 0) > 3_800_000;
 
   return <section className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
     <button type="button" aria-expanded={open} className="w-full text-left font-semibold text-slate-900" disabled={busy} onClick={() => {
-      if (open || !shortcut) { setOpen(!open); return; }
+      if (open || !shortcut || draft) { setOpen(!open); return; }
       setOpen(true);
       void run(async () => {
         const current = await load();
-        const template = current.templates.find(item => item.key === shortcut);
+        const template = current.templates.find(item => item.key === (summaryMode ? "before_trip" : shortcut));
         if (!template) throw new Error("Este modelo ainda não está disponível para esta viagem.");
         compose(shortcut === "precontract" ? { ...template, required: ["quote"] } : template, undefined, undefined, current);
       });
     }}>
-      {shortcut === "precontract" ? "Rever email pré-contratual" : shortcut === "booking" ? "Rever email pós-contratual" : "Email e modelos"} <span aria-hidden="true" className="float-right">{open ? "−" : "+"}</span>
+      {shortcut === "precontract" ? "Rever email pré-contratual" : shortcut === "booking" ? "Rever email pós-contratual" : summaryMode ? "Preparar email de viagem" : "Email e modelos"} <span aria-hidden="true" className="float-right">{open ? "−" : "+"}</span>
     </button>
     {open && <>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm font-medium text-slate-700">{notice}</p>}
-      {!data && (error ? <button type="button" className={secondary} onClick={() => void run(async () => { await load(); })}>Tentar novamente</button> : <p role="status" className="text-sm">A carregar emails…</p>)}
+      {!data && (error ? <button type="button" className={secondary} onClick={() => void run(async () => { const current = await load(); if (summaryMode) { const template = current.templates.find(item=>item.key==="before_trip"); if (!template) throw new Error("O modelo de pré-viagem não está disponível."); compose(template,undefined,undefined,current); } })}>Tentar novamente</button> : <p role="status" className="text-sm">A carregar emails…</p>)}
       {data && <>
-        <div className="flex flex-wrap items-end gap-3">
+        {!summaryMode && <><div className="flex flex-wrap items-end gap-3">
           <label className="grow text-sm">Modelo em {languageNames[data.context.language]}
             <select className={input} value={draft?.template.key || ""} disabled={busy} onChange={event => {
               const template = data.templates.find(item => item.key === event.target.value);
@@ -170,8 +222,9 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
         <button type="button" className="text-xs text-slate-600 underline" disabled={busy} onClick={() => void run(async () => {
           const { smtp, imap } = await request({ action: "verify" });
           setNotice(`Envio SMTP: ${smtp ? "ligado" : "indisponível"}. Receção IMAP: ${imap ? "ligada" : "indisponível"}.`);
-        })}>Verificar ligação ao Roundcube</button>
-        {!data.context.recipient && <p className="text-sm text-slate-600">Podes indicar os destinatários manualmente no rascunho.</p>}
+        })}>Verificar ligação ao Roundcube</button></>}
+        {summaryMode && <><p className="text-sm text-slate-600">Revê o resumo e os destinatários desta viagem. O email só é enviado quando confirmares.</p>{!draft && <button type="button" className={secondary} disabled={busy} onClick={()=>void run(async()=>{const current=await load();const template=current.templates.find(item=>item.key==="before_trip");if(!template)throw new Error("O modelo de pré-viagem não está disponível.");compose(template,undefined,undefined,current);})}>Preparar novo resumo</button>}</>}
+        {!summaryMode && !data.context.recipient && <p className="text-sm text-slate-600">Podes indicar os destinatários manualmente no rascunho.</p>}
         {draft && !model && <form className="space-y-3" onSubmit={send}>
           <fieldset className="space-y-2">
             <legend className="text-sm font-semibold">Destinatários</legend>
@@ -191,17 +244,18 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
               <textarea required rows={2} maxLength={7680} className={input} value={draft.to} disabled={busy}
                 onChange={event => setDraft({ ...draft, to: event.currentTarget.value })} />
             </label>
-            <p className="text-xs text-slate-600">Podes acrescentar ou retirar endereços. Separa-os por vírgulas ou por linhas.</p>
+            <p className="text-xs text-slate-600">{summaryMode ? "Escolhe apenas os clientes associados a esta viagem. Atualiza os contactos na ficha antes de acrescentar outro endereço." : "Podes acrescentar ou retirar endereços. Separa-os por vírgulas ou por linhas."}</p>
             {!draft.reply && suggestedRecipients && draft.to !== suggestedRecipients &&
               <button type="button" className="text-sm underline" disabled={busy} onClick={() => setDraft({ ...draft, to: suggestedRecipients })}>
                 Usar emails dos clientes associados
               </button>}
             {selectedRecipients.invalid && <p role="alert" className="text-sm text-red-700">Revê os endereços. O limite é de 30 destinatários.</p>}
-            <label className="flex items-center gap-2 text-sm">
+            {summaryMode && !summaryRecipientsValid && <p role="alert" className="text-sm text-red-700">O resumo de viagem só pode ser enviado aos clientes associados.</p>}
+            {!summaryMode && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="size-4 shrink-0 appearance-auto" checked={draft.copyAgency} disabled={busy}
                 onChange={event => setDraft({ ...draft, copyAgency: event.currentTarget.checked })} />
               Enviar cópia para {agencyCopyAddress}
-            </label>
+            </label>}
           </fieldset>
           <label className="block text-sm">Assunto<input required maxLength={240} className={input} value={draft.subject} onChange={event => setDraft({ ...draft, subject: event.target.value })} /></label>
           <label className="block text-sm">Mensagem<textarea required maxLength={24000} rows={12} className={input} value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })} /></label>
@@ -225,7 +279,22 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
             </section>)}
             {!draft.template.precontractGroups && <p role="alert" className="text-red-700">Há documentos do modelo sem link disponível.</p>}
           </div>}
-          <fieldset className="grid gap-3 sm:grid-cols-2">
+          {summaryMode ? <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3">
+            <legend className="text-sm font-semibold">Documentação da viagem · 3,8 MB no total</legend>
+            <p className="text-xs text-slate-600">Seleciona apenas PDFs apropriados para todos os destinatários. Faturas e documentos identificados como pessoais ou internos não estão disponíveis nesta lista. Nenhum PDF é incluído automaticamente.</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="text-sm">Tipo de documento<select className={input} value={summaryRole} disabled={busy} onChange={event=>setSummaryRole(event.target.value as Exclude<TravelSummaryRole,"qr">)}>{Object.entries(summaryRoles).map(([role,label])=><option key={role} value={role}>{label}</option>)}</select></label>
+              <label className="text-sm">Documento guardado na viagem<select className={input} value={summaryDocId} disabled={busy} onChange={event=>setSummaryDocId(event.target.value)}><option value="">Seleciona um PDF</option>{data.travelSummary?.documents.filter(doc=>!summaryFiles.some(item=>item.id===doc.id)).map(doc=><option key={doc.id} value={doc.id}>{doc.file_name}</option>)}</select></label>
+            </div>
+            <button type="button" className={secondary} disabled={busy||!summaryDocId} onClick={()=>void addSummaryDocument()}>Anexar PDF da viagem</button>
+            {!data.travelSummary?.documents.length && <p className="text-xs text-slate-600">Sem PDFs disponíveis. Guarda primeiro o voucher, o roteiro ou a apólice em Documentos.</p>}
+            <div className="flex flex-wrap items-center gap-2 text-sm"><button type="button" className={secondary} disabled={busy||summaryFiles.some(item=>item.role==="qr")} onClick={()=>void addSummaryQr()}>Adicionar QR de contacto WhatsApp (opcional)</button><a href={travelSummaryPublicContact} className="underline" target="_blank" rel="noreferrer">Destino público do QR</a></div>
+            {summaryFiles.length>0&&<ul className="divide-y divide-slate-200 text-sm">{summaryFiles.map(item=><li key={item.id} className="flex flex-wrap items-center gap-2 py-2"><span className="min-w-0 grow break-all"><strong>{item.role==="qr"?"QR de contacto":summaryRoles[item.role]}</strong> · {item.file.name} ({Math.ceil(item.file.size/1024)} KB)</span><button type="button" className="underline" disabled={busy} onClick={()=>previewSummaryFile(item.file)}>Pré-visualizar</button><button type="button" className="underline text-red-700" disabled={busy} onClick={()=>{setSummaryFiles(files=>files.filter(file=>file.id!==item.id));setSummaryReviewed("");}}>Retirar</button></li>)}</ul>}
+            <p className="text-xs text-slate-600">{allFiles.length} ficheiro(s) · {(allFiles.reduce((sum,file)=>sum+file.size,0)/1_000_000).toFixed(2)} MB / 3,8 MB.</p>
+            {!summaryFiles.some(item=>item.role==="voucher") && <p role="status" className="text-sm text-orange-800">Ainda não foi anexado um voucher.</p>}
+            {!summaryFiles.some(item=>item.role==="itinerary") && <p role="status" className="text-sm text-orange-800">Ainda não foi anexado um roteiro.</p>}
+            <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" className="size-4 shrink-0 appearance-auto" checked={summaryReviewValid} disabled={busy} onChange={event=>setSummaryReviewed(event.currentTarget.checked?summaryReviewKey:"")} /><span>Revisto: confirmei a informação, os destinatários e cada anexo. Os documentos selecionados são adequados a todos os destinatários. Aceito eventuais documentos em falta indicados acima.</span></label>
+          </fieldset> : <fieldset className="grid gap-3 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-semibold">Anexos · até 3,8 MB no total</legend>
             {roles.filter(role => role === "other" || draft.template.required.includes(role)).map(role => <div key={role}>
               <label className="block text-sm">{emailAttachmentLabels[role]}{draft.template.required.includes(role) ? " *" : ""}
@@ -239,12 +308,12 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
                 setAttachments(current => ({ ...current, quote: [file] }));
               })}>Usar PDF associado</button>}
             </div>)}
-          </fieldset>
+          </fieldset>}
           {missing.length > 0 && <p className="text-sm text-orange-800">Completa no texto os campos assinalados: {missing.map(field => field.replaceAll("_", " ")).join(", ")}.</p>}
           {oversized && <p className="text-sm text-red-700">O limite é de 10 ficheiros e 3,8 MB no total.</p>}
           <div className="flex flex-wrap gap-2">
-            <button className={button} disabled={busy || oversized || data.context.archived || !selectedRecipients.addresses.length || selectedRecipients.invalid || Boolean(missing.length || missingAttachments.length) || draft.template.key === "precontract" && !draft.reply && !draft.template.precontractGroups}>Enviar email</button>
-            <button type="button" className={secondary} disabled={busy} onClick={() => setModel(draft.template)}>Editar modelo</button>
+            <button className={button} disabled={busy || oversized || data.context.archived || !selectedRecipients.addresses.length || selectedRecipients.invalid || summaryMode && (!summaryReviewValid || !summaryRecipientsValid) || Boolean(missing.length || missingAttachments.length) || draft.template.key === "precontract" && !draft.reply && !draft.template.precontractGroups}>Enviar email</button>
+            {!summaryMode && <button type="button" className={secondary} disabled={busy} onClick={() => setModel(draft.template)}>Editar modelo</button>}
             <button type="button" className={secondary} disabled={busy} onClick={() => setDraft(null)}>Fechar rascunho</button>
           </div>
         </form>}
@@ -273,7 +342,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
           {unmatched.map(candidate => <div key={candidate.key} className="flex flex-wrap items-center justify-between gap-2"><span>{candidate.subject} · {formatDate(candidate.date)}</span>
             <button type="button" className={secondary} disabled={busy} onClick={() => void sync(candidate)}>Associar a esta ficha</button>
           </div>)}</div>}
-        <div className="space-y-2 border-t border-slate-200 pt-3">
+        {!summaryMode && <div className="space-y-2 border-t border-slate-200 pt-3">
           <h4 className="text-sm font-semibold">Histórico de email</h4>
           {data.history.length === 0 && <p className="text-sm text-slate-500">Ainda sem mensagens associadas.</p>}
           {data.history.map(message => <details key={message.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
@@ -289,7 +358,7 @@ export default function CrmEmailPanel({ authorizedFetch, scope, id, version, sug
               {onAcceptReply && <button type="button" className={secondary} disabled={busy} onClick={() => onAcceptReply(message)}>Preparar registo de aceitação</button>}
             </div>}
           </details>)}
-        </div>
+        </div>}
       </>}
     </>}
   </section>;
