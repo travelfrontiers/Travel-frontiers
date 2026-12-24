@@ -3,7 +3,7 @@
   <!-- Main Landing Pages -->
   <url>
     <loc>https://www.travelfrontiers.pt/</loc>
-    <lastmod>2026-12-20</lastmod>
+    <lastmod>2026-12-23</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
@@ -33,6 +33,7 @@
   <!-- Legal & Policies -->
   <url>
     <loc>https://www.travelfrontiers.pt/privacy.html</loc>
+    <lastmod>2026-12-23</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
@@ -45,6 +46,7 @@
 
   <url>
     <loc>https://www.travelfrontiers.pt/politica-cookies.html</loc>
+    <lastmod>2026-12-23</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
