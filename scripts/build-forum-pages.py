@@ -196,7 +196,40 @@ def sitemap(root, out, pages):
     ET.indent(tree, space="  ")
     tree.write(out / "sitemap.xml", encoding="utf-8", xml_declaration=True)
 
-def static_page(template, post, lang, body, routes, image, labels):
+def linked_body(body, post, lang, routes, posts, editorial):
+    """Only resolve published guide IDs in this edition, never an agent-supplied URL."""
+    rendered = article_html(body)
+    options = post.get("contextLinks", editorial.get(post["id"], []))
+    if not isinstance(options, list):
+        options = []
+    # Older agents provide just relatedPosts. Keep a useful link even with JS off.
+    related = post.get("relatedPosts")
+    if isinstance(related, list):
+        options = options + [{"target": target} for target in related]
+    used = set()
+    for item in options:
+        if not isinstance(item, dict):
+            continue
+        target = text(item.get("target"))
+        path = routes.get(target, {}).get(lang)
+        if not path or target == post["id"] or target in used or f'href="{path}"' in rendered:
+            continue
+        line = text(item.get(lang))
+        if not line and len(item) == 1:
+            intro = {"pt":"Para preparar a viagem, consulta também", "en":"For your trip planning, see also",
+                     "fr":"Pour préparer votre séjour, consultez aussi"}[lang]
+            line = intro + " {" + title_for(posts[target], lang) + "}."
+        match = re.fullmatch(r"([^{}]*)\{([^{}]+)\}([^{}]*)", line)
+        if not match or not match[2].strip() or len(line) > 400:
+            continue
+        before, anchor, after = map(esc, match.groups())
+        rendered += f'<p class="guide-context">{before}<a href="{esc(path)}">{anchor}</a>{after}</p>'
+        used.add(target)
+        if len(used) == 2:
+            break
+    return rendered
+
+def static_page(template, post, lang, body, routes, image, labels, rendered, updated):
     id = post["id"]
     url = ORIGIN + routes[id][lang]
     path, w, h = image
@@ -212,7 +245,6 @@ def static_page(template, post, lang, body, routes, image, labels):
               "author":{"@type":"Person","name":post["author"]},
               "publisher":{"@type":"Organization","name":"Travel Frontiers","url":ORIGIN+"/"},
               "datePublished":published}
-    updated = text(post.get("updated_at"))[:10]
     if updated and updated > published:
         schema["dateModified"] = date.fromisoformat(updated).isoformat()
     head = f'<link rel="canonical" href="{esc(url)}">\n<meta name="description" content="{esc(desc)}">\n'
@@ -224,7 +256,7 @@ def static_page(template, post, lang, body, routes, image, labels):
     ui = {key:post[key] for key in ["id","author","date","destination","tags","likes","affiliateLink","cta","relatedPosts"] if key in post}
     ui.update(title=title,title_pt=title,title_fr=title,readTime=text(post.get("readTime" if lang=="en" else f"readTime_{lang}")),thumbnail=path)
     ui.update(date=published, destination=destination)
-    ui["relatedPosts"] = [ref for ref in (ui.get("relatedPosts") or []) if ref in routes and ref != id]
+    ui["relatedPosts"] = [ref for ref in (ui.get("relatedPosts") or []) if isinstance(ref, str) and lang in routes.get(ref, {}) and ref != id]
     if (ui.get("cta") or {}).get("link") == ORIGIN + "/#contact":
         ui["cta"] = {**ui["cta"], "link":quote_url}
     head += f'\n<script id="forum-guide-data" type="application/json">{json_script(ui)}</script>'
@@ -243,7 +275,7 @@ def static_page(template, post, lang, body, routes, image, labels):
     page = replace_once(page, '<img id="postImage" src="" alt="" class="post-thumbnail">',
                         f'<img id="postImage" src="{path}" alt="{esc(title)}" width="{w}" height="{h}" fetchpriority="high" class="post-thumbnail">')
     page = replace_once(page, '<div id="postBody" class="post-text"></div>',
-                        f'<div id="postBody" class="post-text">{article_html(body)}</div>')
+                        f'<div id="postBody" class="post-text">{rendered}</div>')
     page = replace_once(page, '<a id="guideQuote" class="guide-quote" hidden></a>',
                         f'<a id="guideQuote" class="guide-quote" href="{esc(quote_url)}">{QUOTE[lang]} · {esc(destination)}</a>')
     cta = ui.get("cta") or {}
@@ -256,6 +288,7 @@ def static_page(template, post, lang, body, routes, image, labels):
     if lang != "pt":
         page = page.replace('href="https://promo.travelfrontiers.pt/pt', f'href="https://promo.travelfrontiers.pt/{lang}')
         page = page.replace('href="/#', f'href="/{lang}/#').replace('href="/" data-site-home', f'href="/{lang}/" data-site-home')
+        page = page.replace('data-privacy-link href="/privacy.html"', f'data-privacy-link href="/privacy.html?lang={lang}"')
         page = page.replace('href="/forum/"', f'href="/forum/?lang={lang}"')
         page = page.replace('href="' + ORIGIN + '/"', f'href="{ORIGIN}/{lang}/"')
         page = page.replace('id="langCode">PT', 'id="langCode">' + lang.upper())
@@ -352,15 +385,20 @@ def build(root, out):
     template = (src/"post.html").read_text(encoding="utf-8")
     script = (src / "script.js").read_text(encoding="utf-8")
     translations, _ = json.JSONDecoder().raw_decode(script.split("const forumTranslations = ", 1)[1])
+    editorial = json.loads((src / "context-links.json").read_text(encoding="utf-8"))
     for id in order:
         post = posts[id]
         image = optimize(root,out,post.get("thumbnail"),cache)
         out_post = {**post,"thumbnail":image[0]}
         for lang in variants[id]:
             url = routes[id][lang]
-            write(out / url.lstrip("/") / "index.html",static_page(template,post,lang,variants[id][lang],routes,image,translations[lang]))
+            body = variants[id][lang]
+            rendered = linked_body(body, post, lang, routes, posts, editorial)
             published = post.get("date_" + lang, post["date"])
-            pages.append((url, max(published, text(post.get("updated_at"))[:10])))
+            updated = max(published, text(post.get("updated_at"))[:10], "2026-12-23" if id in editorial else "")
+            markup = static_page(template, post, lang, body, routes, image, translations[lang], rendered, updated)
+            write(out / url.lstrip("/") / "index.html", markup)
+            pages.append((url, updated))
         for lang in LANGS:
             out_post["title" if lang=="en" else f"title_{lang}"] = title_for(post,lang) if lang in variants[id] else title_for(post,"pt")
             if lang in variants[id]:

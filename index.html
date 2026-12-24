@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="base-uri 'self'; object-src 'none'">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
@@ -55,7 +57,7 @@
   <link rel="stylesheet" href="/style.css?v=20261115-nav">
   <script src="/public/site-theme.js?v=20261115"></script>
   <link rel="stylesheet" href="/public/site-theme.css?v=20261115">
-  <link rel="stylesheet" href="/landing-theme.css?v=20261220">
+  <link rel="stylesheet" href="/landing-theme.css?v=20261223">
 
   <!-- Analytics Initialization -->
   <script>
@@ -155,7 +157,7 @@
             <button id="cookieAcceptAll" class="cookie-btn cookie-accept">Aceitar Todos</button>
             <button id="cookieRejectAll" class="cookie-btn cookie-reject">Rejeitar Todos</button>
             <button id="cookieSettings" class="cookie-btn cookie-settings">Configurar</button>
-            <a href="/politica-cookies.html" class="cookie-link" target="_blank">Política de Cookies</a>
+            <a href="/politica-cookies.html?lang=pt" class="cookie-link" target="_blank">Política de Cookies</a>
         </div>
     </div>
 </div>
@@ -681,35 +683,14 @@
 <script src="script.js?v=20261220-journey"></script>
 
 
-<!-- Tars widget code -->
-<script>
-(function(){
-  var js, fs, d=document, id="tars-widget-script", 
-      b="https://tars-file-upload.s3.amazonaws.com/bulb/";
-  if(!d.getElementById(id)){
-    js=d.createElement("script");
-    js.id=id;
-    js.type="text/javascript";
-    js.src=b+"js/widget.js";
-    fs=d.getElementsByTagName("script")[0];
-    fs.parentNode.insertBefore(js, fs);
-  }
-})();
-window.tarsSettings = {"convid":"oORlVw"};
-</script>
-
-<!-- Startup initialisation (my snippet) -->
-<!--<script>
-document.addEventListener('DOMContentLoaded', () => {
-  if (typeof renderServices === 'function') renderServices();
-  if (typeof initializeLightbox === 'function') initializeLightbox();
-  if (typeof startCarousel === 'function') startCarousel();
-  if (typeof initTestimonials === 'function') initTestimonials();
-
-  console.log('✅ Page scripts initialised');
-});
-</script> -->
-
+<div class="tf-chat" id="tfChat" hidden>
+    <a hidden id="chatAlternative" href="https://promo.travelfrontiers.pt/pt/pedido">Pedir orçamento</a>
+    <button type="button" id="startChat" aria-describedby="chatNotice">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 3h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6 4V4a1 1 0 0 1 1-1Z"/></svg>
+      <span aria-live="polite">Ativar chat Tars</span>
+    </button>
+    <span id="chatNotice" class="tf-chat-notice">Ao ativar, ligas-te ao serviço externo Tars para conversar. Não partilhes dados sensíveis.</span>
+</div>
 
   <dialog id="cookieModal" aria-labelledby="cookieTitle">
     <div class="cookie-modal-content">
@@ -724,6 +705,6 @@ document.addEventListener('DOMContentLoaded', () => {
   <div id="cookieSettings-float" style="display: none;">
     <button id="reviewCookies">Configurações de cookies</button>
   </div>
-  <script src="/privacy.js?v=20261220-consent"></script>
+  <script src="/privacy.js?v=20261223-choices"></script>
 </body>
 </html>

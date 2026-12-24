@@ -65,7 +65,8 @@ File path: `forum/posts/<post-id>.json` (e.g. `forum/posts/rome-food-guide.json`
     "link_en": "https://wa.me/351918376604?text=Hi%20Tiago%21%20I%20read%20the%20Rome%20guide%20on%20Travel%20Frontiers%20and%20would%20love%20to%20get%20a%20custom%20travel%20proposal.",
     "link_fr": "https://wa.me/351918376604?text=Bonjour%20Tiago%20%21%20J%27ai%20lu%20l%27article%20sur%20Rome%20sur%20Travel%20Frontiers%20et%20j%27aimerais%20recevoir%20une%20proposition%20de%20voyage%20sur%20mesure."
   },
-  "relatedPosts": ["malta-best-restaurants"],
+  "relatedPosts": [],
+  "contextLinks": [],
   "tags": ["rome", "food", "restaurants", "italy", "local-tips"]
 }
 ```
@@ -104,35 +105,34 @@ Prepend the summary object to the array in `forum/posts/index.json`:
     "thumbnail": "./img/rome-food-guide.png",
     "excerpt": "Experience authentic Roman cuisine: the best pasta, traditional trattorias, and hidden street food spots.",
     "excerpt_pt": "Descubra a autêntica gastronomia romana: as melhores massas, trattorias tradicionais e street food imperdível.",
-    "excerpt_fr": "Découvrez la cuisine romaine authentique : les melhores pâtes, trattorias traditionnelles e street food incontournable.",
+    "excerpt_fr": "Découvrez la cuisine romaine authentique : les meilleures pâtes, les trattorias traditionnelles et les spécialités de rue.",
     "likes": 0,
     "tags": ["rome", "food", "restaurants", "italy", "local-tips"]
-  },
-  ...
+  }
 ]
 ```
 
 ---
 
-## 🤖 Automating with Script (Optional Helper)
+## Contextual links for automated guides
 
-You can also run this one-line command to auto-rebuild `forum/posts/index.json` from all individual post files:
+Use the current published catalogue, including the available editions. Pick zero to two guides that genuinely help a reader make the next decision. Never invent an ID. Avoid linking the current guide to itself, archived articles, a different language or a guide already linked in the body. Prefer a shared destination, trip sequence or specific planning question. Leave the lists empty when there is no useful connection.
 
-```bash
-node -e '
-const fs = require("fs");
-const path = "./forum/posts";
-const files = fs.readdirSync(path).filter(f => f.endsWith(".json") && f !== "index.json");
-const posts = files.map(f => {
-  const d = JSON.parse(fs.readFileSync(path + "/" + f, "utf-8"));
-  return {
-    id: d.id, title: d.title, title_pt: d.title_pt, title_fr: d.title_fr,
-    destination: d.destination, category: d.category, author: d.author,
-    date: d.date, readTime: d.readTime, readTime_pt: d.readTime_pt, readTime_fr: d.readTime_fr,
-    thumbnail: d.thumbnail, excerpt: d.excerpt, excerpt_pt: d.excerpt_pt, excerpt_fr: d.excerpt_fr,
-    likes: d.likes || 0, tags: d.tags || []
-  };
-}).sort((a, b) => new Date(b.date) - new Date(a.date));
-fs.writeFileSync("./forum/posts/index.json", JSON.stringify(posts, null, 2));
-'
+Generate the optional `contextLinks` array with the main article. Write a complete plain-text sentence in each available language. Put one descriptive anchor in braces. Use the original post ID for the target, even if the public slug differs. No HTML, Markdown links or URLs in this field. Example for the Tokyo article:
+
+```json
+{
+  "contextLinks": [{
+    "target": "quioto-japan",
+    "pt": "Se continuares de comboio, reserva tempo para {os jardins de Quioto}.",
+    "en": "If you continue by train, leave time for {the gardens of Kyoto}.",
+    "fr": "Si vous poursuivez en train, gardez du temps pour {les jardins de Kyoto}."
+  }]
+}
 ```
+
+Keep these fields on the full post, outside the index. The static generator resolves the language and public URL. Use `relatedPosts` for relevant existing article IDs only. The build can use them as a fallback for older posts. Update `updated_at` on substantive editorial changes. Preserve existing approval, publishing and comment flows. For V2 migration checks see `docs/forum-paginas-estaticas.md`.
+
+## Index synchronisation
+
+The repository workflow uses `python3 scripts/sync-post-to-index.py`. Use the same helper for a local rebuild. Never include a second snapshot of the index in its own entries.

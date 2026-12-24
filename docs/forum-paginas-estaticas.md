@@ -50,10 +50,21 @@ o bot ou mexer nos artigos.
 
 ## Futuro: mensagem do bot, só quando o Mac mini estiver acessível
 
-A única adaptação do agente editorial a considerar depois é esperar pela
+O agente editorial deve esperar pela
 publicação do commit e devolver o endereço dedicado confirmado no
 Telegram, ou avisar se a publicação falhar. Não anunciar como publicado
 enquanto o endereço não responder e estiver a servir a revisão esperada.
 Manter intactos a criação do artigo, os ficheiros enviados e os comentários.
 Não configurar esse passo nem mexer nas credenciais sem acesso ao projeto
 do agente no Mac mini.
+
+## Ligações contextuais e migração para V2
+
+O gerador resolve ligações no momento da publicação. Lê o campo opcional `contextLinks` de cada artigo. Para o histórico usa `forum/context-links.json` e, para artigos antigos sem frase editorial, pode aproveitar `relatedPosts`. Constrói apenas ligações para edições publicadas no idioma do leitor. O texto é escapado e o endereço vem do mapa de rotas. A publicação continua sem novas chamadas a modelos e sem alterar os artigos de origem.
+
+Na migração V2, atualizar também o agente editorial do Mac mini. A alteração das instruções no repositório, por si só, não altera o processo que já corre nessa máquina.
+
+1. Incluir na criação do rascunho o catálogo de IDs publicados, destinos, idiomas disponíveis e títulos. Gerar as frases do campo `contextLinks` no mesmo pedido de escrita, apenas se forem úteis. Ver `forum/AGENT_INSTRUCTIONS.md`.
+2. Mostrar as sugestões na aprovação existente por Telegram. Manter a publicação automática após aprovação, incluindo as traduções, o identificador do post e os vínculos a comentários e gostos.
+3. Reutilizar o mapa de rotas do gerador. Testar Quioto, uma tradução em falta, um destino retirado e um artigo sem relação pertinente. Verificar as ligações nas três línguas e a transição para o formulário de orçamento.
+4. Devolver o URL definitivo após verificar a versão publicada. Confirmar também na V2 a política de segurança por cabeçalho HTTP, o chat só a pedido e a revisão das escolhas de cookies.

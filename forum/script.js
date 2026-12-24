@@ -64,7 +64,9 @@ const forumTranslations = {
             "moderation": "Os comentários serão moderados antes de aparecer.",
             "noComments": "Sem comentários ainda. Seja o primeiro a comentar!",
             "success": "Comentário enviado! Será moderado em breve.",
-            "error": "Erro ao enviar comentário. Tente novamente."
+            "error": "Erro ao enviar comentário. Tente novamente.",
+            "privacy": "Após moderação, o nome e o comentário podem ficar públicos. O email serve para gerir o comentário através do Formspree.",
+            "notice": "Privacidade"
         },
         "footer": {
             "rights": "Todos os direitos reservados.",
@@ -131,7 +133,9 @@ const forumTranslations = {
             "moderation": "Comments will be moderated before appearing.",
             "noComments": "No comments yet. Be the first to comment!",
             "success": "Comment submitted! It will be moderated shortly.",
-            "error": "Error submitting comment. Please try again."
+            "error": "Error submitting comment. Please try again.",
+            "privacy": "Your name and comment may be published after moderation. Your email is used to manage the comment through Formspree.",
+            "notice": "Privacy"
         },
         "footer": {
             "rights": "All rights reserved.",
@@ -198,7 +202,9 @@ const forumTranslations = {
             "moderation": "Les commentaires seront modérés avant d'apparaître.",
             "noComments": "Pas encore de commentaires. Soyez le premier à commenter !",
             "success": "Commentaire envoyé ! Il sera modéré sous peu.",
-            "error": "Erreur lors de l'envoi du commentaire. Veuillez réessayer."
+            "error": "Erreur lors de l'envoi du commentaire. Veuillez réessayer.",
+            "privacy": "Après modération, votre nom et votre commentaire peuvent être publiés. Votre e-mail sert à gérer le commentaire via Formspree.",
+            "notice": "Confidentialité"
         },
         "footer": {
             "rights": "Tous droits réservés.",
@@ -293,6 +299,9 @@ function updateForumContent() {
         }[currentForumLang];
         document.querySelector('meta[name="description"]').content = getForumTranslation('hero.subtitle');
     }
+    document.querySelectorAll('[data-privacy-link]').forEach(link => {
+        link.href = '/privacy.html?lang=' + currentForumLang;
+    });
     const homePath = currentForumLang === 'pt' ? '/' : `/${currentForumLang}/`;
     document.querySelectorAll('[data-site-home]').forEach(link => { link.href = homePath; });
     document.querySelectorAll('[data-site-section]').forEach(link => {
@@ -1076,6 +1085,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // Language selector toggle
     const langButton = document.getElementById('currentLang');
     const langDropdown = document.getElementById('langDropdown');
+    langDropdown?.querySelectorAll('[data-guide-lang]').forEach(button => {
+        button.addEventListener('click', () => changeForumLanguage(button.dataset.guideLang));
+    });
     if (langButton && langDropdown) {
         langButton.addEventListener('click', () => {
             langButton.setAttribute('aria-expanded', String(langDropdown.classList.toggle('show')));

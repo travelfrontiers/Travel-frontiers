@@ -160,3 +160,42 @@
     .landing-page .hero-left p { font-size: 1.08rem; margin-bottom: 22px; }
     .landing-page .cta-button { padding: 15px 20px; }
 }
+
+/* The first-party launcher occupies no space in the page layout. */
+.tf-chat {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    z-index: 980;
+    max-width: calc(100vw - 28px);
+}
+.tf-chat button, .tf-chat a:not([hidden]) {
+    background: #10263a;
+    color: #fff;
+    border: 1px solid #f4d293;
+    border-radius: 2rem;
+    padding: .68rem 1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .55rem;
+    font: 600 .9rem/1.35 Inter, sans-serif;
+    box-shadow: 0 3px 16px #091c3226;
+    cursor: pointer;
+}
+.tf-chat button:disabled { cursor: progress; }
+.tf-chat a { margin-bottom: .35rem; }
+.tf-chat-notice {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + .5rem);
+    right: 0;
+    width: min(17rem, 85vw);
+    background: #fff;
+    color: #10263a;
+    box-shadow: 0 2px 14px #0002;
+    border-radius: .75rem;
+    padding: .8rem;
+    font: 400 .86rem/1.5 Inter, sans-serif;
+}
+.tf-chat button:is(:hover, :focus-visible) + .tf-chat-notice { display: block; }

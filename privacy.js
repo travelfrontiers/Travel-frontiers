@@ -25,6 +25,10 @@ class CookieManager {
         }
 
         this.bindEvents();
+        if (location.hash === '#cookie-settings') this.showModal();
+        window.addEventListener('hashchange', () => {
+            if (location.hash === '#cookie-settings') this.showModal();
+        });
     }
 
     bindEvents() {
@@ -135,15 +139,22 @@ class CookieManager {
         this.triggerGTMEvent('cookie_consent_custom', consent);
 
         // Show success message
-        this.showNotification('Configurações guardadas com sucesso!');
+        this.showNotification(({ en: 'Cookie choices saved.', fr: 'Préférences enregistrées.' })[document.documentElement.lang] || 'Preferências guardadas.');
     }
 
     saveConsent(consent) {
+        const previous = this.getConsent();
         const consentString = encodeURIComponent(JSON.stringify(consent));
         const expiry = new Date();
         expiry.setTime(expiry.getTime() + (this.cookieExpiry * 24 * 60 * 60 * 1000));
 
-        document.cookie = `${this.cookieName}=${consentString}; expires=${expiry.toUTCString()}; path=/; SameSite=Lax`;
+        document.cookie = `${this.cookieName}=${consentString}; expires=${expiry.toUTCString()}; path=/; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+        // Unload already-running tags when a visitor withdraws permission.
+        if (window.gtmLoaded && ((previous?.analytics && !consent.analytics) ||
+            (previous?.marketing && !consent.marketing))) {
+            if (location.hash === '#cookie-settings') history.replaceState(null, '', location.pathname + location.search);
+            location.reload();
+        }
     }
 
     getConsent() {
@@ -259,3 +270,42 @@ class CookieManager {
 document.addEventListener('DOMContentLoaded', function() {
     window.cookieManager = new CookieManager();
 });
+
+// Chat is a separate, one-page request. Cookie choices never start it.
+function prepareChat() {
+    const launcher = document.getElementById('tfChat');
+    if (!launcher) return;
+    const button = document.getElementById('startChat');
+    const text = button.querySelector('span');
+    const alternative = document.getElementById('chatAlternative');
+    launcher.hidden = false;
+    button.addEventListener('click', () => {
+        if (document.getElementById('tars-widget-script')) return;
+        button.disabled = true;
+        text.textContent = 'A ligar ao Tars…';
+        alternative.hidden = true;
+        window.tarsSettings = { convid: 'oORlVw' };
+        const script = document.createElement('script');
+        script.id = 'tars-widget-script';
+        script.async = true;
+        script.referrerPolicy = 'no-referrer';
+        script.src = 'https://tars-file-upload.s3.amazonaws.com/bulb/js/widget.js';
+        const slow = setTimeout(() => {
+            text.textContent = 'A aguardar o Tars…';
+            alternative.hidden = false;
+        }, 8000);
+        script.onload = () => {
+            clearTimeout(slow);
+            launcher.hidden = true;
+        };
+        script.onerror = () => {
+            clearTimeout(slow);
+            script.remove();
+            text.textContent = 'Tentar chat novamente';
+            button.disabled = false;
+            alternative.hidden = false;
+        };
+        document.head.append(script);
+    });
+}
+document.addEventListener('DOMContentLoaded', prepareChat);
