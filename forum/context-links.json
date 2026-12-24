@@ -1,0 +1,90 @@
+{
+  "japan-tokyo-itinerary": [
+    {
+      "target": "quioto-japan",
+      "pt": "Se vais continuar de comboio para a antiga capital imperial, reserva tempo para {os jardins de Quioto e as colinas de Ohara}.",
+      "en": "Continuing by train to the former imperial capital? Set aside time for {Kyoto’s gardens and the hills of Ohara}.",
+      "fr": "Si vous poursuivez en train vers l’ancienne capitale impériale, prévoyez du temps pour {les jardins de Kyoto et les collines d’Ohara}."
+    }
+  ],
+  "quioto-japan": [
+    {
+      "target": "japan-tokyo-itinerary",
+      "pt": "Para combinar as duas cidades, usa o {roteiro de três dias em Tóquio} ao distribuir as noites antes e depois da viagem de comboio.",
+      "en": "Combine the two cities with our {three-day Tokyo itinerary}.",
+      "fr": "Pour répartir les nuits de part et d’autre du trajet en train, consultez notre {itinéraire de trois jours à Tokyo}."
+    }
+  ],
+  "iceland-budget-tips": [
+    {
+      "target": "iceland-hiking-guide",
+      "pt": "Antes de reservares o transporte, compara a duração e a dificuldade dos {trilhos na Islândia}.",
+      "en": "Before booking transport, compare distances and difficulty in our {guide to hiking in Iceland}.",
+      "fr": "Avant de réserver les transports, comparez les distances et la difficulté des {randonnées en Islande}."
+    }
+  ],
+  "iceland-hiking-guide": [
+    {
+      "target": "iceland-budget-tips",
+      "pt": "Para calcular o custo das noites antes e depois da caminhada, consulta as {dicas para viajar pela Islândia com um orçamento limitado}.",
+      "en": "When planning the nights before and after your walk, compare {ways to save on accommodation in Iceland}.",
+      "fr": "Pour les nuits avant et après la randonnée, découvrez {comment réduire les frais de séjour en Islande}."
+    }
+  ],
+  "sicilia": [
+    {
+      "target": "4-dias-costa-amalfitana-italia-imperdiveis",
+      "pt": "Se tens quatro dias e preferes explorar a costa de barco, compara este plano com {quatro dias na Costa Amalfitana}.",
+      "en": "If you have four days and would rather travel between towns by boat, compare this route with {four days on the Amalfi Coast}.",
+      "fr": "Si vous avez quatre jours et préférez relier les villages en bateau, comparez ce séjour à {quatre jours sur la côte amalfitaine}."
+    }
+  ],
+  "4-dias-costa-amalfitana-italia-imperdiveis": [
+    {
+      "target": "sicilia",
+      "pt": "Para juntar um mercado de peixe e uma visita às vinhas do Etna à tua viagem por Itália, vê como organizar {cinco dias na Sicília}.",
+      "en": "For ancient sites and seaside towns elsewhere in Italy, see {five days in Sicily}.",
+      "fr": "Pour ajouter les marchés de Catane et les vignobles de l’Etna à votre voyage en Italie, découvrez {la Sicile en cinq jours}."
+    }
+  ],
+  "malta-hidden-gems": [
+    {
+      "target": "sicilia",
+      "pt": "Se procuras outra ilha mediterrânica que combine praias e arqueologia, compara Malta com {a costa leste da Sicília}.",
+      "en": "For another Mediterranean island with beaches and ancient sites, compare Malta with {eastern Sicily in five days}.",
+      "fr": "Pour une autre île méditerranéenne mêlant plages et archéologie, comparez Malte à {la côte est de la Sicile}."
+    }
+  ],
+  "4-dias-em-praga-historia-e-gastronomia": [
+    {
+      "target": "melhores-mercados-de-natal-escapadinha-tres-dias",
+      "pt": "Se viajas em dezembro, compara as praças de Praga com Viena e a Alsácia no {guia dos mercados de Natal}.",
+      "en": "Visiting in December? Compare Prague, Vienna and Alsace in our {Christmas market guide}.",
+      "fr": "En décembre, comparez les places de Prague à Vienne et à l’Alsace dans notre {guide des marchés de Noël}."
+    }
+  ],
+  "melhores-mercados-de-natal-escapadinha-tres-dias": [
+    {
+      "target": "4-dias-em-praga-historia-e-gastronomia",
+      "pt": "Se puderes ficar mais uma noite, o {roteiro de quatro dias em Praga} inclui o Castelo, Malá Strana e uma pausa para provar a cozinha checa.",
+      "en": "If you have an extra night, try our {four-day Prague itinerary}.",
+      "fr": "Avec une nuit de plus, notre {itinéraire de quatre jours à Prague} laisse le temps de voir le château, de flâner à Malá Strana et de goûter la cuisine tchèque."
+    }
+  ],
+  "3-dias-em-paris-arquitetura-e-gastronomia": [
+    {
+      "target": "4-dias-em-praga-historia-e-gastronomia",
+      "pt": "Para outra escapadinha a pé entre arquitetura e restaurantes, vê como combinar {história e gastronomia em Praga}.",
+      "en": "For another city break built around walks and long lunches, explore {Prague’s architecture and Czech cooking}.",
+      "fr": "Pour un autre séjour entre promenades et bonnes tables, découvrez {le patrimoine et la cuisine de Prague}."
+    }
+  ],
+  "bulgaria-segredos": [
+    {
+      "target": "4-dias-em-praga-historia-e-gastronomia",
+      "pt": "Se só tens quatro dias e preferes explorar uma única cidade histórica, considera {uma escapadinha a Praga}.",
+      "en": "If you only have four days and prefer a single historic city, consider {a short break in Prague}.",
+      "fr": "Si vous disposez de quatre jours et préférez une seule ville historique, envisagez {une escapade à Prague}."
+    }
+  ]
+}

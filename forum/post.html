@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="pt">
 <head>
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="base-uri 'self'; object-src 'none'; script-src 'self'">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- FORUM_GENERATED_HEAD -->
@@ -52,9 +54,9 @@
                             <span id="langCode">PT</span>
                         </button>
                         <div class="lang-dropdown" id="langDropdown">
-                            <button type="button" data-guide-lang="pt" onclick="changeForumLanguage('pt')">Português</button>
-                            <button type="button" data-guide-lang="en" onclick="changeForumLanguage('en')">English</button>
-                            <button type="button" data-guide-lang="fr" onclick="changeForumLanguage('fr')">Français</button>
+                            <button type="button" data-guide-lang="pt">Português</button>
+                            <button type="button" data-guide-lang="en">English</button>
+                            <button type="button" data-guide-lang="fr">Français</button>
                         </div>
                     </div>
                     <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Menu" aria-controls="mobileMenu" aria-expanded="false">
@@ -224,6 +226,7 @@
                     <textarea id="commenterText" name="comment" rows="4" required></textarea>
                 </div>
 
+                <p class="form-note"><span data-translate="comments.privacy">Após moderação, o nome e o comentário podem ficar públicos. O email serve para gerir o comentário através do Formspree.</span> <a data-privacy-link href="/privacy.html" data-translate="comments.notice">Privacidade</a></p>
                 <button type="submit" class="btn btn-primary" data-translate="comments.submit">Enviar Comentário</button>
                 <div id="formFeedback" class="form-feedback hidden"></div>
                 <p class="form-note" data-translate="comments.moderation">Os comentários serão moderados antes de aparecer.</p>
@@ -239,6 +242,6 @@
         </div>
     </footer>
 
-    <script src="/forum/script.js?v=20261223-guides"></script>
+    <script src="/forum/script.js?v=20261223-links"></script>
 </body>
 </html>

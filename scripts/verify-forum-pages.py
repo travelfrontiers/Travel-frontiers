@@ -78,7 +78,9 @@ for html_file in reachable:
     assert page.quote and page.quote.geturl().split("?")[0] == form, html_file
     assert parse_qs(page.quote.query).get("destination"), html_file
     for target in page.links:
-        assert origin + target in sitemap, (html_file, target)
+        assert origin + target in sitemap and origin + target != page.canonical, (html_file, target)
+        linked = Document(out / target.lstrip("/") / "index.html")
+        assert linked.lang == page.lang, (html_file, target)
     markup = html_file.read_text(encoding="utf-8")
     schema = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', markup)[1])
     assert sitemap[page.canonical] == schema.get("dateModified", schema["datePublished"]), html_file
@@ -98,6 +100,9 @@ for locale, file in [("pt", "index.html"), ("en", "en/index.html"), ("fr", "fr/i
     if locale != "pt":
         assert f'href="/privacy.html?lang={locale}"' in html
         assert not re.search(r'<meta [^>]*(recruit|recrut)', html, re.I)
+    assert "tars-file-upload" not in html
+    assert ('id="startChat"' in html) == (locale == "pt")
+    assert 'name="referrer"' in html and 'http-equiv="Content-Security-Policy"' in html
     assert html.count(f'href="https://promo.travelfrontiers.pt/{locale}/pedido" data-request-form-link') >= 6
     assert 'id="cookieModal"' in html and 'id="cookieSaveSettings"' in html
     assert "promotions-fab" not in html and 'onclick="changeLanguage' not in html
@@ -105,6 +110,10 @@ for locale, file in [("pt", "index.html"), ("en", "en/index.html"), ("fr", "fr/i
     assert len(slides) == html.count('data-lightbox="carousel"') > 0
     assert html.count('data-srcset=') == len(slides) - 1
     assert all((out / image.lstrip("/")).is_file() for image in slides)
+for name in ["privacy.html", "politica-cookies.html"]:
+    notice = (out / name).read_text(encoding="utf-8")
+    assert notice.count('#cookie-settings') == 3 and notice.count('<article ') == 3
+    assert (out / "public/legal-language.js").is_file()
 for thumbnail in ("IMG_7336.webp", "IMG_8984.webp"):
     assert (out / "img/previews" / thumbnail).stat().st_size < 350000
 print(f"Verified {len(cards)} index entries and {len(reachable)} article URLs plus home and legal pages.")
