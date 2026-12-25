@@ -172,8 +172,11 @@ def audit_landing():
         descriptions = [x['content'] for x in tags['meta'] if x.get('name')=='description']
         assert len(descriptions) == 1 and descriptions[0].strip(), name
         assert sitemap[origin+'/'+name], name
-    assert 'https://promo.travelfrontiers.pt/pt/pedido' in Document(out/'seguros/index.html').contacts
-    Audit(out/'seguros/index.html')
+    insurance = Audit(out/'seguros/index.html').tags
+    assert len(insurance['h1']) == 1
+    assert {'comparacao', 'compare', 'email-plan'} <= {
+        attrs.get('id') for items in insurance.values() for attrs in items
+    }
 
 
 def audit_guides():
