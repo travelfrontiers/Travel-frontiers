@@ -6,7 +6,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- FORUM_GENERATED_HEAD -->
-    <title>Post - Travel Frontiers Forum</title>
+    <link rel="canonical" href="https://www.travelfrontiers.pt/forum/">
+    <meta name="description" content="Explora os guias de viagem, os roteiros e as dicas da Travel Frontiers.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://www.travelfrontiers.pt/forum/">
+    <meta property="og:title" content="Guias de viagem | Travel Frontiers">
+    <meta property="og:description" content="Explora os guias de viagem, os roteiros e as dicas da Travel Frontiers.">
+    <meta property="og:image" content="https://www.travelfrontiers.pt/img/TF_MINI.webp">
+    <!-- END_FALLBACK_HEAD -->
+    <title>Guias de viagem | Travel Frontiers</title>
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
 
     <!-- Fonts -->
@@ -14,11 +22,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
-    <script src="/public/site-theme.js?v=20261115"></script>
-    <link rel="stylesheet" href="/public/site-theme.css?v=20261115">
+    <script src="/public/site-theme.js?v=20261115" defer></script>
+    <link rel="stylesheet" href="/public/site-theme.css?v=20261225">
 
     <!-- Styles -->
-    <link rel="stylesheet" href="/forum/style.css?v=20261220-journey">
+    <link rel="stylesheet" href="/forum/style.css?v=20261225">
 </head>
 <body class="forum-page">
     <!-- Header — Matching main site glassmorphism style -->
@@ -28,8 +36,8 @@
                 <div class="logo">
                     <a href="/" data-site-home>
                         <picture>
-                            <source srcset="/img/TF_globnobg2.webp" type="image/webp">
-                            <img src="/img/logo-new-TF2.png" alt="" class="logo-image">
+                            <source width="192" height="150" srcset="/img/TF_globnobg2.webp" type="image/webp">
+                            <img width="610" height="497" decoding="async" src="/img/logo-new-TF2.webp" alt="" class="logo-image">
                         </picture>
                         <span class="logo-text">Travel Frontiers</span>
                     </a>
@@ -84,12 +92,13 @@
         </nav>
 
         <!-- Loading State -->
-        <div id="postLoading" class="loading" data-translate="loading.post">Carregando post...</div>
+        <div id="postLoading" class="loading" data-translate="loading.post">A abrir o guia…</div>
+        <noscript><a href="/forum/">Ver todos os guias de viagem</a></noscript>
 
         <!-- Post Article -->
         <article id="postContent" class="post-article hidden">
             <header class="post-header">
-                <h1 id="postTitle"></h1>
+                <h1 id="postTitle">Guias de viagem</h1>
                 <div class="post-meta">
                     <span id="postAuthor" class="meta-author"></span>
                     <span id="postDate" class="meta-date"></span>
@@ -117,7 +126,7 @@
                 <!-- Author Bio Card -->
                 <section class="author-bio-card">
                     <div class="author-bio-avatar">
-                        <img src="https://www.travelfrontiers.pt/img/logo-newTF.png" alt="Tiago Ferreira - Travel Frontiers" class="author-img">
+                        <img width="752" height="820" decoding="async" src="/img/logo-newTF.webp" alt="Tiago Ferreira - Travel Frontiers" class="author-img">
                     </div>
                     <div class="author-bio-info">
                         <div class="author-bio-header">

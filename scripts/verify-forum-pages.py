@@ -117,3 +117,70 @@ for name in ["privacy.html", "politica-cookies.html"]:
 for thumbnail in ("IMG_7336.webp", "IMG_8984.webp"):
     assert (out / "img/previews" / thumbnail).stat().st_size < 350000
 print(f"Verified {len(cards)} index entries and {len(reachable)} article URLs plus home and legal pages.")
+
+# Checks against the generated Pages files, including the legacy post redirect.
+from PIL import Image
+
+class Audit(HTMLParser):
+    def __init__(self, path):
+        super().__init__()
+        self.tags = {}
+        self.feed(path.read_text(encoding="utf-8"))
+
+    def handle_starttag(self, tag, given):
+        a = dict(given)
+        self.tags.setdefault(tag, []).append(a)
+        if tag == 'a' and a.get('target') == '_blank':
+            assert {'noopener', 'noreferrer'} <= set(a.get('rel', '').split()), a
+        if tag == 'script' and a.get('src', '').startswith('/public/site-theme.js'):
+            assert 'defer' in a, a
+
+
+def audit_landing():
+    assert not any((out / name).exists() for name in ('admin', 'legacy-app', 'public/email-signature.png'))
+    robots = (out/'robots.txt').read_text()
+    assert robots == (out/'public/robots.txt').read_text()
+    assert 'User-agent: *' in robots.splitlines() and 'Sitemap: '+origin+'/sitemap.xml' in robots.splitlines()
+    for path in (out/'img').glob('*.webp'):
+        with Image.open(path) as image:
+            assert max(image.size) <= 1600, path
+    versions = set()
+    for filename in ['index.html','en/index.html','fr/index.html']:
+        content = (out/filename).read_text(encoding='utf-8')
+        tags = Audit(out/filename).tags
+        assert 'LocalBusiness' not in content and '"TravelAgency"' in content
+        for schema in re.findall(r'<script type="application/ld\+json">(.*?)</script>',content,re.S):
+            json.loads(schema)
+        scripts = [s for s in tags['script'] if s.get('src','').startswith('/script.js?')]
+        assert len(scripts)==1 and 'defer' in scripts[0]
+        versions.add(scripts[0]['src'])
+        for a in tags['img']:
+            src = a.get('src') or a['data-src']
+            assert src.endswith('.webp') and a['decoding']=='async', a
+            with Image.open(out/src.lstrip('/')) as img:
+                assert img.size == (int(a['width']),int(a['height'])), a
+            if 'carousel-img' in a.get('class',''):
+                assert src.startswith('/img/previews/'), a
+    assert len(versions)==1
+    for name in ['privacy.html','politica-cookies.html','terms.html']:
+        assert len(Audit(out/name).tags['h1'])==1, name
+        assert sitemap[origin+'/'+name], name
+    assert 'https://promo.travelfrontiers.pt/pt/pedido' in Document(out/'seguros/index.html').contacts
+    Audit(out/'seguros/index.html')
+
+
+def audit_guides():
+    for path in [out/'forum/index.html',out/'forum/post.html',*reachable]:
+        tags = Audit(path).tags
+        expected = origin+'/forum/' if path.parent == out/'forum' else origin+'/'+path.parent.relative_to(out).as_posix()+'/'
+        assert [x['href'] for x in tags['link'] if x.get('rel')=='canonical']==[expected],path
+        for attr,key in [('name','description'),('property','og:title'),('property','og:description'),('property','og:image'),('property','og:url')]:
+            values=[m['content'] for m in tags['meta'] if m.get(attr)==key]
+            assert len(values)==1 and values[0].strip(),(path,key)
+            if key=='og:url':
+                assert values[0]==expected,path
+
+
+audit_landing()
+audit_guides()
+print('Verified WebP bounds, dimensions, metadata, site exclusions, contacts and legal pages.')
