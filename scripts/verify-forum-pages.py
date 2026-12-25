@@ -89,7 +89,10 @@ for html_file in reachable:
         assert target in sitemap
         alt = Document(out/urlsplit(target).path.lstrip("/")/"index.html")
         assert alt.alternates == page.alternates
-assert not any("/forum/post.html?" in x for x in sitemap)
+assert not any("/forum/post.html" in x for x in sitemap)
+assert {x for x in sitemap if x.startswith(origin + "/forum/guias/")} == {
+    origin + "/" + page.parent.relative_to(out).as_posix() + "/" for page in reachable
+}
 assert (out/"CNAME").read_text().strip() == "www.travelfrontiers.pt"
 assert not any((out/x).exists() for x in (".git", "src", "n8n", "nas", "supabase", "ICG-132625.pdf"))
 for name in ("index.html","en/index.html","fr/index.html","seguros/index.html","forum/post.html",
@@ -163,7 +166,11 @@ def audit_landing():
                 assert src.startswith('/img/previews/'), a
     assert len(versions)==1
     for name in ['privacy.html','politica-cookies.html','terms.html']:
-        assert len(Audit(out/name).tags['h1'])==1, name
+        tags = Audit(out/name).tags
+        assert len(tags['h1']) == 1, name
+        assert [x['href'] for x in tags['link'] if x.get('rel')=='canonical'] == [origin+'/'+name], name
+        descriptions = [x['content'] for x in tags['meta'] if x.get('name')=='description']
+        assert len(descriptions) == 1 and descriptions[0].strip(), name
         assert sitemap[origin+'/'+name], name
     assert 'https://promo.travelfrontiers.pt/pt/pedido' in Document(out/'seguros/index.html').contacts
     Audit(out/'seguros/index.html')
@@ -173,7 +180,15 @@ def audit_guides():
     for path in [out/'forum/index.html',out/'forum/post.html',*reachable]:
         tags = Audit(path).tags
         expected = origin+'/forum/' if path.parent == out/'forum' else origin+'/'+path.parent.relative_to(out).as_posix()+'/'
-        assert [x['href'] for x in tags['link'] if x.get('rel')=='canonical']==[expected],path
+        legacy = path == out/'forum/post.html'
+        canonicals = [x['href'] for x in tags['link'] if x.get('rel')=='canonical']
+        assert canonicals == ([] if legacy else [expected]), path
+        noindex = any('noindex' in m.get('content','').lower() for m in tags['meta'] if m.get('name')=='robots')
+        assert noindex == legacy, path
+        for image in tags['img']:
+            assert image.get('alt','').strip(), (path,image)
+            with Image.open(out/image['src'].lstrip('/')) as source:
+                assert source.size == (int(image['width']), int(image['height'])), (path,image)
         for attr,key in [('name','description'),('property','og:title'),('property','og:description'),('property','og:image'),('property','og:url')]:
             values=[m['content'] for m in tags['meta'] if m.get(attr)==key]
             assert len(values)==1 and values[0].strip(),(path,key)

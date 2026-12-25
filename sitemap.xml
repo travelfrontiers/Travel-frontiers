@@ -1,54 +1,189 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <!-- Main Landing Pages -->
   <url>
     <loc>https://www.travelfrontiers.pt/</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
-
   <url>
     <loc>https://www.travelfrontiers.pt/en/</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
-
   <url>
     <loc>https://www.travelfrontiers.pt/fr/</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
-
-  <!-- Travel Guides & Forum -->
   <url>
     <loc>https://www.travelfrontiers.pt/forum/</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
-
-  <!-- Legal & Policies -->
   <url>
     <loc>https://www.travelfrontiers.pt/privacy.html</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
-
   <url>
     <loc>https://www.travelfrontiers.pt/terms.html</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
-
   <url>
     <loc>https://www.travelfrontiers.pt/politica-cookies.html</loc>
     <lastmod>2026-12-25</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/sargaco-nas-caraibas-e-dicas-para-ferias/</loc>
+    <lastmod>2026-09-13</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/sargaco-nas-caraibas-e-dicas-para-ferias/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/sargaco-nas-caraibas-e-dicas-para-ferias/fr/</loc>
+    <lastmod>2026-09-13</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/melhores-mercados-de-natal-escapadinha-tres-dias/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/melhores-mercados-de-natal-escapadinha-tres-dias/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/melhores-mercados-de-natal-escapadinha-tres-dias/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/4-dias-costa-amalfitana-italia-imperdiveis/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/4-dias-costa-amalfitana-italia-imperdiveis/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/4-dias-costa-amalfitana-italia-imperdiveis/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/3-dias-em-paris-arquitetura-e-gastronomia/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/3-dias-em-paris-arquitetura-e-gastronomia/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/3-dias-em-paris-arquitetura-e-gastronomia/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/4-dias-em-praga-historia-e-gastronomia/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/4-dias-em-praga-historia-e-gastronomia/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/4-dias-em-praga-historia-e-gastronomia/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/quioto/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/quioto/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/quioto/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/sicilia/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/sicilia/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/sicilia/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/bulgaria-segredos/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/bulgaria-segredos/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/bulgaria-segredos/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/malta-hidden-gems/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/malta-hidden-gems/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/malta-hidden-gems/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/iceland-hiking-guide/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/iceland-hiking-guide/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/iceland-hiking-guide/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/iceland-budget-tips/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/iceland-budget-tips/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/iceland-budget-tips/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/japan-tokyo-itinerary/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/japan-tokyo-itinerary/en/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://www.travelfrontiers.pt/forum/guias/japan-tokyo-itinerary/fr/</loc>
+    <lastmod>2026-12-23</lastmod>
   </url>
 </urlset>
