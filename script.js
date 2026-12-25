@@ -477,18 +477,7 @@ function updateContent() {
     link.href = `https://promo.travelfrontiers.pt/${currentLanguage}`;
   });
 
-  // Synchronize floating action button (FAB) href and tooltip title
-  // Synchronize consultant WhatsApp recruitment CTA message according to language
-  const whatsappConsultantMsgs = {
-    pt: 'Quero%20saber%20mais%20sobre%20ser%20consultor%20de%20viagens!',
-    en: 'I%20want%20to%20know%20more%20about%20being%20a%20travel%20consultant!',
-    fr: 'Je%20veux%20en%20savoir%20plus%20sur%20le%20poste%20de%20consultant%20voyage!'
-  };
-  const consultantLinks = document.querySelectorAll('a[href*="wa.me/351918376604?text="]');
-  consultantLinks.forEach((link) => {
-    const msg = whatsappConsultantMsgs[currentLanguage] || whatsappConsultantMsgs.pt;
-    link.href = `https://wa.me/351918376604?text=${msg}`;
-  });
+  // Each language page already provides separate WhatsApp links for enquiries and recruitment.
 }
 
 function getTranslation(key) {
