@@ -19,7 +19,7 @@ ORIGIN = "https://www.travelfrontiers.pt"
 NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 LANGS = {"pt": "pt-PT", "en": "en", "fr": "fr"}
-SITE_ROOT = """CNAME index.html favicon.ico og-image.png robots.txt sitemap.xml
+SITE_ROOT = """CNAME index.html favicon.ico robots.txt sitemap.xml
 style.css script.js landing-theme.css site-navigation.css privacy.js
 privacy.html terms.html politica-cookies.html promotions.html""".split()
 SITE_TREES = ["en", "fr", "img", "public", "seguros"]
@@ -161,11 +161,19 @@ def optimize(root, out, value, cache):
         return cache[value]
     u = urlsplit(value)
     path = u.path.removeprefix("./").removeprefix("/forum/")
-    if u.scheme or u.netloc or not re.fullmatch(r"img/[\w.-]+\.(?:png|jpe?g|webp)", path, re.I | re.ASCII):
+    if u.scheme or u.netloc or not re.fullmatch(r"img/(?:otimizadas/)?[\w.-]+\.(?:png|jpe?g|webp)", path, re.I | re.ASCII):
         raise ValueError(f"Invalid local Forum thumbnail: {value!r}")
     src = root / "forum" / path
     if not src.is_file() or src.is_symlink():
         raise ValueError(f"Missing Forum thumbnail: {value!r}")
+    # These WebPs are copied with forum/img. Preserve their public URLs and avoid recompression.
+    if path.startswith("img/otimizadas/"):
+        with Image.open(src) as file:
+            if file.format != "WEBP" or file.width > 1440 or file.height > 1000:
+                raise ValueError(f"Invalid optimized cover: {value!r}")
+            file.verify()
+            cache[value] = ("/forum/" + path, file.width, file.height)
+        return cache[value]
     target = "/forum/img/otimizadas/" + src.stem + "-" + src.suffix[1:].lower() + ".webp"
     dest = out / target.lstrip("/")
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -183,8 +191,11 @@ def sitemap(root, out, pages):
     tree = ET.parse(root / "sitemap.xml")
     top = tree.getroot()
     # The guide list changes when a new article or translation is published.
-    for entry in top:
-        if entry.findtext(tag("loc")) == ORIGIN + "/forum/":
+    for entry in list(top):
+        location = entry.findtext(tag("loc"), "")
+        if location.startswith(ORIGIN + "/forum/guias/"):
+            top.remove(entry)
+        elif location == ORIGIN + "/forum/":
             updated = entry.find(tag("lastmod"))
             if updated is not None:
                 updated.text = max(updated.text, max(day for _, day in pages))
@@ -273,7 +284,7 @@ def static_page(template, post, lang, body, routes, image, labels, rendered, upd
                   "ReadTime":ui["readTime"],"Destination":destination}
         page = re.sub(f'(<span id="post{tag}"[^>]+>)(</span>)',
                       lambda m:m[1]+esc(values[tag])+m[2], page,count=1)
-    page = replace_once(page, '<img id="postImage" src="" alt="" class="post-thumbnail">',
+    page = replace_once(page, '<img id="postImage" src="/img/TF_MINI.webp" alt="Guia de viagem da Travel Frontiers" width="1586" height="856" class="post-thumbnail">',
                         f'<img id="postImage" src="{path}" alt="{esc(title)}" width="{w}" height="{h}" fetchpriority="high" class="post-thumbnail">')
     page = replace_once(page, '<div id="postBody" class="post-text"></div>',
                         f'<div id="postBody" class="post-text">{rendered}</div>')
@@ -305,7 +316,7 @@ def static_page(template, post, lang, body, routes, image, labels, rendered, upd
     return page
 
 def landing_previews(root, out):
-    """Keep originals in Git. Bound full-size WebP and deliver smaller previews on Pages."""
+    """Bound full-size WebP and deliver smaller previews on Pages."""
     for target in (out / "img").glob("*.webp"):
         limit = {"TF_globnobg2": 192, "Jessica": 450}.get(target.stem, 1600)
         with Image.open(root / "img" / target.name) as source:
@@ -425,16 +436,16 @@ def build(root, out):
         entries.append({**lookup.get(id,{}),**{k:out_post[k] for k in FIELDS if k in out_post},"id":id})
         title = title_for(post,"pt")
         cards.append(f'<a class="post-card" href="{routes[id]["pt"]}"><div class="post-card-image-wrapper">'
-                     f'<img class="post-card-image" src="{image[0]}" alt="" loading="lazy" decoding="async" width="{image[1]}" height="{image[2]}"></div>'
+                     f'<img class="post-card-image" src="{image[0]}" alt="{esc(title)}" aria-hidden="true" loading="lazy" decoding="async" width="{image[1]}" height="{image[2]}"></div>'
                      f'<div class="post-card-content"><h3 class="post-card-title">{esc(title)}</h3>'
                      f'<p class="post-card-excerpt">{esc(description(post,"pt",variants[id]["pt"]))}</p></div></a>')
     write_json(forum/"posts/index.json",entries)
     route_script = f'<script id="forum-guide-routes" type="application/json">{json_script(routes)}</script>'
     index = (src/"index.html").read_text(encoding="utf-8")
-    index = replace_once(index,MARKER,route_script + f'\n<link rel="canonical" href="{ORIGIN}/forum/">')
+    index = replace_once(index,MARKER,route_script)
     index = replace_once(index,'<div class="loading" data-translate="loading">Carregando posts...</div>', "")
     write(forum/"index.html",replace_once(index,"<!-- FORUM_GENERATED_CARDS -->","\n".join(cards)))
-    write(forum/"post.html",replace_once(template,MARKER,route_script+'\n<meta name="robots" content="noindex, follow">'))
+    write(forum/"post.html",replace_once(template,MARKER,route_script))
     sitemap(root,out,pages)
     print(f"{len(posts)} guides, {len(pages)} language pages and {len(cache)} WebP covers")
     print(f"WebP covers: {sum(p.stat().st_size for p in (forum/'img/otimizadas').glob('*.webp')):,} bytes")

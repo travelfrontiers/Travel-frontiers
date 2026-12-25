@@ -22,7 +22,6 @@ on:
       - 'privacy.js'
       - 'CNAME'
       - 'favicon.ico'
-      - 'og-image.png'
       - 'sitemap.xml'
       - 'robots.txt'
   push:

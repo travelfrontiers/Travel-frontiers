@@ -14,7 +14,7 @@ forum/
 │   ├── index.json               <-- Append/prepend summary object here
 │   └── <post-id>.json           <-- Full post content + multilingual translations
 └── img/
-    └── <post-id>.png            <-- 16:9 banner image
+    └── otimizadas/<post-id>.webp            <-- 16:9 banner image
 ```
 
 > ⚡ **No code changes required**: The forum UI automatically loads posts from `forum/posts/index.json` and loads comments dynamically (no empty comment boilerplate file needed).
@@ -38,7 +38,7 @@ File path: `forum/posts/<post-id>.json` (e.g. `forum/posts/rome-food-guide.json`
   "readTime": "6 min read",
   "readTime_pt": "6 min de leitura",
   "readTime_fr": "6 min de lecture",
-  "thumbnail": "./img/rome-food-guide.png",
+  "thumbnail": "./img/otimizadas/rome-food-guide.webp",
   "excerpt": "Experience authentic Roman cuisine: the best pasta, traditional trattorias, and hidden street food spots.",
   "excerpt_pt": "Descubra a autêntica gastronomia romana: as melhores massas, trattorias tradicionais e street food imperdível.",
   "excerpt_fr": "Découvrez la cuisine romaine authentique : les meilleures pâtes, trattorias traditionnelles et street food incontournable.",
@@ -79,9 +79,9 @@ File path: `forum/posts/<post-id>.json` (e.g. `forum/posts/rome-food-guide.json`
 
 ---
 
-## 🖼️ Step 2: Add Image `forum/img/<post-id>.png`
-- Use 16:9 aspect ratio (e.g. 1200x675 or 1024x576).
-- Save inside `forum/img/<post-id>.png`.
+## 🖼️ Step 2: Add Image `forum/img/otimizadas/<post-id>.webp`
+- Use WebP up to 1440 × 1000 px with a 16:9 aspect ratio (e.g. 1200x675 or 1024x576).
+- Save inside `forum/img/otimizadas/<post-id>.webp`.
 
 ---
 
@@ -102,7 +102,7 @@ Prepend the summary object to the array in `forum/posts/index.json`:
     "readTime": "6 min read",
     "readTime_pt": "6 min de leitura",
     "readTime_fr": "6 min de lecture",
-    "thumbnail": "./img/rome-food-guide.png",
+    "thumbnail": "./img/otimizadas/rome-food-guide.webp",
     "excerpt": "Experience authentic Roman cuisine: the best pasta, traditional trattorias, and hidden street food spots.",
     "excerpt_pt": "Descubra a autêntica gastronomia romana: as melhores massas, trattorias tradicionais e street food imperdível.",
     "excerpt_fr": "Découvrez la cuisine romaine authentique : les meilleures pâtes, les trattorias traditionnelles et les spécialités de rue.",

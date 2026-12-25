@@ -2,7 +2,7 @@
 
 ## O fluxo editorial não muda
 
-O bot continua a publicar o JSON do guia, a imagem original e o índice em
+O bot continua a publicar o JSON do guia, a capa e o índice em
 `forum/posts/` e `forum/img/`. Não é preciso mudar o Telegram, o Mac mini, o
 n8n, o NAS, os tokens ou o formulário de comentários. Não são feitas chamadas
 a IA para construir ou servir as páginas.
@@ -22,9 +22,11 @@ os ficheiros legais, o legado público e o domínio existente.
 - Os comentários conservam o identificador antigo e o mesmo formulário.
   A cópia estática do guia não precisa de obter o corpo do artigo por JS.
 - O índice já contém ligações sem JS; a pesquisa e os filtros mantêm-se.
-- O sítio serve as capas **WebP**, com o endereço antigo das fontes
-  preservado para compatibilidade. Não se apagam originais nem se reescreve
-  o histórico Git. Uma limpeza de ficheiros é um trabalho separado.
+- As capas em `forum/img/otimizadas/` estão em WebP (até 1440 × 1000).
+  O gerador mantém os seus endereços públicos e evita uma segunda compressão.
+  Continua a aceitar novos PNG, JPEG e WebP na pasta `forum/img/`.
+- O ficheiro `sitemap.xml` inclui uma cópia das rotas dos guias. A publicação
+  recalcula sempre essa lista com os artigos e as traduções disponíveis.
 - O sitemap deixa de anunciar as páginas de compatibilidade e contém as
   páginas atuais; o HTML contém canonical, alternâncias e metadados.
 
