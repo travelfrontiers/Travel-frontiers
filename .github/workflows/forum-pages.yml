@@ -72,7 +72,7 @@ jobs:
           const {chromium}=require('playwright-core'),fs=require('fs'),path=require('path')
           ;(async()=>{
            const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']})
-           const tests=['/','/en/','/fr/','/forum/','/forum/guias/quioto/','/seguros/','/privacy.html','/terms.html','/politica-cookies.html']
+           const tests=['/','/en/','/fr/','/forum/','/forum/guias/quioto/','/seguros/','/privacy.html?lang=en','/privacy.html?lang=fr','/politica-cookies.html?lang=en','/politica-cookies.html?lang=fr','/privacy.html','/terms.html','/politica-cookies.html']
            async function inspect(root,url,width,dark){
            const page=await b.newPage({viewport:{width,height:width>500?900:844},reducedMotion:'reduce'})
            const key=width+(dark?'d':'')+'-'+url.replaceAll('/','_')

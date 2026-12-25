@@ -7,11 +7,11 @@
         article.hidden = article.lang !== lang;
         article.classList.toggle('active', !article.hidden);
         if (!article.hidden) {
-            const heading = document.getElementById('policy-title');
+            const heading = document.querySelector('h1');
             const translated = article.querySelector('.translation-title');
             if (translated) {
                 heading.textContent = translated.textContent;
-                translated.hidden = true;
+                translated.replaceWith(heading);
             }
             document.title = heading.textContent + ' | Travel Frontiers';
         }
