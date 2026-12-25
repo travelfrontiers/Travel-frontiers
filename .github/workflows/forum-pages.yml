@@ -58,6 +58,54 @@ jobs:
           node --check forum/script.js
           python scripts/build-forum-pages.py --out _pages
           python scripts/verify-forum-pages.py _pages
+      - name: Original layout for comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 786bcd18198626019392dfc30c815d3d1151ca32
+          path: reference
+          persist-credentials: false
+      - name: Compare original and restored layout in Chrome
+        run: |
+          python reference/scripts/build-forum-pages.py --out baseline
+          npm install --prefix "$RUNNER_TEMP/compare" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          cat > compare.cjs <<'CHECK'
+          const {chromium}=require('playwright-core'),fs=require('fs'),path=require('path')
+          ;(async()=>{
+           const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']})
+           const tests=['/','/en/','/fr/','/forum/','/forum/guias/quioto/','/seguros/','/privacy.html','/terms.html','/politica-cookies.html']
+           async function inspect(root,url,width,dark){
+           const page=await b.newPage({viewport:{width,height:width>500?900:844},reducedMotion:'reduce'})
+           const key=width+(dark?'d':'')+'-'+url.replaceAll('/','_')
+           if(dark)await page.context().addCookies([{name:'tf_public_theme',value:'dark',url:'http://localhost/'}])
+           await page.route('**/*',async r=>{
+            const u=new URL(r.request().url())
+            if(u.hostname!=='localhost')return r.abort()
+            const file=path.join(__dirname,root,u.pathname.endsWith('/')?u.pathname+'index.html':u.pathname)
+            if(!file.startsWith(path.join(__dirname,root)+'/')||!fs.existsSync(file))return r.abort()
+            await r.fulfill({path:file})
+           })
+           await page.goto('http://localhost'+url,{waitUntil:'load'})
+           await page.addStyleTag({content:'*, *::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}'})
+           if(url==='/forum/')await page.waitForSelector('.post-card',{timeout:3500});await page.waitForTimeout(300)
+           await page.evaluate(async()=>{await Promise.all([...document.images].filter(el=>el.currentSrc).map(i=>i.decode().catch(()=>{})))})
+           let a=await page.evaluate(()=>{
+           let all=[...document.querySelectorAll('body *')].filter(el=>!['SCRIPT','STYLE','NOSCRIPT','SOURCE','BR'].includes(el.tagName)&&el.getClientRects().length&&el.getBoundingClientRect().height>0)
+           return all.map(el=>{let s=getComputedStyle(el),r=el.getBoundingClientRect();return [el.tagName,el.id||el.className.toString().slice(0,30),...[r.x,r.y,r.width,r.height].map(Math.round),s.color,s.backgroundColor,s.fontSize,s.fontWeight,s.borderColor,s.boxShadow,s.borderRadius,s.backgroundImage.replaceAll(/url\(.+?\)/g,'url')]})
+           })
+           await page.close()
+           return a
+           }
+           try{
+           for(const width of [1440,390])for(let [url,dark] of [...tests.map(u=>[u,false]),['/',true],['/forum/',true]]){
+           let [a,z]=await Promise.all(['baseline','_pages'].map(root=>inspect(root,url,width,dark)))
+           let diff=a.map((t,i)=>[t,z[i]]).filter(([u,v])=>!v||u.some((k,i)=>typeof k==='number'?Math.abs(k-v[i])>1:k!==v[i]))
+           let d=diff[0]||[];if(diff.length||z.length!==a.length)process.exitCode=1; if(a.length<5) throw Error(url)
+           console.log(width,url,dark?'dark':'light',a.length,z.length,diff.length, d.length?JSON.stringify(d.map(t=>t)).slice(0,500):'')
+           }
+           }finally{await b.close()}
+          })().catch(err=>{console.error(err);process.exit(1)})
+          CHECK
+          NODE_PATH="$RUNNER_TEMP/compare/node_modules" node compare.cjs
       - name: Confirm the Pages publishing mode
         id: pages-mode
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -72,13 +72,13 @@
 
 .nav-desktop a {
     text-decoration: none;
-    color: #343333;
+    color: #374151;
     font-weight: 500;
     transition: color 0.2s ease;
 }
 
 .nav-desktop a:hover {
-    color: #805c19;
+    color: #f97316;
 }
 
 .nav-actions {
@@ -106,7 +106,7 @@
 }
 
 .lang-button:hover {
-    border-color: #805c19;
+    border-color: #f97316;
 }
 
 .lang-dropdown {
@@ -139,8 +139,8 @@
 }
 
 .lang-dropdown button:hover {
-    background: #f5f0e5;
-    color: #805c19;
+    background: #fef3e2;
+    color: #f97316;
 }
 
 /* Mobile Menu */
@@ -158,7 +158,7 @@
 .mobile-menu-btn span {
     width: 100%;
     height: 2px;
-    background: #343333;
+    background: #374151;
     transition: all 0.3s ease;
 }
 
@@ -172,7 +172,7 @@
 
 .nav-mobile a {
     text-decoration: none;
-    color: #343333;
+    color: #374151;
     font-weight: 500;
     padding: 8px 0;
 }
@@ -185,7 +185,7 @@
 }
 
 .header nav a[aria-current="page"] {
-    color: #795818;
+    color: #c5510e;
 }
 
 @media (max-width: 1050px) {

@@ -1,14 +1,14 @@
-@import url("/site-navigation.css?v=20261225");
+@import url("/site-navigation.css?v=786bcd1");
 
 /* CSS Custom Properties for better performance and maintainability */
 :root {
-    --primary-color: #805c19;
-    --primary-hover: #63460e;
-    --secondary-color: #e4bc6c;
+    --primary-color: #f97316;
+    --primary-hover: #ea580c;
+    --secondary-color: #fbbf24;
     --text-color: #333;
     --bg-color: #fff;
     --border-color: #d1d5db;
-    --gradient-primary: linear-gradient(135deg, #191919, #49391e);
+    --gradient-primary: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
     --shadow-sm: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
     --shadow-md: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
     --transition-base: all 0.3s ease;
@@ -92,7 +92,7 @@ body {
     align-items: center;
     gap: 8px;
     padding: 16px 32px;
-    background: linear-gradient(135deg, #171717, #48391d);
+    background: linear-gradient(135deg, #f97316, #fbbf24);
     color: white;
     border: none;
     border-radius: 50px;
@@ -100,13 +100,13 @@ body {
     font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
-    box-shadow: 0 4px 15px rgba(151, 113, 48, 0.3);
+    box-shadow: 0 4px 15px rgba(249, 115, 22, 0.3);
 }
 
 .cta-button:hover {
-    background: linear-gradient(135deg, #362e22, #644b1d);
+    background: linear-gradient(135deg, #ea580c, #f59e0b);
     transform: translateY(-2px);
-    box-shadow: 0 8px 25px rgba(151, 113, 48, 0.4);
+    box-shadow: 0 8px 25px rgba(249, 115, 22, 0.4);
 }
 
 .cta-button.full-width {
@@ -135,7 +135,7 @@ body {
 .stat-icon {
     width: 48px;
     height: 48px;
-    background: rgba(151, 113, 48, 0.2);
+    background: rgba(249, 115, 22, 0.2);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -175,7 +175,7 @@ body {
 
 .about p {
     font-size: 1.125rem;
-    color: #343333;
+    color: #374151;
     line-height: 1.7;
     margin-bottom: 48px;
 }
@@ -195,7 +195,7 @@ body {
 .achievement-icon {
     width: 64px;
     height: 64px;
-    background: #f5f0e5;
+    background: #fef3e2;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -213,8 +213,8 @@ body {
 
 /* Stats Summary */
 .stats-summary {
-    background: linear-gradient(135deg, #f5f0e5, #fbf9f4);
-    border: 1px solid #ddcca9;
+    background: linear-gradient(135deg, #fef3e2, #fef7ed);
+    border: 1px solid #fed7aa;
     border-radius: 16px;
     padding: 32px;
     display: flex;
@@ -229,13 +229,13 @@ body {
 .stat-value {
     font-size: 2rem;
     font-weight: 700;
-    color: #805c19;
+    color: #f97316;
     margin-bottom: 8px;
 }
 
 .stat-item p {
     font-size: 14px;
-    color: #343333;
+    color: #374151;
     margin: 0;
 }
 
@@ -401,26 +401,26 @@ body {
     max-width: 800px;
     margin: 60px auto 0;
     padding: 40px;
-    background: linear-gradient(135deg, #fbf8f2 0%, #f5eddb 100%); /* Fundo ambar suave */
-    border: 2px dashed #805c19; /* Borda tracejada dourada */
+    background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%); /* Fundo ambar suave */
+    border: 2px dashed #f97316; /* Borda tracejada laranja */
     border-radius: 24px;
     text-align: center;
 }
 
 .cta-box h3 {
     font-size: 1.8rem;
-    color: #222222;
+    color: #1f2937;
     margin-bottom: 15px;
 }
 
 .cta-box p {
-    color: #55514d;
+    color: #4b5563;
     font-size: 1.1rem;
     margin-bottom: 25px;
 }
 
 .cta-btn {
-    background-color: #805c19;
+    background-color: #f97316;
     color: white !important;
     padding: 14px 32px;
     border-radius: 12px;
@@ -431,7 +431,7 @@ body {
 }
 
 .cta-btn:hover {
-    background-color: #63460e;
+    background-color: #ea580c;
 }
 
 /* ============================
@@ -447,7 +447,7 @@ body {
     transform: translateY(-50%) !important;
     width: auto;
     padding: 14px 24px;
-    background: linear-gradient(135deg, #171717, #48391d);
+    background: linear-gradient(135deg, #f97316, #fbbf24);
     color: white;
     border: none;
     cursor: pointer;
@@ -457,7 +457,7 @@ body {
     flex-direction: row;
     font-size: 14px;
     font-weight: 700;
-    box-shadow: 0 10px 30px rgba(151, 113, 48, 0.4);
+    box-shadow: 0 10px 30px rgba(249, 115, 22, 0.4);
     transition: all 0.3s ease;
     z-index: 500 !important;
     border-radius: 50px;
@@ -481,8 +481,8 @@ body {
 }
 
 #promotions-fab:hover {
-    background: linear-gradient(135deg, #362e22, #644b1d);
-    box-shadow: 0 15px 45px rgba(151, 113, 48, 0.6);
+    background: linear-gradient(135deg, #ea580c, #f59e0b);
+    box-shadow: 0 15px 45px rgba(249, 115, 22, 0.6);
     transform: translateY(-50%) scale(1.05) !important;
 }
 
@@ -565,7 +565,7 @@ body {
 }
 
 .cta-card {
-    background: linear-gradient(135deg, #f5f0e5, #fbf9f4);
+    background: linear-gradient(135deg, #fef3e2, #fef7ed);
     border-radius: 16px;
     padding: 48px 32px;
     max-width: 600px;
@@ -581,7 +581,7 @@ body {
 
 .cta-card p {
     font-size: 1.125rem;
-    color: #343333;
+    color: #374151;
     margin-bottom: 32px;
     line-height: 1.6;
 }
@@ -610,19 +610,19 @@ body {
 .quote-icon {
     width: 64px;
     height: 64px;
-    background: #f5f0e5;
+    background: #fef3e2;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 32px;
-    color: #805c19;
+    color: #f97316;
     margin: 0 auto 24px;
 }
 
 .testimonial-text {
     font-size: 1.25rem;
-    color: #343333;
+    color: #374151;
     font-style: italic;
     line-height: 1.6;
     margin-bottom: 32px;
@@ -649,7 +649,7 @@ body {
 }
 
 .author-location {
-    color: #805c19;
+    color: #f97316;
     font-weight: 500;
 }
 
@@ -665,10 +665,10 @@ body {
 .nav-btn {
     width: 40px;
     height: 40px;
-    border: 1px solid #ddcca9;
+    border: 1px solid #fed7aa;
     border-radius: 50%;
     background: white;
-    color: #805c19;
+    color: #f97316;
     font-size: 18px;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -678,8 +678,8 @@ body {
 }
 
 .nav-btn:hover {
-    background: #f5f0e5;
-    border-color: #805c19;
+    background: #fef3e2;
+    border-color: #f97316;
 }
 
 .nav-btn:disabled {
@@ -702,7 +702,7 @@ body {
 }
 
 .dot.active {
-    background: #805c19;
+    background: #f97316;
     transform: scale(1.25);
 }
 
@@ -722,7 +722,7 @@ body {
 .trust-value {
     font-size: 2rem;
     font-weight: 700;
-    color: #805c19;
+    color: #f97316;
     margin-bottom: 8px;
 }
 
@@ -733,7 +733,7 @@ body {
 /* Contact Section */
 .contact {
     padding-top: 24px;
-    background: linear-gradient(to bottom, #ffffff, #f5f0e5);
+    background: linear-gradient(to bottom, #ffffff, #fef3e2);
 }
 
 .contact-content {
@@ -769,7 +769,7 @@ body {
 .plane-icon {
     width: 96px;
     height: 96px;
-    background: linear-gradient(135deg, #f5f0e5, #fbf9f4);
+    background: linear-gradient(135deg, #fef3e2, #fef7ed);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -799,7 +799,7 @@ body {
 
 /* Why Choose Us Card */
 .why-choose-card {
-    background: linear-gradient(135deg, #171717, #48391d);
+    background: linear-gradient(135deg, #f97316, #fbbf24);
     color: white;
     border-radius: 16px;
     padding: 32px;
@@ -867,7 +867,7 @@ body {
 .method-icon {
     width: 48px;
     height: 48px;
-    background: #f5f0e5;
+    background: #fef3e2;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -888,7 +888,7 @@ body {
 
 /* Footer */
 .footer {
-    background: #181818;
+    background: #111827;
     color: white;
     padding: 48px 0 0;
 }
@@ -937,7 +937,7 @@ body {
 .social-links a {
     width: 40px;
     height: 40px;
-    background: #343333;
+    background: #374151;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -948,7 +948,7 @@ body {
 }
 
 .social-links a:hover {
-    background: #805c19;
+    background: #f97316;
 }
 
 .footer-section h3 {
@@ -972,7 +972,7 @@ body {
 }
 
 .footer-section a:hover {
-    color: #e4bc6c;
+    color: #fbbf24;
 }
 
 .footer-contact {
@@ -1030,7 +1030,7 @@ body {
 }
 
 .whatsapp-btn:hover {
-  color: #e4bc6c;                 /* Cor de destaque no hover */
+  color: #fbbf24;                 /* Cor de destaque no hover */
   background: rgba(255,255,255,0.05);
 }
 
@@ -1228,7 +1228,7 @@ body {
 
 /* Footer Bottom */
 .footer-bottom {
-    border-top: 1px solid #343333;
+    border-top: 1px solid #374151;
     padding: 24px 0;
 }
 
@@ -1265,7 +1265,7 @@ margin-left: 16px;
 }
 
 .footer-links a:hover {
-    color: #e4bc6c;
+    color: #fbbf24;
 }
 
 .photo-carousel {
@@ -1480,7 +1480,7 @@ margin-left: 16px;
     margin: 0 0 8px 0;
     font-size: 1.1em;
     font-weight: 700;
-    color: #825f1b;  /* podes trocar para #ac8130 ou outra cor de destaque */
+    color: #d67e18;  /* podes trocar para #f39c12 ou outra cor de destaque */
 }
 .cookie-text p {
     margin: 0;
@@ -1528,14 +1528,14 @@ margin-left: 16px;
     background: #2980b9;
 }
 .cookie-link {
-    color: #825f1b;
+    color: #d67e18;
     text-decoration: underline dotted;
     font-size: 0.92em;
     padding-inline: 3px;
     border-bottom: none;
 }
 .cookie-link:hover {
-    color: #674811;
+    color: #b95b11;
 }
 
 /* Responsivo em mobile: ocupa quase toda a largura, afasta dos cantos */
@@ -1635,7 +1635,7 @@ body {
     align-items: center;
     gap: 8px;
     padding: 16px 32px;
-    background: linear-gradient(135deg, #171717, #48391d);
+    background: linear-gradient(135deg, #f97316, #fbbf24);
     color: white;
     border: none;
     border-radius: 50px;
@@ -1643,13 +1643,13 @@ body {
     font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
-    box-shadow: 0 4px 15px rgba(151, 113, 48, 0.3);
+    box-shadow: 0 4px 15px rgba(249, 115, 22, 0.3);
 }
 
 .cta-button:hover {
-    background: linear-gradient(135deg, #362e22, #644b1d);
+    background: linear-gradient(135deg, #ea580c, #f59e0b);
     transform: translateY(-2px);
-    box-shadow: 0 8px 25px rgba(151, 113, 48, 0.4);
+    box-shadow: 0 8px 25px rgba(249, 115, 22, 0.4);
 }
 
 .cta-button.full-width {
@@ -1678,7 +1678,7 @@ body {
 .stat-icon {
     width: 48px;
     height: 48px;
-    background: rgba(151, 113, 48, 0.2);
+    background: rgba(249, 115, 22, 0.2);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -1718,7 +1718,7 @@ body {
 
 .about p {
     font-size: 1.125rem;
-    color: #343333;
+    color: #374151;
     line-height: 1.7;
     margin-bottom: 48px;
 }
@@ -1738,7 +1738,7 @@ body {
 .achievement-icon {
     width: 64px;
     height: 64px;
-    background: #f5f0e5;
+    background: #fef3e2;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -1756,8 +1756,8 @@ body {
 
 /* Stats Summary */
 .stats-summary {
-    background: linear-gradient(135deg, #f5f0e5, #fbf9f4);
-    border: 1px solid #ddcca9;
+    background: linear-gradient(135deg, #fef3e2, #fef7ed);
+    border: 1px solid #fed7aa;
     border-radius: 16px;
     padding: 32px;
     display: flex;
@@ -1772,13 +1772,13 @@ body {
 .stat-value {
     font-size: 2rem;
     font-weight: 700;
-    color: #805c19;
+    color: #f97316;
     margin-bottom: 8px;
 }
 
 .stat-item p {
     font-size: 14px;
-    color: #343333;
+    color: #374151;
     margin: 0;
 }
 
@@ -1911,7 +1911,7 @@ body {
 }
 
 .cta-card {
-    background: linear-gradient(135deg, #f5f0e5, #fbf9f4);
+    background: linear-gradient(135deg, #fef3e2, #fef7ed);
     border-radius: 16px;
     padding: 48px 32px;
     max-width: 600px;
@@ -1927,7 +1927,7 @@ body {
 
 .cta-card p {
     font-size: 1.125rem;
-    color: #343333;
+    color: #374151;
     margin-bottom: 32px;
     line-height: 1.6;
 }
@@ -1956,19 +1956,19 @@ body {
 .quote-icon {
     width: 64px;
     height: 64px;
-    background: #f5f0e5;
+    background: #fef3e2;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 32px;
-    color: #805c19;
+    color: #f97316;
     margin: 0 auto 24px;
 }
 
 .testimonial-text {
     font-size: 1.25rem;
-    color: #343333;
+    color: #374151;
     font-style: italic;
     line-height: 1.6;
     margin-bottom: 32px;
@@ -1995,7 +1995,7 @@ body {
 }
 
 .author-location {
-    color: #805c19;
+    color: #f97316;
     font-weight: 500;
 }
 
@@ -2011,10 +2011,10 @@ body {
 .nav-btn {
     width: 40px;
     height: 40px;
-    border: 1px solid #ddcca9;
+    border: 1px solid #fed7aa;
     border-radius: 50%;
     background: white;
-    color: #805c19;
+    color: #f97316;
     font-size: 18px;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -2024,8 +2024,8 @@ body {
 }
 
 .nav-btn:hover {
-    background: #f5f0e5;
-    border-color: #805c19;
+    background: #fef3e2;
+    border-color: #f97316;
 }
 
 .nav-btn:disabled {
@@ -2048,7 +2048,7 @@ body {
 }
 
 .dot.active {
-    background: #805c19;
+    background: #f97316;
     transform: scale(1.25);
 }
 
@@ -2068,7 +2068,7 @@ body {
 .trust-value {
     font-size: 2rem;
     font-weight: 700;
-    color: #805c19;
+    color: #f97316;
     margin-bottom: 8px;
 }
 
@@ -2079,7 +2079,7 @@ body {
 /* Contact Section */
 .contact {
     padding-top: 24px;
-    background: linear-gradient(to bottom, #ffffff, #f5f0e5);
+    background: linear-gradient(to bottom, #ffffff, #fef3e2);
 }
 
 .contact-content {
@@ -2115,7 +2115,7 @@ body {
 .plane-icon {
     width: 96px;
     height: 96px;
-    background: linear-gradient(135deg, #f5f0e5, #fbf9f4);
+    background: linear-gradient(135deg, #fef3e2, #fef7ed);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -2145,7 +2145,7 @@ body {
 
 /* Why Choose Us Card */
 .why-choose-card {
-    background: linear-gradient(135deg, #171717, #48391d);
+    background: linear-gradient(135deg, #f97316, #fbbf24);
     color: white;
     border-radius: 16px;
     padding: 32px;
@@ -2213,7 +2213,7 @@ body {
 .method-icon {
     width: 48px;
     height: 48px;
-    background: #f5f0e5;
+    background: #fef3e2;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -2234,7 +2234,7 @@ body {
 
 /* Footer */
 .footer {
-    background: #181818;
+    background: #111827;
     color: white;
     padding: 48px 0 0;
 }
@@ -2283,7 +2283,7 @@ body {
 .social-links a {
     width: 40px;
     height: 40px;
-    background: #343333;
+    background: #374151;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -2294,7 +2294,7 @@ body {
 }
 
 .social-links a:hover {
-    background: #805c19;
+    background: #f97316;
 }
 
 .footer-section h3 {
@@ -2318,7 +2318,7 @@ body {
 }
 
 .footer-section a:hover {
-    color: #e4bc6c;
+    color: #fbbf24;
 }
 
 .footer-contact {
@@ -2376,7 +2376,7 @@ body {
 }
 
 .whatsapp-btn:hover {
-  color: #e4bc6c;                 /* Cor de destaque no hover */
+  color: #fbbf24;                 /* Cor de destaque no hover */
   background: rgba(255,255,255,0.05);
 }
 
@@ -2574,7 +2574,7 @@ body {
 
 /* Footer Bottom */
 .footer-bottom {
-    border-top: 1px solid #343333;
+    border-top: 1px solid #374151;
     padding: 24px 0;
 }
 
@@ -2611,7 +2611,7 @@ margin-left: 16px;
 }
 
 .footer-links a:hover {
-    color: #e4bc6c;
+    color: #fbbf24;
 }
 
 .photo-carousel {
@@ -2823,7 +2823,7 @@ margin-left: 16px;
     margin: 0 0 8px 0;
     font-size: 1.1em;
     font-weight: 700;
-    color: #825f1b;  /* podes trocar para #ac8130 ou outra cor de destaque */
+    color: #d67e18;  /* podes trocar para #f39c12 ou outra cor de destaque */
 }
 .cookie-text p {
     margin: 0;
@@ -2871,14 +2871,14 @@ margin-left: 16px;
     background: #2980b9;
 }
 .cookie-link {
-    color: #825f1b;
+    color: #d67e18;
     text-decoration: underline dotted;
     font-size: 0.92em;
     padding-inline: 3px;
     border-bottom: none;
 }
 .cookie-link:hover {
-    color: #674811;
+    color: #b95b11;
 }
 
 /* Responsivo em mobile: ocupa quase toda a largura, afasta dos cantos */

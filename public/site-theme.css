@@ -9,7 +9,7 @@
     border: 1px solid #d1d5db;
     border-radius: 8px;
     background: transparent;
-    color: #343333;
+    color: #374151;
     font: 600 21px/1 system-ui, sans-serif;
     cursor: pointer;
 }
@@ -20,7 +20,7 @@
 
 .site-theme-button:hover,
 .site-theme-button:focus-visible {
-    color: #795818;
+    color: #c5510e;
 }
 
 .site-theme-button:focus-visible {
@@ -38,8 +38,8 @@
 }
 
 [data-public-theme="dark"] .site-theme-button {
-    border-color: #716655;
-    color: #e5bf74;
+    border-color: #43516a;
+    color: #ffc489;
 }
 
 .theme-action-label {
