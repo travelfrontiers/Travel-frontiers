@@ -49,7 +49,7 @@ const translations = {
                 {
                     title: 'Roteiros de Grupo',
                     description: 'Organize viagens em grupo com amigos e família, com atividades especiais e experiências memoráveis.',
-                    image: '/img/IMG_7336.jpeg'
+                    image: '/img/IMG_7336.webp'
                 },
                 {
                     title: 'Pacotes Completos',
@@ -64,7 +64,7 @@ const translations = {
                 {
                     title: 'Consultoria Especializada',
                     description: 'Aconselhamento profissional baseado em experiência real de viagem em mais de 40 países.',
-                    image: '/img/IMG_8984.jpeg'
+                    image: '/img/IMG_8984.webp'
                 }
             ]
         },
@@ -190,7 +190,7 @@ const translations = {
                 {
                     title: 'Group Itineraries',
                     description: 'Organize group trips with friends and family, featuring special activities and memorable experiences.',
-                    image: '/img/IMG_7336.jpeg'
+                    image: '/img/IMG_7336.webp'
                 },
                 {
                     title: 'Complete Packages',
@@ -205,7 +205,7 @@ const translations = {
                 {
                     title: 'Specialized Consultancy',
                     description: 'Professional advice based on real travel experience in more than 40 countries.',
-                    image: '/img/IMG_8984.jpeg'
+                    image: '/img/IMG_8984.webp'
                 }
             ]
         },
@@ -331,7 +331,7 @@ const translations = {
                 {
                     title: 'Itinéraires de Groupe',
                     description: 'Organisez des voyages de groupe avec des amis et la famille, avec des activités spéciales et des expériences mémorables.',
-                    image: '/img/IMG_7336.jpeg'
+                    image: '/img/IMG_7336.webp'
                 },
                 {
                     title: 'Forfaits Complets',
@@ -346,7 +346,7 @@ const translations = {
                 {
                     title: 'Consultation Spécialisée',
                     description: 'Conseils professionnels basés sur une expérience de voyage réelle dans plus de 40 pays.',
-                    image: '/img/IMG_8984.jpeg'
+                    image: '/img/IMG_8984.webp'
                 }
             ]
         },
@@ -477,18 +477,7 @@ function updateContent() {
     link.href = `https://promo.travelfrontiers.pt/${currentLanguage}`;
   });
 
-  // Synchronize floating action button (FAB) href and tooltip title
-  // Synchronize consultant WhatsApp recruitment CTA message according to language
-  const whatsappConsultantMsgs = {
-    pt: 'Quero%20saber%20mais%20sobre%20ser%20consultor%20de%20viagens!',
-    en: 'I%20want%20to%20know%20more%20about%20being%20a%20travel%20consultant!',
-    fr: 'Je%20veux%20en%20savoir%20plus%20sur%20le%20poste%20de%20consultant%20voyage!'
-  };
-  const consultantLinks = document.querySelectorAll('a[href*="wa.me/351918376604?text="]');
-  consultantLinks.forEach((link) => {
-    const msg = whatsappConsultantMsgs[currentLanguage] || whatsappConsultantMsgs.pt;
-    link.href = `https://wa.me/351918376604?text=${msg}`;
-  });
+  // Each language page already provides separate WhatsApp links for enquiries and recruitment.
 }
 
 function getTranslation(key) {
@@ -551,13 +540,13 @@ function renderServices(services) {
   if (!container || !services?.items) return;
   container.innerHTML = services.items.map(service => {
     const preview = container.dataset.previews && service.image.startsWith('/img/')
-      ? service.image.replace('/img/', container.dataset.previews).replace(/\.jpeg$/, '.webp')
+      ? service.image.replace('/img/', container.dataset.previews)
       : service.image.replace('fm=jpg&ixlib=rb-4.1.0&q=85', 'auto=format&w=800&q=78');
     return `
       <div class="service-card">
         <div class="service-image">
           <a href="${service.image}" data-lightbox="services" data-title="${service.title}">
-            <img src="${preview}" alt="${service.title}" loading="lazy">
+            <img width="800" height="480" decoding="async" src="${preview}" alt="${service.title}" loading="lazy">
           </a>
           <div class="service-overlay"></div>
           <h3 class="service-title">${service.title}</h3>

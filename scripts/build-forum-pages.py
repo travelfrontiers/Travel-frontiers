@@ -22,7 +22,7 @@ LANGS = {"pt": "pt-PT", "en": "en", "fr": "fr"}
 SITE_ROOT = """CNAME index.html favicon.ico og-image.png robots.txt sitemap.xml
 style.css script.js landing-theme.css site-navigation.css privacy.js
 privacy.html terms.html politica-cookies.html promotions.html""".split()
-SITE_TREES = ["admin", "en", "fr", "img", "legacy-app", "public", "seguros"]
+SITE_TREES = ["en", "fr", "img", "public", "seguros"]
 SAFE_TAGS = {"p", "h2", "h3", "h4", "h5", "h6", "a", "ul", "ol", "li", "strong", "b", "em", "i",
              "blockquote", "br", "hr", "code", "pre", "table", "caption", "thead", "tbody", "tr", "th", "td"}
 MD = MarkdownIt("commonmark", {"html": False}).enable("table")
@@ -261,12 +261,13 @@ def static_page(template, post, lang, body, routes, image, labels, rendered, upd
         ui["cta"] = {**ui["cta"], "link":quote_url}
     head += f'\n<script id="forum-guide-data" type="application/json">{json_script(ui)}</script>'
     head += f'\n<script id="forum-guide-routes" type="application/json">{json_script(routes)}</script>'
-    page = replace_once(template, MARKER, head)
+    fallback = template[template.index(MARKER):template.index("<!-- END_FALLBACK_HEAD -->") + len("<!-- END_FALLBACK_HEAD -->")]
+    page = replace_once(template, fallback, head)
     page = replace_once(page, '<html lang="pt">', f'<html lang="{LANGS[lang]}" data-guide="{id}" data-guide-language="{lang}">')
-    page = replace_once(page, '<title>Post - Travel Frontiers Forum</title>', f'<title>{esc(title)} | Travel Frontiers</title>')
+    page = replace_once(page, '<title>Guias de viagem | Travel Frontiers</title>', f'<title>{esc(title)} | Travel Frontiers</title>')
     page = replace_once(page, '<article id="postContent" class="post-article hidden">', '<article id="postContent" class="post-article">')
     page = re.sub(r'    *<div id="postLoading"[^>]+>[^<]+</div>', '        <div id="postLoading" class="hidden"></div>',page,count=1)
-    page = replace_once(page, '<h1 id="postTitle"></h1>',f'<h1 id="postTitle">{esc(title)}</h1>')
+    page = replace_once(page, '<h1 id="postTitle">Guias de viagem</h1>',f'<h1 id="postTitle">{esc(title)}</h1>')
     for tag in ["Author","Date","ReadTime","Destination"]:
         values = {"Author":BY[lang]+" "+post["author"],"Date":published,
                   "ReadTime":ui["readTime"],"Destination":destination}
@@ -304,7 +305,15 @@ def static_page(template, post, lang, body, routes, image, labels, rendered, upd
     return page
 
 def landing_previews(root, out):
-    """Resize the card and slide sources only in the Pages bundle. Leave lightbox URLs intact."""
+    """Keep originals in Git. Bound full-size WebP and deliver smaller previews on Pages."""
+    for target in (out / "img").glob("*.webp"):
+        limit = {"TF_globnobg2": 192, "Jessica": 450}.get(target.stem, 1600)
+        with Image.open(root / "img" / target.name) as source:
+            if max(source.size) > limit:
+                image = ImageOps.exif_transpose(source)
+                image.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+                image.save(target, "WEBP", quality=84, method=5)
+
     folder = out / "img/previews"
     folder.mkdir(exist_ok=True)
 
@@ -317,7 +326,7 @@ def landing_previews(root, out):
                 image.save(target, "WEBP", quality=80)
         return "/img/previews/" + target.name
 
-    for name in set(re.findall(r"image: '/img/([A-Za-z0-9_-]+\.jpeg)'", (root/"script.js").read_text())):
+    for name in set(re.findall(r"image: '/img/([A-Za-z0-9_-]+\.webp)'", (root/"script.js").read_text())):
         preview(name, 800)
 
     for path in ["index.html", "en/index.html", "fr/index.html"]:
@@ -326,9 +335,18 @@ def landing_previews(root, out):
         markup = replace_once(markup, '<div class="services-grid">', '<div class="services-grid" data-previews="/img/previews/">')
         before, gallery = markup.split('<section id="gallery">', 1)
         slides, after = gallery.split("</section>", 1)
-        slides = re.sub(r'srcset="/?img/([A-Za-z0-9_-]+\.webp)"',
-                        lambda m: 'srcset="' + preview(m[1], 1200) + '"', slides)
-        write(page, before + '<section id="gallery">' + slides + "</section>" + after)
+        slides = re.sub(r'(srcset|src)="/?img/([A-Za-z0-9_-]+\.webp)"',
+                        lambda m: m[1] + '="' + preview(m[2], 1200) + '"', slides)
+        markup = before + '<section id="gallery">' + slides + "</section>" + after
+        def dimensions(match):
+            tag = match[0]
+            src = re.search(r'\bsrc="/(img/[\w/-]+\.webp)"', tag)
+            if not src:
+                return tag
+            with Image.open(out / src[1]) as image:
+                return re.sub(r'\b(width|height)="\d+"',
+                              lambda m: f'{m[1]}="{getattr(image, m[1])}"', tag)
+        write(page, re.sub(r"<img\b[^>]*>", dimensions, markup))
 
 
 def build(root, out):
