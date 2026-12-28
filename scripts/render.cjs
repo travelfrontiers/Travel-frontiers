@@ -33,7 +33,8 @@ function pageHtml(){
 }
 function documentFor(content,meta,cls=''){
  const {header,footer}=frame()
- const cookies=source('scripts/cookies-'+langs[lang]+'.html')
+ const cookiePanel=source('scripts/cookies-'+langs[lang]+'.html')
+ const cookies=current==='inicio'?cookiePanel:cookiePanel.split('<div class="tf-chat"')[0]
  return `<!DOCTYPE html>
 <html lang="${locales[lang]}" data-palette="carvao">
 <head>${meta}

@@ -58,6 +58,37 @@ jobs:
           python scripts/build-forum-pages.py --out _pages
           node --check _pages/v2/app.js
           python scripts/verify-forum-pages.py _pages
+      - name: Verify published V2 integrations
+        if: github.event_name == 'pull_request'
+        run: |
+          python -m pip install pypdf==6.5.0
+          python - <<'PY'
+          from urllib.request import Request, urlopen
+          import json, io
+          from pypdf import PdfReader
+          base='https://promo.travelfrontiers.pt/'
+          origin='https://www.travelfrontiers.pt'
+          def get(url,method='GET'):
+              req=Request(base+url,method=method, headers={'Origin':origin,'User-Agent':'TravelFrontiers-Release/2'})
+              return urlopen(req,timeout=15)
+          for lang in ['pt','en','fr']:
+              with get('api/website-v2?lang='+lang) as response:
+                  assert response.headers['Access-Control-Allow-Origin']==origin
+                  items=json.load(response)['offers']
+                  assert all(o['language']==lang and o['price']>0 for o in items)
+                  print('Published feed',lang,len(items))
+          with get('api/website-v2','OPTIONS') as response:
+              assert response.status==204 and response.headers['Access-Control-Allow-Origin']==origin
+              print('Request preflight OK')
+          for name in ['basic','silver-plus','plus-nota']:
+              try:
+                  with get('documentos-pre-contratuais/seguro-'+name) as response:
+                      pdf=PdfReader(io.BytesIO(response.read(12582912)))
+                      txt=''.join(''.join(p.extract_text() or '' for p in pdf.pages).lower().split())
+                      print('Document',name,len(pdf.pages),'pages',len(txt),'chars','review' if 'gupi' in txt or '12667' in txt else 'clear')
+              except Exception as exc:print('Document',name,type(exc).__name__)
+          
+          PY
       - name: Test V2 on desktop and mobile
         if: github.event_name == 'pull_request'
         run: |

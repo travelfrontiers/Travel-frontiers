@@ -382,6 +382,9 @@ def build(root, out):
     for id in order:
         post = posts[id]
         image = optimize(root,out,post.get("thumbnail"),cache)
+        comments = forum/"comments"/(id+".json")
+        if not comments.exists():
+            write_json(comments, {"postId":id, "comments":[]})
         out_post = {**post,"thumbnail":image[0]}
         for lang in variants[id]:
             url = routes[id][lang]
