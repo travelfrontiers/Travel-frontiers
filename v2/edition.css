@@ -8,6 +8,8 @@ body:not(.innerpage) header:not(.stuck):not(.opened) .tools>.btn{background:var(
 body:not(.innerpage) header:not(.stuck):not(.opened) .tools>.btn:hover{color:var(--brand);background:var(--paper)}
 .hero .btn,#contacto .btn{color:var(--brand)}
 .hero .eyebrow:before{background:var(--gold)}
+#scene[src$="/amalfi-wide.webp"]{object-position:68% center}
+#scene[src$="/iceland-wide.webp"]{object-position:61% center}
 .hero:before{
  background:linear-gradient(180deg,rgb(var(--shade)/.72),transparent 27%,transparent 68%,rgb(var(--shade)/.65)),
  linear-gradient(90deg,rgb(var(--shade)/.81),rgb(var(--shade)/.43) 41%,transparent 78%)

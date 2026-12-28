@@ -28,7 +28,7 @@ const brand=()=>`<a href="${home()}" class="brand"><img src="${asset('globe')}" 
 const quote='Pedir orçamento|Request a quote|Demander un devis'
 const nights='noites|nights|nuits'
 const nav=[['viagens','As minhas viagens|My travels|Mes voyages'],['sobre','Sobre mim|About me|À propos'],['processo','Como funciona|How it works|Comment ça marche'],['guias','Guias|Guides|Guides']]
-const slides=[['kyoto','Quioto, Japão|Kyoto, Japan|Kyoto, Japon'],['amalfi','Costa Amalfitana, Itália|Amalfi Coast, Italy|Côte amalfitaine, Italie'],['iceland','Islândia|Iceland|Islande']]
+const slides=[['kyoto','Quioto, Japão|Kyoto, Japan|Kyoto, Japon'],['amalfi-wide','Costa Amalfitana, Itália|Amalfi Coast, Italy|Côte amalfitaine, Italie'],['iceland-wide','Islândia|Iceland|Islande']]
 const reviews=[
 ['Só podemos estar gratos pelo acompanhamento de excelência dedicado. Faz toda a experiência valer muito mais a pena!|We can only be grateful for the excellent dedicated support. It makes the whole experience so much more worthwhile!|Nous ne pouvons qu’être reconnaissants pour l’excellent soutien dédié. Cela rend toute l’expérience tellement plus enrichissante !','Gil Gaspar','Porto Santo'],
 ['Adoramos cada momento e já estamos ansiosos para a próxima aventura... Contamos com a sua colaboração!! Obrigada por tornar estas férias especiais!!!|We loved every moment and we are already looking forward to the next adventure... We count on your collaboration!! Thank you for making these holidays special!!!|Nous avons adoré chaque instant et nous avons déjà hâte de vivre la prochaine aventure... Nous comptons sur votre collaboration !! Merci d’avoir rendu ces vacances spéciales !!!','Sandra Bernardo','Tenerife']]
