@@ -36,7 +36,20 @@ nav a[aria-current]{box-shadow:0 1px var(--gold)}nav a{padding-block:5px}
 .banner small{color:white}.banner .btn,.compareline .btn{background:var(--paper);color:var(--ink);margin-top:19px}
 .banner .btn:hover,.compareline .btn:hover{background:var(--lightgold)}
 .banner .fare strong{font:400 2.4rem var(--serif);margin:0 4px}
-.tripbanner .titlebox{padding-block:clamp(60px,8vw,144px)}.tripbanner>img[src$="tiago.webp"]{object-position:center 38%}
+.tripbanner .titlebox{padding-block:clamp(60px,8vw,144px)}
+.tripbanner>img[src$="/japan.webp"]{object-position:center 33%}
+.tripbanner>img[src$="/thailand.webp"]{object-position:center 69%}
+.tripbanner>img[src$="/morocco.webp"]{object-position:center 40%}
+.tripbanner>img[src$="/IMG_7336.webp"]{object-position:center 22%}
+.trip>img[src$="/tiago.webp"]{object-position:center bottom}
+.trip>img[src$="/IMG_7336.webp"]{object-position:center top}
+@media(min-width:701px){
+ .tripbanner>img[src$="/tiago.webp"]{width:74%;object-position:center 51%}
+}
+@media(max-width:700px){
+ .tripbanner>img[src$="/tiago.webp"]{height:96vw;object-position:center bottom;mask-image:linear-gradient(black 68%,transparent)}
+ .tripbanner>img[src$="/tiago.webp"]+.titlebox{padding-top:48vw}
+}
 .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding:31px 0;border-bottom:1px solid var(--line)}
 .filters label{font-size:.92rem}.filters select{margin-top:8px;cursor:pointer;background-color:transparent;border-radius:4px;padding-block:12px}
 .listHeading,.endline,.compareline,.by{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
@@ -50,14 +63,20 @@ nav a[aria-current]{box-shadow:0 1px var(--gold)}nav a{padding-block:5px}
 .show,.post,.journal,.collection{padding-bottom:var(--space)}.show{padding-top:35px}
 .splitview,.columns,.reading,.choices,.insurance .wrap,.leadstory{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(28px,6vw,120px)}
 .splitview{margin-top:30px;align-items:center}
-.gallery{position:relative}.gallery img{border-radius:8px}.gallery #large{aspect-ratio:1.28;max-height:570px;object-position:center 42%}
+.gallery{position:relative}.gallery img{border-radius:8px}.gallery #large{width:auto;height:auto;max-width:100%;max-height:min(570px,65svh);margin-inline:auto;object-fit:contain}
+.deal,.offer,.viewDeal,.gallery #large{touch-action:manipulation}
 .gallery>div{display:flex;gap:12px;margin:12px 0 0}.gallery button{width:20%;border-radius:6px;overflow:hidden}
 .gallery button img{aspect-ratio:1.6;border-radius:6px;transition:transform .3s;opacity:.76}.gallery button[aria-pressed=true]{outline:2px solid #1c1c1c;outline-offset:3px}.gallery button[aria-pressed=true] img{opacity:1}
 .booking p{font-size:1.07rem}.booking .terms{font-size:.97rem;padding-block:16px;margin-block:22px;border-block:1px solid var(--line)}
 .booking .fare strong{font:400 2.45rem var(--serif);letter-spacing:-.04em}.booking .row{margin-top:24px;flex-wrap:wrap;gap:14px 22px}
 .columns{margin:var(--space) auto;padding-block:var(--space);border-block:1px solid var(--line)}
 .columns h2{margin-bottom:28px}.columns p,.reading p{margin:14px 0 22px}.columns summary{justify-content:space-between;padding:19px 0;line-height:1.4}.columns details p{margin:0 0 20px}
-.stops{margin-top:24px;padding-top:30px;border-top:0}.tip>img{aspect-ratio:1.95;object-position:50% 38%;border-radius:8px;margin-bottom:22px}
+.stops{margin-top:24px;padding-top:30px;border-top:0}
+.stops .tip>img{aspect-ratio:6/5;object-position:center 80%;border-radius:8px;margin-bottom:22px}
+.stops .tip>img[src$="/bangkok.webp"]{object-position:center 90%}
+.stops .tip>img[src$="/gorge.webp"]{object-position:center 73%}
+.stops .tip>img[src$="/wall.webp"],.stops .tip>img[src$="/venice.webp"]{object-position:center bottom}
+.stops .tip>img[src$="/tiago.webp"]{object-position:center 54%}
 .tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs button{padding:9px 22px;border-radius:30px;border:1px solid var(--line);font-size:.93rem}
 .tabs button:hover{background:var(--soft)}.tabs button[aria-pressed=true]{background:var(--brand);color:white;border-color:var(--brand)}
 .journal{padding-top:clamp(34px,4.2vw,72px)}.journal h1{margin:0}.journal .sectionhead{align-items:center;flex-wrap:wrap;margin-bottom:25px}
@@ -92,7 +111,7 @@ nav a[aria-current]{box-shadow:0 1px var(--gold)}nav a{padding-block:5px}
 .documents a:hover span{text-decoration:underline}.documents a small{margin:0 0 0 auto;white-space:nowrap;font-size:.78rem}
 @media(min-width:1081px) and (max-width:1320px){header nav,.tools{gap:1.4vw}.bar .brand{font-size:1.35rem}.bar .brand img{width:42px}}
 @media(max-width:1080px){.innerpage .bar{height:74px}.innerpage main{padding-top:74px}nav a{padding:14px 0}.banner>img{width:90%}.footerHead>div:first-of-type{justify-content:flex-start}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.splitview,.columns{gap:4vw}.offer .fare{font-size:.91rem}.innerpage .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.insurance .wrap{grid-template-columns:1.2fr 1fr}.insurance .wrap>img{width:calc(100% + 10vw)}.insurance p{padding:0}.reading{gap:30px}.leadstory{grid-template-columns:1fr 1fr}.related{padding:16px}.tabs button{padding:9px 16px}.post .row{flex-wrap:wrap}}
-@media(max-width:850px){.innerpage .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.splitview,.columns,.reading{grid-template-columns:1fr;gap:38px}.related{position:static}.related img{aspect-ratio:2.4}.gallery #large{aspect-ratio:1.65}.leadstory{grid-template-columns:1fr}.leadstory>img{height:34vw;min-height:190px}.booking h1{margin-top:12px}.compareline .btn{margin-top:6px}.insurance .wrap{grid-template-columns:1.3fr 1fr}.choices section{padding-right:7%}.choices section+section{padding-left:7%}.choices section>svg{display:none}.leadstory>div{padding:34px}.innerpage .titlebox p{max-width:68%}}
+@media(max-width:850px){.innerpage .cards{grid-template-columns:repeat(2,minmax(0,1fr))}.splitview,.columns,.reading{grid-template-columns:1fr;gap:38px}.related{position:static}.related img{aspect-ratio:2.4}.leadstory{grid-template-columns:1fr}.leadstory>img{height:34vw;min-height:190px}.booking h1{margin-top:12px}.compareline .btn{margin-top:6px}.insurance .wrap{grid-template-columns:1.3fr 1fr}.choices section{padding-right:7%}.choices section+section{padding-left:7%}.choices section>svg{display:none}.leadstory>div{padding:34px}.innerpage .titlebox p{max-width:68%}}
 @media(max-width:700px){
 .innerpage .bar{height:70px}.innerpage main{padding-top:70px}.innerpage h1{font-size:clamp(2.55rem,10vw,3.65rem);line-height:1.09}
 .innerpage .cards{grid-template-columns:1fr;row-gap:33px}
@@ -103,7 +122,7 @@ nav a[aria-current]{box-shadow:0 1px var(--gold)}nav a{padding-block:5px}
 .insurance .wrap{position:relative;display:block;isolation:isolate}.insurance .wrap>img{position:absolute;width:116%;left:-8%;z-index:-1;top:0;mask-image:linear-gradient(0deg,transparent,#0006 52%,black);object-position:right center}.insurance .wrap>div{padding:128px 0 29px}.insurance p{font-size:1rem}
 .choices{grid-template-columns:1fr;gap:30px}.choices section+section{padding:30px 0 0;border:0;border-top:1px solid var(--line)}.choices section{padding:0}.choices section>svg{display:block;right:0}.choices section+section>svg{top:30px}.choices p{margin-bottom:14px}
 .documents{padding:20px}.documents a{font-size:.92rem;gap:7px}.documents a small{font-size:.74rem}.protect .columns{gap:32px}.footerHead>div:first-of-type{justify-content:start;gap:14px}
-.show{padding-top:24px}.gallery #large{aspect-ratio:1.26}.cover{margin-top:22px;height:62vw}.by{margin-top:32px}.post h1{margin:18px auto}.reading p{font-size:1.05rem}
+.show{padding-top:24px}.cover{margin-top:22px;height:62vw}.by{margin-top:32px}.post h1{margin:18px auto}.reading p{font-size:1.05rem}
 }
 
 @media(min-width:1081px){header nav{gap:clamp(20px,2.1vw,38px)}header .wrap{width:91%}}

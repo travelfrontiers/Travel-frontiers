@@ -22,7 +22,7 @@ const paths={
  case:'<rect x="3" y="7" width="18" height="14" rx="2"/><path d="M9 7V3h6v4M7 7v14M17 7v14"/>'
 }
 const ic=(k,n=20)=>`<svg aria-hidden="true" width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">${paths[k]}</svg>`
-const asset=id=>`/v2/assets/${id}.webp`
+const asset=id=>id==='great-wall'?'/img/IMG_7336.webp':`/v2/assets/${id}.webp`
 const img=(id,alt='')=>`<img loading="lazy" src="${asset(id)}" alt="${alt}">`
 const brand=()=>`<a href="${home()}" class="brand"><img src="${asset('globe')}" alt="">Travel Frontiers</a>`
 const quote='Pedir orçamento|Request a quote|Demander un devis'
@@ -62,7 +62,7 @@ paths.file='<path d="M5 2h9l5 5v15H5Z M13 2v6h6M8 13h8M8 17h6"/>'
 const askCover='Pedir cotação|Request a quote|Demander un devis'
 paths.pause='<path d="M8 5v14M16 5v14" stroke-width="3"/>'
 paths.play='<path d="M6 4l13 8-13 8Z" fill="currentColor"/>'
-const tripPhotos=['japan','thailand','morocco','wall','pic2','tiago']
+const tripPhotos=['japan','thailand','morocco','great-wall','pic2','tiago']
 function tripList(){
  return `${pageTitle('Tiago Ferreira','As minhas <em>viagens</em>|My <em>travels</em>|Mes <em>voyages</em>','Roteiros de exemplo com as escolhas que faria em cada destino.|Sample itineraries and the choices I’d make in each destination.|Exemples de circuits et mes choix pour chaque destination.')}
  <div class="wrap collection">${tabs(['Todos|All|Tous','Ásia|Asia|Asie','Europa|Europe|Europe','África|Africa|Afrique'],area,'area')}

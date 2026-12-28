@@ -57,7 +57,39 @@ async function main(){
     }
     await visit(base+'seguros/')
     assert.equal(await page.locator('#plusTitle').count(),1)
-    await visit(base+'viagens/japao/')
+    // Required visible rows in the original 938 × 1250 portraits, including space around the face.
+    const portraits={
+      japao:['miyajima',410,1110],tailandia:['bangkok',470,1200],marrocos:['gorge',590,1060],
+      china:['wall',520,1245],italia:['venice',520,1185],noruega:['tiago',500,780]
+    }
+    const visibleRows=async photo=>{
+      photo.scrollIntoView({block:'center',behavior:'instant'})
+      await Promise.race([photo.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error(photo.src)),5000))])
+      const box=photo.getBoundingClientRect()
+      const scale=Math.max(box.width/photo.naturalWidth,box.height/photo.naturalHeight)
+      const offset=parseFloat(getComputedStyle(photo).objectPosition.split(' ')[1])/100
+      const top=(photo.naturalHeight-box.height/scale)*offset
+      const label=photo.nextElementSibling.getBoundingClientRect()
+      const textTop=label.top+parseFloat(getComputedStyle(photo.nextElementSibling).paddingTop)
+      return {top,bottom:top+box.height/scale,text:top+(textTop-box.top)/scale}
+    }
+    await visit(base+'viagens/')
+    assert.equal(await page.locator('.trip img').count(),6)
+    assert.equal(await page.locator('.trip img[src$="/IMG_7336.webp"]').count(),1)
+    const card=await page.locator('.trip img[src$="/tiago.webp"]').evaluate(visibleRows)
+    assert.ok(card.top<=520 && card.text>=730,JSON.stringify({card,width,lang}))
+    for(const [country,[file,start,end]] of Object.entries(portraits)){
+      await visit(base+'viagens/'+country+'/')
+      const crop=await page.locator('.stops .tip>img[src$="/'+file+'.webp"]').evaluate(visibleRows)
+      assert.ok(crop.top<=start && crop.bottom>=end,JSON.stringify({country,crop,width,lang}))
+      const banner=page.locator('.tripbanner>img')
+      const cover=await banner.evaluate(visibleRows)
+      if(country==='noruega'){
+        assert.ok(cover.top<=520 && cover.bottom>=730,JSON.stringify({cover,width}))
+        if(width<=700)assert.ok(cover.text>=730,JSON.stringify({cover,width}))
+      }
+      if(country==='china')assert.equal(await banner.getAttribute('src'),'/img/IMG_7336.webp')
+    }
     await visit(base+'forum/')
     assert.ok(await page.locator('#archive .guide').count()>=12)
     await visit('/forum/guias/quioto/'+(lang==='pt'?'':lang+'/'))
@@ -76,6 +108,22 @@ async function main(){
     console.log('Layout',lang,width)
   }
   await page.click('.viewDeal')
+  await page.waitForSelector('#large')
+  for(const width of [320,390,768,1024,1530,1905,1366]){
+    await page.setViewportSize({width,height:844})
+    const detail=await page.locator('#large').evaluate(async image=>{
+      await image.decode()
+      const box=image.getBoundingClientRect()
+      const title=document.querySelector('.booking h1').getBoundingClientRect()
+      const bar=document.querySelector('header').getBoundingClientRect()
+      return {fit:getComputedStyle(image).objectFit,scale:visualViewport.scale,
+        overflow:document.documentElement.scrollWidth-innerWidth,
+        header:bar.height,right:Math.max(box.right,title.right),aligned:box.right<=title.left+1}
+    })
+    assert.equal(detail.fit,'contain')
+    assert.ok(detail.overflow<=1 && detail.scale===1 && detail.right<=width,JSON.stringify({width,detail}))
+    if(width>1080)assert.ok(detail.header<=81 && detail.aligned,JSON.stringify({width,detail}))
+  }
   const city=lang==='pt'?'Milão':'Milan'
   await page.waitForSelector('[data-do="dealquote"]')
   assert.equal(await page.locator('h1').innerText(),'Escapadinha em '+city)
