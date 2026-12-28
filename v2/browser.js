@@ -7,7 +7,12 @@ function changeLanguage(i){
  const path=document.querySelector('link[hreflang="'+['pt-PT','en','fr'][i]+'"]')
  const url=new URL(path.href)
  if(current==='inicio')url.hash=location.hash
- location.assign(url.pathname+url.hash)
+ if(current==='promocoes'&&params.has('oferta')){
+   // Slugs are language-specific. Use the actual translated link if it exists.
+   const offer=offers.find(o=>o.slug===params.get('oferta'))
+   if(offer?.alternates?.[langs[i]])url.searchParams.set('oferta',offer.alternates[langs[i]])
+ }
+ location.assign(url.pathname+url.search+url.hash)
 }
 function enquiry(index){
  if(current==='promocoes'){

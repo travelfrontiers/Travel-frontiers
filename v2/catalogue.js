@@ -80,7 +80,7 @@ async function refreshFeed(){
   const res=await fetch(endpoint+'?lang='+langs[lang],{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(7000)})
   if(!res.ok)throw Error()
   const items=(await res.json()).offers
-  offers=promotionSelection.select(items.filter(o=>/^https:\/\/cdn\.sanity\.io\/images\//.test(o.heroImage)&&/^[\w-]+$/.test(o.slug)&&!JSON.stringify(o).match(/gu[p]i\s*travel/i)),langs[lang])
+  offers=promotionSelection.select(items.filter(o=>/^https:\/\/cdn\.sanity\.io\/images\//.test(o.heroImage)&&/^[\w-]+$/.test(o.slug)&&!JSON.stringify(o).match(/gu[p]i\s*travel|12[6]67/i)),langs[lang])
   failedFeed=false
  }catch{offers=[];failedFeed=true}
  busyFeed=false

@@ -149,7 +149,7 @@ function open(trip,i){
     departure_date:start.value||null,return_date:end.value||null,date_flexible:flex.checked,
     travel_period:flex.checked?period.value.trim():null, adults:Number(el.adults.value),children_count:ages.length,
     children_ages:ages, budget:el.budget.value,consent_privacy:el.consent_privacy.checked,
-    website:el.website.value, notes:[source, 'Partida: '+el.origin.value, el.notes.value].filter(Boolean).join('\n')
+    website:el.website.value, notes:[source, 'Partida: '+el.origin.value, offer?.title?.slice(0,200), el.notes.value].filter(Boolean).join('\n')
   })
  }
 }

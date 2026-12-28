@@ -95,7 +95,6 @@ function coverPage(){
  ${fold('Quando devo pedir a cotação?|When should I request a quote?|Quand demander un devis ?','Pede-a antes de confirmares a viagem. O prazo para contratar pode depender da reserva e da data em que começam as despesas de cancelamento.|Before confirming your trip. The deadline may depend on the booking and when cancellation charges start.|Avant de confirmer ton voyage. Le délai peut dépendre de la réservation et du début des frais d’annulation.')}
  </div><div class="documents"><h3>${t('Documentos do seguro|Policy documents|Documents d’assurance')}</h3>
  ${fileLink(docs+'basic','Normal · Garantias e capitais|Normal · Cover and limits|Normal · Garanties et plafonds')}
- ${fileLink(docs+'silver-plus','Silver Plus · Exemplo de certificado|Silver Plus · Sample certificate|Silver Plus · Exemple de certificat')}
  ${fileLink(docs+'plus-nota','Plus · Nota informativa|Plus · Information sheet|Plus · Note d’information')}
  ${fileLink(plusPDF,'Plus · Motivos e condições|Plus · Reasons and terms|Plus · Motifs et conditions')}
  <small>${t('Documentos de referência de cada modalidade. Prevalecem o certificado e as condições da tua apólice, incluindo prazos, franquias e exclusões.|Reference documents for each option. Your certificate and policy terms apply, including deadlines, excesses and exclusions.|Documents de référence de chaque formule. Le certificat et le contrat font foi, y compris les délais, franchises et exclusions.')}</small></div></div></div>`

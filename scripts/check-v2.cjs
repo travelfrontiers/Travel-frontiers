@@ -12,7 +12,8 @@ async function main(){
   const page=await b.newPage({reducedMotion:'reduce'})
   page.setDefaultTimeout(5000)
   page.on('pageerror',err=>{errors.push(err.message);console.error(err.stack?.slice(0,350))})
-  const payloads=[]
+  const payloads=[],external=[]
+  page.on('request',req=>{if(/googletagmanager|tars-file/.test(req.url()))external.push(req.url())})
   let mode='full'
   const make=(slug,extra={})=>({slug,title:'Oferta '+slug,location:'Porto',price:625,language:lang,
    heroImage:'https://cdn.sanity.io/images/sample.webp',duration:'4 noites',status:'active',_createdAt:'2026-01-01',validUntil:'2099-01-01',...extra})
@@ -109,6 +110,20 @@ async function main(){
   await visit(base+'promocoes/')
   assert.equal(await page.locator('.offer').count(),0)
   assert.equal(await page.locator('#offer-banner [data-do=quote]').count(),1)
+  assert.deepEqual(external,[])
+  await visit(base)
+  await page.click('#reviewCookies')
+  assert.ok(await page.isVisible('#cookieModal'))
+  await page.check('#analytics')
+  await page.click('#cookieSaveSettings')
+  await page.waitForTimeout(100)
+  assert.ok(external.some(u=>u.includes('googletagmanager')))
+  assert.ok(!external.some(u=>u.includes('tars-file')))
+  if(lang==='pt'){
+    await page.click('#startChat')
+    await page.waitForTimeout(100)
+    assert.ok(external.some(u=>u.includes('tars-file')))
+  }
   console.log('Checked forms, filters, cover and fallbacks',lang)
   await page.close()
  }

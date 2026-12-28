@@ -80,12 +80,16 @@ jobs:
           with get('api/website-v2','OPTIONS') as response:
               assert response.status==204 and response.headers['Access-Control-Allow-Origin']==origin
               print('Request preflight OK')
-          for name in ['basic','silver-plus','plus-nota']:
+          with get('api/website-v2?lang=pt') as response:
+              items=json.load(response)['offers']
+              for item in items:
+                  print('Feed fields', {k:bool(item.get(k)) for k in ['duration','regime','location','validUntil','details','_createdAt']}, 'review' if 'gupi' in json.dumps(item).lower() else 'clear')
+          for name in ['basic','silver-plus','plus-nota','conditions']:
               try:
-                  with get('documentos-pre-contratuais/seguro-'+name) as response:
+                  with (urlopen('https://static1.squarespace.com/static/55e8bfa0e4b0440921dce9a1/t/6a2c449053e0ce5e94c37577/1781286032119/02+-+IPC+%2B+CG317+-+Plus.pdf', timeout=15) if name=='conditions' else get('documentos-pre-contratuais/seguro-'+name)) as response:
                       pdf=PdfReader(io.BytesIO(response.read(12582912)))
                       txt=''.join(''.join(p.extract_text() or '' for p in pdf.pages).lower().split())
-                      print('Document',name,len(pdf.pages),'pages',len(txt),'chars','review' if 'gupi' in txt or '12667' in txt else 'clear')
+                      print('Document',name,len(pdf.pages),'pages',len(txt),'chars','agency' if 'gupitravel' in txt else 'review' if 'gupi' in txt or '12667' in txt else 'clear')
               except Exception as exc:print('Document',name,type(exc).__name__)
           
           PY

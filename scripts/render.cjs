@@ -11,7 +11,7 @@ function head(){
  const description=safe(current==='seguros'?t('Compara as modalidades Normal e Plus e pede uma cotação para a tua viagem.|Compare Normal and Plus and request a travel insurance quote.|Compare les formules Normal et Plus et demande un devis.'):current==='forum'?t('Guias, dicas e roteiros de Tiago Ferreira para planeares a tua viagem.|Guides, itineraries and tips from Tiago Ferreira for your trip.|Guides et itinéraires de Tiago Ferreira pour préparer ton voyage.'):pageName()+' · '+t('Planeio viagens à medida na Ásia e no resto do mundo. Pede um orçamento para as tuas datas.|I plan tailor-made journeys across Asia and the rest of the world. Request a quote for your dates.|Je prépare des voyages sur mesure en Asie et dans le monde entier. Demande un devis pour tes dates.'))
  return `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
  <meta name="referrer" content="strict-origin-when-cross-origin">
- <meta http-equiv="Content-Security-Policy" content="base-uri 'self'; object-src 'none'; script-src 'self' https://tars-file-upload.s3.amazonaws.com https://*.hellotars.com https://*.tars.com">
+ <meta http-equiv="Content-Security-Policy" content="base-uri 'self'; object-src 'none'; script-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://tars-file-upload.s3.amazonaws.com https://*.hellotars.com https://*.tars.com">
  <title>${title}</title><meta name="description" content="${description}">
  <link rel="canonical" href="${canonical}">
  ${locales.map((l,i)=>'<link rel="alternate" hreflang="'+l+'" href="'+domain+folder(i,current)+'">').join('\n')}
