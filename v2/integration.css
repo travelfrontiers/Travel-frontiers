@@ -1,0 +1,70 @@
+[hidden],.hidden{display:none!important}
+:focus-visible{outline:3px solid #bd9449;outline-offset:4px}
+.guide img,.offer img,.deal img{height:auto}
+.trip img{height:100%}
+.guide span,.deal span{display:block}
+#sobre .row{margin:22px 0;gap:14px}
+#sobre .row .btn{flex-shrink:0}
+#feedback{color:#8e251f;margin:18px 0}
+#panel [data-busy] .formbar{pointer-events:none;opacity:.72}
+.privacy-check a,.checkbox a,.cookie-link,.story p a{text-decoration:underline;text-underline-offset:3px}
+#cookieBanner{position:fixed;inset:auto 16px 16px;z-index:16;margin:auto;max-width:980px;max-height:42dvh;overflow:auto;background:var(--paper);color:var(--ink);padding:16px 22px;box-shadow:0 6px 42px #1114;border:1px solid var(--line);border-radius:14px;font-size:.86rem}
+.cookie-content{display:flex;align-items:center;gap:16px}
+.cookie-text{flex:1}
+.cookie-text h3{font:700 .94rem DM;margin-bottom:.3rem}
+.cookie-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:405px}
+.cookie-btn,#startChat,.like-button{border:1px solid var(--line);padding:10px 14px;border-radius:28px;background:var(--paper);color:var(--ink)}
+.cookie-reject,.cookie-accept,#cookieSaveSettings{background:var(--ink);color:#fff}
+.cookie-modal-content{padding:32px}
+.cookie-modal-content label{display:block;margin:20px auto}
+#cookieModalClose{float:right;font-size:26px}
+.tf-chat{position:fixed;bottom:18px;right:18px;z-index:4;font-size:.86rem}
+body:has(#cookieBanner[style*="block"]) .tf-chat,body:has(.opened) .tf-chat{display:none}
+#startChat{box-shadow:0 2px 12px #1112}
+.tf-chat-notice{display:none;position:absolute;bottom:calc(100% + 10px);right:0;width:min(290px,85vw);background:#222;color:white;padding:13px;border-radius:10px}
+#startChat:is(:hover,:focus-visible)+.tf-chat-notice{display:block}
+.story{padding-block:46px 80px;overflow-wrap:anywhere}
+.story .post-header{text-align:center}
+.story h1{max-width:19em;margin:28px auto;font:clamp(2.35rem,5vw,5.1rem)/1.08 var(--serif)}
+.story h2{font-size:clamp(1.75rem,3vw,2.4rem);margin:1.6em 0 .55em}
+.story h3{margin:1.5em 0 .6em}
+.story p{margin-bottom:1em}
+.story .post-thumbnail{height:auto;max-height:62vh;border-radius:12px;margin:26px 0 42px}
+.story .post-meta,.story .post-tags,.story .share-buttons,.story .footer-actions,.story .author-bio-card,.story .share-section{display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:center}
+.story .post-tags{font-size:.875rem}
+.post-meta,.post-breadcrumb,.form-note{font-size:.92rem;color:var(--body-copy)}
+.story .post-body,.story .comments-section,.story .post-footer{max-width:800px;margin:auto}
+.story .post-text{font-size:1.1rem;line-height:1.76}
+.story table{display:block;overflow:auto;border-collapse:collapse}
+.story th,.story td{border:1px solid var(--line);padding:10px}
+.story .author-bio-card,.story .cta-box,.story .comment-card,.story .related-item{margin:30px 0;padding:24px;border-radius:10px;background:var(--soft)}
+.author-bio-info,.related-item-content{flex:1;min-width:175px}
+.story .author-img,.story .related-item-img{width:90px;height:90px;object-fit:contain}
+.story .author-name,.story .author-desc,.story .cta-box h3{margin:0 0 12px}
+.story .related-item{display:flex;align-items:center;gap:16px}
+.story .share-btn,.story .guide-quote{display:inline-flex;align-items:center;gap:6px;padding:12px}
+.story .guide-quote{color:var(--accent);border-bottom:1px solid var(--accent)}
+.story .share-btn svg,.story .share-btn img{width:22px;height:22px}
+.story .form-group{margin-bottom:16px}
+.story .comment-form input:not([type=hidden]),.story .comment-form textarea{display:block;width:100%;margin-top:5px;border:1px solid var(--line);border-radius:8px;padding:12px;background:white}
+.story .form-feedback{padding:10px}
+.story .footer-actions{justify-content:space-between}
+.post-breadcrumb a{border-bottom:1px solid currentColor}
+#archive .guide h3{margin-top:10px}
+#archive .cards{margin-bottom:52px}
+#results [role=status]{padding-top:2rem}
+.listing .booking,.columns>*{min-width:0;overflow-wrap:anywhere}
+.listing .columns p{margin-block:1em}
+.listing .splitview{margin-top:20px}
+@media(max-width:820px){
+.cookie-content{display:block}
+.cookie-buttons{margin-top:8px}
+#cookieBanner{inset:auto 8px 8px;padding:12px 14px;font-size:.79rem}
+.cookie-btn{padding:8px 10px}
+#startChat{padding:10px}
+#startChat span{position:absolute;width:1px;height:1px;overflow:hidden}
+.story{padding-top:25px}
+.story .post-thumbnail{margin-bottom:24px}
+.story .post-meta{gap:7px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}

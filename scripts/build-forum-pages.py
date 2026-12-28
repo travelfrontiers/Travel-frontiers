@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, urlsplit
 
@@ -20,9 +21,9 @@ NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 LANGS = {"pt": "pt-PT", "en": "en", "fr": "fr"}
 SITE_ROOT = """CNAME index.html favicon.ico robots.txt sitemap.xml
-style.css script.js landing-theme.css site-navigation.css privacy.js
+style.css site-navigation.css privacy.js
 privacy.html terms.html politica-cookies.html promotions.html""".split()
-SITE_TREES = ["en", "fr", "img", "public", "seguros"]
+SITE_TREES = ["img", "public"]
 SAFE_TAGS = {"p", "h2", "h3", "h4", "h5", "h6", "a", "ul", "ol", "li", "strong", "b", "em", "i",
              "blockquote", "br", "hr", "code", "pre", "table", "caption", "thead", "tbody", "tr", "th", "td"}
 MD = MarkdownIt("commonmark", {"html": False}).enable("table")
@@ -199,6 +200,12 @@ def sitemap(root, out, pages):
             updated = entry.find(tag("lastmod"))
             if updated is not None:
                 updated.text = max(updated.text, max(day for _, day in pages))
+    registered = {entry.findtext(tag("loc")) for entry in top}
+    for lang in ("", "en/", "fr/"):
+        for route in ["forum", "promocoes", "viagens", "seguros", *("viagens/" + key for key in ("japao","tailandia","marrocos","china","italia","noruega"))]:
+            path = "/" + lang + route + "/"
+            if ORIGIN + path not in registered:
+                pages = [*pages, (path, "2026-12-28")]
     for path, lastmod in pages:
         entry = ET.SubElement(top, tag("url"))
         ET.SubElement(entry, tag("loc")).text = ORIGIN + path
@@ -315,51 +322,6 @@ def static_page(template, post, lang, body, routes, image, labels, rendered, upd
                           lambda m: m[1]+esc(labels["author"][key]), page)
     return page
 
-def landing_previews(root, out):
-    """Bound full-size WebP and deliver smaller previews on Pages."""
-    for target in (out / "img").glob("*.webp"):
-        limit = {"TF_globnobg2": 192, "Jessica": 450}.get(target.stem, 1600)
-        with Image.open(root / "img" / target.name) as source:
-            if max(source.size) > limit:
-                image = ImageOps.exif_transpose(source)
-                image.thumbnail((limit, limit), Image.Resampling.LANCZOS)
-                image.save(target, "WEBP", quality=84, method=5)
-
-    folder = out / "img/previews"
-    folder.mkdir(exist_ok=True)
-
-    def preview(name, width):
-        target = folder / (Path(name).stem + ".webp")
-        if not target.exists():
-            with Image.open(root / "img" / name) as original:
-                image = ImageOps.exif_transpose(original)
-                image.thumbnail((width, width), Image.Resampling.LANCZOS)
-                image.save(target, "WEBP", quality=80)
-        return "/img/previews/" + target.name
-
-    for name in set(re.findall(r"image: '/img/([A-Za-z0-9_-]+\.webp)'", (root/"script.js").read_text())):
-        preview(name, 800)
-
-    for path in ["index.html", "en/index.html", "fr/index.html"]:
-        page = out / path
-        markup = page.read_text(encoding="utf-8")
-        markup = replace_once(markup, '<div class="services-grid">', '<div class="services-grid" data-previews="/img/previews/">')
-        before, gallery = markup.split('<section id="gallery">', 1)
-        slides, after = gallery.split("</section>", 1)
-        slides = re.sub(r'(srcset|src)="/?img/([A-Za-z0-9_-]+\.webp)"',
-                        lambda m: m[1] + '="' + preview(m[2], 1200) + '"', slides)
-        markup = before + '<section id="gallery">' + slides + "</section>" + after
-        def dimensions(match):
-            tag = match[0]
-            src = re.search(r'\bsrc="/(img/[\w/-]+\.webp)"', tag)
-            if not src:
-                return tag
-            with Image.open(out / src[1]) as image:
-                return re.sub(r'\b(width|height)="\d+"',
-                              lambda m: f'{m[1]}="{getattr(image, m[1])}"', tag)
-        write(page, re.sub(r"<img\b[^>]*>", dimensions, markup))
-
-
 def build(root, out):
     if out.exists():
         raise ValueError(f"Use a fresh output directory to avoid mixing revisions: {out}")
@@ -368,7 +330,9 @@ def build(root, out):
         shutil.copy2(root / name,out / name)
     for name in SITE_TREES:
         shutil.copytree(root / name,out / name)
-    landing_previews(root, out)
+    shutil.copytree(root / "v2/assets",out / "v2/assets")
+    for path in (root/"v2").glob("*.css"):
+        shutil.copy2(path,out/"v2"/path.name)
     src = root / "forum"
     forum = out / "forum"
     forum.mkdir()
@@ -433,7 +397,7 @@ def build(root, out):
             if lang in variants[id]:
                 out_post["excerpt" if lang=="en" else f"excerpt_{lang}"] = description(post,lang,variants[id][lang])
         write_json(forum/"posts"/(id+".json"),out_post)
-        entries.append({**lookup.get(id,{}),**{k:out_post[k] for k in FIELDS if k in out_post},"id":id})
+        entries.append({**lookup.get(id,{}),"width":image[1],"height":image[2],**{k:out_post[k] for k in FIELDS if k in out_post},"id":id})
         title = title_for(post,"pt")
         cards.append(f'<a class="post-card" href="{routes[id]["pt"]}"><div class="post-card-image-wrapper">'
                      f'<img class="post-card-image" src="{image[0]}" alt="{esc(title)}" aria-hidden="true" loading="lazy" decoding="async" width="{image[1]}" height="{image[2]}"></div>'
@@ -446,6 +410,7 @@ def build(root, out):
     index = replace_once(index,'<div class="loading" data-translate="loading">Carregando posts...</div>', "")
     write(forum/"index.html",replace_once(index,"<!-- FORUM_GENERATED_CARDS -->","\n".join(cards)))
     write(forum/"post.html",replace_once(template,MARKER,route_script))
+    subprocess.run(["node", str(root/"scripts/build-v2.cjs"),str(out)],check=True,cwd=root)
     sitemap(root,out,pages)
     print(f"{len(posts)} guides, {len(pages)} language pages and {len(cache)} WebP covers")
     print(f"WebP covers: {sum(p.stat().st_size for p in (forum/'img/otimizadas').glob('*.webp')):,} bytes")

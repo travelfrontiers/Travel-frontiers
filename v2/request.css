@@ -1,0 +1,30 @@
+/* Pedidos em dois passos. A janela e os controlos usam o estilo original. */
+#request #ages:empty{display:none}
+#ages:not(:empty){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:inherit}
+#request .privacy-check{align-items:flex-start}
+#request input[type=checkbox]{flex-shrink:0}
+#request .privacy-check input{margin-top:3px}
+#request a{text-decoration:underline;text-underline-offset:3px}
+#request [role=alert]{margin:-6px 0 0;color:#a52524;font-size:.88rem;line-height:1.45}
+#request [aria-invalid=true]{border-color:#a52524}
+#request input[type=date]{appearance:none;min-height:45px}
+#request input::-webkit-date-and-time-value{text-align:left}
+#request :is(input,textarea,select){scroll-margin-block:58px 25px}
+.footer-social a{display:flex;align-items:center;gap:7px}
+.footerHead .footer-social{flex-wrap:wrap;gap:12px 20px}
+@media(min-width:1081px){.footerHead .footer-social{flex-direction:column;align-items:flex-start}}
+@media(max-height:900px){
+ #request{padding-block:31px 26px}
+ #request h2{margin-block:10px 12px}
+ #request .notice{margin:8px 0 18px}
+ #request fieldset{row-gap:12px}
+ #request .formbar{margin-top:20px}
+}
+@media(max-width:480px){
+ #request :is(input,select,textarea){font-size:1rem}
+ #request select{padding-right:22px}
+ #request [data-exact] input{padding-inline:5px}
+ #request [data-exact]{font-size:.84rem}
+ #request #ages label{font-size:.84rem}
+}
+@media(max-width:365px){#ages:not(:empty){grid-template-columns:minmax(0,1fr)}}

@@ -1,0 +1,118 @@
+// Run against the built site. All form submissions are intercepted in the browser.
+const {chromium}=require('playwright-core')
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
+const origin='https://www.travelfrontiers.pt',root=path.resolve(process.argv[2])
+const backend='https://promo.travelfrontiers.pt/api/website-v2'
+async function main(){
+ const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']})
+ const errors=[]
+ try{
+ for(const lang of ['pt','en','fr']){
+  const base=lang==='pt'?'/':'/'+lang+'/'
+  const page=await b.newPage({reducedMotion:'reduce'})
+  page.setDefaultTimeout(5000)
+  page.on('pageerror',err=>{errors.push(err.message);console.error(err.stack?.slice(0,350))})
+  const payloads=[]
+  let mode='full'
+  const make=(slug,extra={})=>({slug,title:'Oferta '+slug,location:'Porto',price:625,language:lang,
+   heroImage:'https://cdn.sanity.io/images/sample.webp',duration:'4 noites',status:'active',_createdAt:'2026-01-01',validUntil:'2099-01-01',...extra})
+  await page.route('**/*',async r=>{
+    const req=r.request(),url=new URL(req.url())
+    if(req.url().startsWith(backend)){
+      const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'OPTIONS,POST,GET'}
+      if(req.method()==='OPTIONS')return r.fulfill({status:204,headers})
+      if(req.method()==='POST'){
+        payloads.push(req.postDataJSON())
+        return r.fulfill({headers,json:{ok:mode!=='reject'},status:mode==='reject'?503:200})
+      }
+      const offers=mode==='empty'?[]:[make('a'),make('b'),make('b'),make('c',{status:'archived'}),make('d',{validUntil:'2023-01-01'}),make('e',{language:'nl'})]
+      return r.fulfill({headers,json:{offers}})
+    }
+    if(url.hostname==='cdn.sanity.io')return r.fulfill({path:path.join(root,'v2/assets/kyoto.webp')})
+    if(url.origin!==origin)return r.abort()
+    const file=path.join(root,url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname)
+    if(!file.startsWith(root+'/')||!fs.existsSync(file)){errors.push(url.pathname);return r.abort()}
+    return r.fulfill({path:file})
+  })
+  const visit=async url=>{
+   await page.goto(origin+url,{waitUntil:'load'})
+   await page.waitForTimeout(100)
+   if(await page.locator('#cookieRejectAll').isVisible())await page.click('#cookieRejectAll')
+   await page.evaluate(()=>document.fonts.ready)
+   assert.equal(await page.locator('h1').count(),1,url)
+   const extra=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)
+   if(extra>2) errors.push(url+' overflow '+extra+' at '+page.viewportSize().width)
+  }
+  for(const width of [360,390,768,1366]){
+    await page.setViewportSize({width,height:844})
+    await visit(base)
+    assert.equal(await page.locator('#featured .deal').count(),2)
+    assert.equal(await page.locator('.photos img:first-child').evaluate(x=>getComputedStyle(x).transform.includes('-1')),true)
+    assert.ok(await page.locator('#scene').evaluate(x=>x.naturalWidth>0))
+    if(width===360){
+      await page.click('[data-do="menu"]')
+      assert.equal(await page.locator('.burger').getAttribute('aria-expanded'),'true')
+      await page.click('[data-do="menu"]')
+    }
+    await visit(base+'seguros/')
+    assert.equal(await page.locator('#plusTitle').count(),1)
+    await visit(base+'viagens/japao/')
+    await visit(base+'forum/')
+    assert.ok(await page.locator('#archive .guide').count()>=12)
+    await visit('/forum/guias/quioto/'+(lang==='pt'?'':lang+'/'))
+    assert.ok(await page.locator('#postBody').innerText())
+    await visit(base+'promocoes/')
+    assert.equal(await page.locator('.offer').count(),2)
+    console.log('Layout',lang,width)
+  }
+  await page.click('.viewDeal')
+  await page.click('[data-do="dealquote"]')
+  assert.equal(await page.inputValue('[name=destination]'),'Porto')
+  await page.check('[name=date_flexible]')
+  await page.fill('[name=travel_period]','Outubro 2028')
+  await page.selectOption('[name=children_count]','1')
+  await page.selectOption('[name=child_age_1]','7')
+  await page.selectOption('[name=budget]','500_1000')
+  await page.click('#panel button[type=submit]')
+  await page.fill('#panel [name=full_name]','Teste Local')
+  await page.fill('#panel [name=email]','test@example.invalid')
+  await page.check('[name=consent_privacy]')
+  await page.click('[data-do=back]')
+  assert.equal(await page.inputValue('[name=child_age_1]'),'7')
+  await page.click('#panel button[type=submit]')
+  mode='reject'
+  await page.click('#panel button[type=submit]')
+  await page.waitForSelector('#feedback:not([hidden])')
+  mode='full'
+  await page.click('#panel button[type=submit]')
+  await page.waitForSelector('#panel form',{state:'detached'})
+  assert.equal(payloads.length,2)
+  assert.equal(payloads[1].language,lang)
+  assert.deepEqual(payloads[1].children_ages,[7])
+  assert.match(payloads[1].notes,/Promoção a/)
+  await visit(base+'seguros/')
+  await page.click('[data-action=insurance]')
+  await page.selectOption('[name=plan]','1')
+  for(const [name,value] of Object.entries({start:'2098-01-01',end:'2098-01-10',place:'Portugal',email:'insurance@example.invalid',full_name:'Teste Local'}))
+    await page.fill('#panel [name='+name+']',value)
+  await page.check('#panel [name=privacy]')
+  await page.click('#panel button[type=submit]')
+  await page.waitForSelector('#panel form',{state:'detached'})
+  assert.equal(payloads.at(-1).travel_style,'Seguro Plus')
+  await visit(base+'viagens/japao/')
+  await page.click('main [data-do=quote]')
+  assert.ok(await page.inputValue('[name=destination]'))
+  await visit('/forum/guias/quioto/'+(lang==='pt'?'':lang+'/'))
+  await page.click('#guideQuote')
+  assert.ok(await page.inputValue('[name=destination]'))
+  mode='empty'
+  await visit(base+'promocoes/')
+  assert.equal(await page.locator('.offer').count(),0)
+  assert.equal(await page.locator('#offer-banner [data-do=quote]').count(),1)
+  console.log('Checked forms, filters, cover and fallbacks',lang)
+  await page.close()
+ }
+ assert.deepEqual(errors,[])
+ }finally{await b.close()}
+}
+main().catch(e=>{console.error(e);process.exitCode=1})

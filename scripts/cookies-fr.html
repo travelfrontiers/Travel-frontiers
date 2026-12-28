@@ -1,0 +1,24 @@
+<div id="cookieBanner" class="cookie-banner" style="display: none;">
+    <div class="cookie-content">
+      <div class="cookie-text">
+        <h3>🍪 Nous utilisons des cookies</h3>
+        <p>Ce site utilise des cookies pour améliorer votre expérience de navigation, analyser le trafic et personnaliser le contenu.</p>
+      </div>
+      <div class="cookie-buttons">
+        <button id="cookieAcceptAll" class="cookie-btn cookie-accept">Accepter Tout</button>
+        <button id="cookieRejectAll" class="cookie-btn cookie-reject">Tout Refuser</button>
+        <button id="cookieSettings" class="cookie-btn cookie-settings">Paramètres</button>
+        <a href="/politica-cookies.html?lang=fr" class="cookie-link" target="_blank" rel="noopener noreferrer">Politique de Cookies</a>
+      </div>
+    </div>
+  </div>
+<dialog id="cookieModal" aria-labelledby="cookieTitle">
+    <div class="cookie-modal-content">
+      <button type="button" id="cookieModalClose" aria-label="Fermer">×</button>
+      <h3 id="cookieTitle">Paramètres des cookies</h3>
+      <label><input id="essential" type="checkbox" checked disabled> Nécessaires au fonctionnement du site</label>
+      <label><input id="analytics" type="checkbox"> Analyse de la fréquentation</label>
+      <label><input id="marketing" type="checkbox"> Marketing et mesure publicitaire</label>
+      <button type="button" id="cookieSaveSettings" class="cookie-btn cookie-accept">Enregistrer mes choix</button>
+    </div>
+  </dialog>

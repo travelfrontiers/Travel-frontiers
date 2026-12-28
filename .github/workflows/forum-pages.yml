@@ -5,9 +5,8 @@ on:
     branches: [main]
     paths: &website_paths
       - '.github/workflows/forum-pages.yml'
-      - 'scripts/build-forum-pages.py'
-      - 'scripts/forum-pages-requirements.txt'
-      - 'scripts/verify-forum-pages.py'
+      - 'scripts/**'
+      - 'v2/**'
       - 'forum/**'
       - 'admin/**'
       - 'en/**'
@@ -57,7 +56,13 @@ jobs:
       - run: |
           node --check forum/script.js
           python scripts/build-forum-pages.py --out _pages
+          node --check _pages/v2/app.js
           python scripts/verify-forum-pages.py _pages
+      - name: Test V2 on desktop and mobile
+        if: github.event_name == 'pull_request'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node scripts/check-v2.cjs _pages
       - name: Confirm the Pages publishing mode
         id: pages-mode
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
