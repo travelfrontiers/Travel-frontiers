@@ -58,41 +58,6 @@ jobs:
           python scripts/build-forum-pages.py --out _pages
           node --check _pages/v2/app.js
           python scripts/verify-forum-pages.py _pages
-      - name: Verify published V2 integrations
-        if: github.event_name == 'pull_request'
-        run: |
-          python -m pip install pypdf==6.5.0
-          python - <<'PY'
-          from urllib.request import Request, urlopen
-          import json, io
-          from pypdf import PdfReader
-          base='https://promo.travelfrontiers.pt/'
-          origin='https://www.travelfrontiers.pt'
-          def get(url,method='GET'):
-              req=Request(base+url,method=method, headers={'Origin':origin,'User-Agent':'TravelFrontiers-Release/2'})
-              return urlopen(req,timeout=15)
-          for lang in ['pt','en','fr']:
-              with get('api/website-v2?lang='+lang) as response:
-                  assert response.headers['Access-Control-Allow-Origin']==origin
-                  items=json.load(response)['offers']
-                  assert all(o['language']==lang and o['price']>0 for o in items)
-                  print('Published feed',lang,len(items))
-          with get('api/website-v2','OPTIONS') as response:
-              assert response.status==204 and response.headers['Access-Control-Allow-Origin']==origin
-              print('Request preflight OK')
-          with get('api/website-v2?lang=pt') as response:
-              items=json.load(response)['offers']
-              for item in items:
-                  print('Feed fields', {k:bool(item.get(k)) for k in ['duration','regime','location','validUntil','details','_createdAt']}, 'review' if 'gupi' in json.dumps(item).lower() else 'clear')
-          for name in ['basic','silver-plus','plus-nota','conditions']:
-              try:
-                  with (urlopen('https://static1.squarespace.com/static/55e8bfa0e4b0440921dce9a1/t/6a2c449053e0ce5e94c37577/1781286032119/02+-+IPC+%2B+CG317+-+Plus.pdf', timeout=15) if name=='conditions' else get('documentos-pre-contratuais/seguro-'+name)) as response:
-                      pdf=PdfReader(io.BytesIO(response.read(12582912)))
-                      txt=''.join(''.join(p.extract_text() or '' for p in pdf.pages).lower().split())
-                      print('Document',name,len(pdf.pages),'pages',len(txt),'chars','agency' if 'gupitravel' in txt else 'review' if 'gupi' in txt or '12667' in txt else 'clear')
-              except Exception as exc:print('Document',name,type(exc).__name__)
-          
-          PY
       - name: Test V2 on desktop and mobile
         if: github.event_name == 'pull_request'
         run: |

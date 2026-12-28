@@ -64,6 +64,15 @@ async function main(){
     assert.ok(await page.locator('#postBody').innerText())
     await visit(base+'promocoes/')
     assert.equal(await page.locator('.offer').count(),2)
+    if(width===1366){
+      await page.selectOption('#ofilters select[name=limit]','1')
+      assert.equal(await page.locator('.offer').count(),0)
+      await page.click('#offer-banner [data-action=reset]')
+      assert.equal(await page.locator('.offer').count(),2)
+      await page.click('#offer-banner .next')
+      assert.match(await page.getAttribute('.viewDeal','href'), /oferta=b/)
+      await page.click('#offer-banner .previous')
+    }
     console.log('Layout',lang,width)
   }
   await page.click('.viewDeal')

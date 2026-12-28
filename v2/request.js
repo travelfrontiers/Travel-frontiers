@@ -1,4 +1,4 @@
-// Private V2 preview. Copy and field choices follow trip-request-form.tsx and /[lang]/pedido.
+// Copy and field choices follow trip-request-form.tsx and /[lang]/pedido.
 const RequestForm = (() => {
 const budgetIds = ["under_500", "500_1000", "1000_1500", "1500_2000", "over_2000", "undecided"];
 

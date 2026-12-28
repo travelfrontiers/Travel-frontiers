@@ -33,4 +33,4 @@ const promotionSelection = (() => {
   }
   return {day,select,rollover}
 })()
-if(typeof module!=='undefined')module.exports=promotionSelection
+
