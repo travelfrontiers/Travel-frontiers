@@ -63,7 +63,8 @@ async function main(){
       china:['wall',520,1245],italia:['venice',520,1185],noruega:['tiago',500,780]
     }
     const visibleRows=async photo=>{
-      await photo.decode()
+      photo.scrollIntoView({block:'center',behavior:'instant'})
+      await Promise.race([photo.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error(photo.src)),5000))])
       const box=photo.getBoundingClientRect()
       const scale=Math.max(box.width/photo.naturalWidth,box.height/photo.naturalHeight)
       const offset=parseFloat(getComputedStyle(photo).objectPosition.split(' ')[1])/100
@@ -107,6 +108,22 @@ async function main(){
     console.log('Layout',lang,width)
   }
   await page.click('.viewDeal')
+  await page.waitForSelector('#large')
+  for(const width of [320,390,768,1024,1530,1905,1366]){
+    await page.setViewportSize({width,height:844})
+    const detail=await page.locator('#large').evaluate(async image=>{
+      await image.decode()
+      const box=image.getBoundingClientRect()
+      const title=document.querySelector('.booking h1').getBoundingClientRect()
+      const bar=document.querySelector('header').getBoundingClientRect()
+      return {fit:getComputedStyle(image).objectFit,scale:visualViewport.scale,
+        overflow:document.documentElement.scrollWidth-innerWidth,
+        header:bar.height,right:Math.max(box.right,title.right),aligned:box.right<=title.left+1}
+    })
+    assert.equal(detail.fit,'contain')
+    assert.ok(detail.overflow<=1 && detail.scale===1 && detail.right<=width,JSON.stringify({width,detail}))
+    if(width>1080)assert.ok(detail.header<=81 && detail.aligned,JSON.stringify({width,detail}))
+  }
   const city=lang==='pt'?'Milão':'Milan'
   await page.waitForSelector('[data-do="dealquote"]')
   assert.equal(await page.locator('h1').innerText(),'Escapadinha em '+city)
