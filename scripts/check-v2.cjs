@@ -26,7 +26,7 @@ async function main(){
         payloads.push(req.postDataJSON())
         return r.fulfill({headers,json:{ok:mode!=='reject'},status:mode==='reject'?503:200})
       }
-      const offers=mode==='empty'?[]:[make('a'),make('b'),make('b'),make('c',{status:'archived'}),make('d',{validUntil:'2023-01-01'}),make('e',{language:'nl'})]
+      const offers=mode==='empty'?[]:[make('a',{title:'Escapadinha em Milan',location:'Milan',subtitle:'4 noites',details:[{text:'Viagem para Milan. Hotel Milan Palace.'}]}),make('b'),make('b'),make('c',{status:'archived'}),make('d',{validUntil:'2023-01-01'}),make('e',{language:'nl'})]
       return r.fulfill({headers,json:{offers}})
     }
     if(url.hostname==='cdn.sanity.io')return r.fulfill({path:path.join(root,'v2/assets/kyoto.webp')})
@@ -76,8 +76,13 @@ async function main(){
     console.log('Layout',lang,width)
   }
   await page.click('.viewDeal')
+  const city=lang==='pt'?'Milão':'Milan'
+  await page.waitForSelector('[data-do="dealquote"]')
+  assert.equal(await page.locator('h1').innerText(),'Escapadinha em '+city)
+  assert.ok((await page.locator('main').innerText()).includes('Viagem para '+city+'. Hotel Milan Palace.'))
+  assert.equal(await page.locator('.booking').getByText('4 noites',{exact:true}).count(),1)
   await page.click('[data-do="dealquote"]')
-  assert.equal(await page.inputValue('[name=destination]'),'Porto')
+  assert.equal(await page.inputValue('[name=destination]'),city)
   await page.check('[name=date_flexible]')
   await page.fill('[name=travel_period]','Outubro 2028')
   await page.selectOption('[name=children_count]','1')

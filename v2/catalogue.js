@@ -6,6 +6,13 @@ function terms(o){
  const plans={TI:'Tudo incluído|All inclusive|Tout compris',PC:'Pensão completa|Full board|Pension complète',MP:'Meia pensão|Half board|Demi-pension',APA:'Pequeno-almoço|Breakfast|Petit-déjeuner',SO:'Só alojamento|Room only|Hébergement seul'}
  return [o.duration, Object.hasOwn(plans,o.regime)?t(plans[o.regime]):o.regime].filter(Boolean).map(safe).join(' · ')
 }
+// Localise city references in display copy only. Preserve hotel names, identifiers and links.
+function localiseOffer(o){
+ if(langs[lang]!=='pt'||o.location?.trim()!=='Milan')return o
+ const city=text=>text?.replace(/(^|\b(?:em|a|para|de|por|até) )Milan(?=$|[\s.,:;!?])/gu,'$1Milão')
+ return {...o,location:'Milão',title:city(o.title),subtitle:city(o.subtitle),
+   details:o.details?.map(p=>({...p,text:city(p.text)}))}
+}
 function offerCard(o,featured=false){
  return `<a class="${featured?'deal':'offer'}" href="${urlForOffer(o)}"><div class="photo">${offerPhoto(o)}</div><h3>${safe(o.title)}</h3><span>${terms(o)}</span><div class="fare">${fare(o)}</div><span class="under">${t(learn)}</span></a>`
 }
@@ -51,7 +58,7 @@ function offerPage(i){
  const body=(o.details||[]).filter(p=>p.text).map(p=>/^h[1-6]$/.test(p.style)?'<h3>'+safe(p.text)+'</h3>':'<p>'+safe(p.text)+'</p>').join('')
  return `<div class="wrap listing">${link('promocoes','Todas as promoções|All offers|Toutes les offres')}<div class="splitview">
  <div class="gallery"><img id="large" src="${safe(o.heroImage)}" alt="${safe(o.title)}"></div>
- <div class="booking"><div class="kicker">${safe(o.location||'')}</div><h1>${safe(o.title)}</h1><p>${safe(o.subtitle||'')}</p><div class="fare">${fare(o)}</div>
+ <div class="booking"><div class="kicker">${safe(o.location||'')}</div><h1>${safe(o.title)}</h1>${o.subtitle&&safe(o.subtitle.trim())!==terms(o)?'<p>'+safe(o.subtitle)+'</p>':''}<div class="fare">${fare(o)}</div>
  <p class="terms">${terms(o)}</p>${o.validUntil?'<p>'+t('Reservar até|Book by|Réserver avant le')+' '+safe(o.validUntil.split('-').reverse().join('/'))+'</p>':''}
  <div class="row"><button class="btn" data-do="dealquote" data-id="${i}">${t(quote)}</button><a class="under" href="${whats()}%20${encodeURIComponent(o.title+' · '+location.origin+urlForOffer(o))}" ${external}>WhatsApp</a></div></div></div>
  <div class="columns"><div>${body}</div><div><ul>${list(o.highlights)}</ul>${o.inclusions?.length?'<h2>'+t('Incluído|Included|Inclus')+'</h2><ul>'+list(o.inclusions)+'</ul>':''}</div></div>${link('seguros',insuranceName)}</div>`
@@ -80,7 +87,7 @@ async function refreshFeed(){
   const res=await fetch(endpoint+'?lang='+langs[lang],{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(7000)})
   if(!res.ok)throw Error()
   const items=(await res.json()).offers
-  offers=promotionSelection.select(items.filter(o=>/^https:\/\/cdn\.sanity\.io\/images\//.test(o.heroImage)&&/^[\w-]+$/.test(o.slug)&&!JSON.stringify(o).match(/gu[p]i\s*travel|12[6]67/i)),langs[lang])
+  offers=promotionSelection.select(items.filter(o=>/^https:\/\/cdn\.sanity\.io\/images\//.test(o.heroImage)&&/^[\w-]+$/.test(o.slug)&&!JSON.stringify(o).match(/gu[p]i\s*travel|12[6]67/i)),langs[lang]).map(localiseOffer)
   failedFeed=false
  }catch{offers=[];failedFeed=true}
  busyFeed=false
