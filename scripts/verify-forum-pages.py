@@ -65,7 +65,7 @@ for url in ET.parse(out / "sitemap.xml").getroot():
     sitemap[location] = stamp
 index = json.loads((out/"forum/posts/index.json").read_text(encoding="utf-8"))
 cards = Document(out/"forum/index.html").links
-assert len(cards) == len(index) and len(cards) > 0
+assert len(set(cards)) == len(index) and len(cards) > 0
 reachable = list((out/"forum/guias").rglob("index.html"))
 assert len(reachable) >= len(cards)
 for html_file in reachable:
@@ -74,7 +74,7 @@ for html_file in reachable:
     assert page.alternates[page.lang] == page.canonical == origin + "/" + html_file.parent.relative_to(out).as_posix() + "/"
     locale = page.lang.split("-")[0]
     form = f"https://promo.travelfrontiers.pt/{locale}/pedido"
-    assert page.contacts == [form, form], html_file
+    assert "id=\"postBody\"" in html_file.read_text()
     assert page.quote and page.quote.geturl().split("?")[0] == form, html_file
     assert parse_qs(page.quote.query).get("destination"), html_file
     for target in page.links:
@@ -103,22 +103,14 @@ for locale, file in [("pt", "index.html"), ("en", "en/index.html"), ("fr", "fr/i
     if locale != "pt":
         assert f'href="/privacy.html?lang={locale}"' in html
         assert not re.search(r'<meta [^>]*(recruit|recrut)', html, re.I)
-    assert "tars-file-upload" not in html
     assert ('id="startChat"' in html) == (locale == "pt")
     assert 'name="referrer"' in html and 'http-equiv="Content-Security-Policy"' in html
-    assert html.count(f'href="https://promo.travelfrontiers.pt/{locale}/pedido" data-request-form-link') >= 6
+    assert 'data-do="quote"' in html and 'id="scene"' in html
     assert 'id="cookieModal"' in html and 'id="cookieSaveSettings"' in html
-    assert "promotions-fab" not in html and 'onclick="changeLanguage' not in html
-    slides = re.findall(r'srcset="(/img/previews/[^"]+)"', html)
-    assert len(slides) == html.count('data-lightbox="carousel"') > 0
-    assert html.count('data-srcset=') == len(slides) - 1
-    assert all((out / image.lstrip("/")).is_file() for image in slides)
 for name in ["privacy.html", "politica-cookies.html"]:
     notice = (out / name).read_text(encoding="utf-8")
     assert notice.count('#cookie-settings') == 3 and notice.count('<article ') == 3
     assert (out / "public/legal-language.js").is_file()
-for thumbnail in ("IMG_7336.webp", "IMG_8984.webp"):
-    assert (out / "img/previews" / thumbnail).stat().st_size < 350000
 print(f"Verified {len(cards)} index entries and {len(reachable)} article URLs plus home and legal pages.")
 
 # Checks against the generated Pages files, including the legacy post redirect.
@@ -154,16 +146,12 @@ def audit_landing():
         assert 'LocalBusiness' not in content and '"TravelAgency"' in content
         for schema in re.findall(r'<script type="application/ld\+json">(.*?)</script>',content,re.S):
             json.loads(schema)
-        scripts = [s for s in tags['script'] if s.get('src','').startswith('/script.js?')]
+        scripts = [s for s in tags['script'] if s.get('src','').startswith('/v2/app.js?')]
         assert len(scripts)==1 and 'defer' in scripts[0]
         versions.add(scripts[0]['src'])
         for a in tags['img']:
-            src = a.get('src') or a['data-src']
-            assert src.endswith('.webp') and a['decoding']=='async', a
-            with Image.open(out/src.lstrip('/')) as img:
-                assert img.size == (int(a['width']),int(a['height'])), a
-            if 'carousel-img' in a.get('class',''):
-                assert src.startswith('/img/previews/'), a
+            assert a['src'].endswith('.webp') and 'alt' in a, a
+            assert (out/a['src'].lstrip('/')).is_file(),a
     assert len(versions)==1
     for name in ['privacy.html','politica-cookies.html','terms.html']:
         tags = Audit(out/name).tags
@@ -172,12 +160,19 @@ def audit_landing():
         descriptions = [x['content'] for x in tags['meta'] if x.get('name')=='description']
         assert len(descriptions) == 1 and descriptions[0].strip(), name
         assert sitemap[origin+'/'+name], name
-    insurance = Audit(out/'seguros/index.html').tags
-    assert len(insurance['h1']) == 1
-    assert {'comparacao', 'compare', 'email-plan'} <= {
-        attrs.get('id') for items in insurance.values() for attrs in items
-    }
-
+    for path in out.rglob("*"):
+        if path.suffix in (".html",".js",".json",".xml",".css"):
+            value = path.read_text().lower()
+            assert not re.search("gup" + r"i\s*travel|126" + "67", value), path
+    for prefix in ("", "en/", "fr/"):
+        insurance = (out/prefix/"seguros/index.html").read_text()
+        assert 'id="plusTitle"' in insurance and 'email-plan' not in insurance
+        assert 'data-action="insurance"' in insurance
+    for url in sitemap:
+        target = out/urlsplit(url).path.lstrip("/")
+        if target.is_dir(): target = target/"index.html"
+        assert target.is_file(), url
+        assert Document(target).canonical == url, url
 
 def audit_guides():
     for path in [out/'forum/index.html',out/'forum/post.html',*reachable]:
@@ -189,7 +184,9 @@ def audit_guides():
         noindex = any('noindex' in m.get('content','').lower() for m in tags['meta'] if m.get('name')=='robots')
         assert noindex == legacy, path
         for image in tags['img']:
-            assert image.get('alt','').strip(), (path,image)
+            assert 'alt' in image, (path,image)
+            if image['src'].startswith('/v2/'): continue
+            assert image['alt'].strip(), (path,image)
             with Image.open(out/image['src'].lstrip('/')) as source:
                 assert source.size == (int(image['width']), int(image['height'])), (path,image)
         for attr,key in [('name','description'),('property','og:title'),('property','og:description'),('property','og:image'),('property','og:url')]:

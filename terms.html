@@ -60,13 +60,13 @@
         <span class="logo-text">Travel Frontiers</span>
       </div>
       <nav class="nav-desktop">
-        <a href="index.html#home">Início</a>
-        <a href="index.html#about">Sobre</a>
-        <a href="index.html#services">Serviços</a>
+        <a href="/">Início</a>
+        <a href="/#sobre">Sobre</a>
+        <a href="/#processo">Serviços</a>
         <a href="/forum/">Fórum</a>
-        <a href="index.html#testimonials">Testemunhos</a>
-        <a href="index.html#contact">Contacto</a>
-        <a href="https://promo.travelfrontiers.pt/pt">Promoções</a>
+        <a href="/#opinioes">Testemunhos</a>
+        <a href="/#contacto">Contacto</a>
+        <a href="/promocoes/">Promoções</a>
       </nav>
     </div>
   </div>
@@ -183,8 +183,13 @@
 function showLang(lang) {
     document.querySelectorAll('.terms-text').forEach(el => el.classList.remove('active'));
     var el = document.getElementById('terms-' + lang);
-    if (el) el.classList.add('active');
+    if (el) {
+        el.classList.add('active');
+        document.documentElement.lang = lang;
+    }
 }
+const language = new URLSearchParams(location.search).get('lang');
+if (['pt','en','fr'].includes(language)) showLang(language);
 </script>
 
 <footer class="footer">
