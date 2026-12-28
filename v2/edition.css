@@ -36,7 +36,20 @@ nav a[aria-current]{box-shadow:0 1px var(--gold)}nav a{padding-block:5px}
 .banner small{color:white}.banner .btn,.compareline .btn{background:var(--paper);color:var(--ink);margin-top:19px}
 .banner .btn:hover,.compareline .btn:hover{background:var(--lightgold)}
 .banner .fare strong{font:400 2.4rem var(--serif);margin:0 4px}
-.tripbanner .titlebox{padding-block:clamp(60px,8vw,144px)}.tripbanner>img[src$="tiago.webp"]{object-position:center 38%}
+.tripbanner .titlebox{padding-block:clamp(60px,8vw,144px)}
+.tripbanner>img[src$="/japan.webp"]{object-position:center 33%}
+.tripbanner>img[src$="/thailand.webp"]{object-position:center 69%}
+.tripbanner>img[src$="/morocco.webp"]{object-position:center 40%}
+.tripbanner>img[src$="/IMG_7336.webp"]{object-position:center 22%}
+.trip>img[src$="/tiago.webp"]{object-position:center bottom}
+.trip>img[src$="/IMG_7336.webp"]{object-position:center top}
+@media(min-width:701px){
+ .tripbanner>img[src$="/tiago.webp"]{width:74%;object-position:center 51%}
+}
+@media(max-width:700px){
+ .tripbanner>img[src$="/tiago.webp"]{height:96vw;object-position:center bottom;mask-image:linear-gradient(black 68%,transparent)}
+ .tripbanner>img[src$="/tiago.webp"]+.titlebox{padding-top:48vw}
+}
 .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;padding:31px 0;border-bottom:1px solid var(--line)}
 .filters label{font-size:.92rem}.filters select{margin-top:8px;cursor:pointer;background-color:transparent;border-radius:4px;padding-block:12px}
 .listHeading,.endline,.compareline,.by{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
@@ -57,8 +70,12 @@ nav a[aria-current]{box-shadow:0 1px var(--gold)}nav a{padding-block:5px}
 .booking .fare strong{font:400 2.45rem var(--serif);letter-spacing:-.04em}.booking .row{margin-top:24px;flex-wrap:wrap;gap:14px 22px}
 .columns{margin:var(--space) auto;padding-block:var(--space);border-block:1px solid var(--line)}
 .columns h2{margin-bottom:28px}.columns p,.reading p{margin:14px 0 22px}.columns summary{justify-content:space-between;padding:19px 0;line-height:1.4}.columns details p{margin:0 0 20px}
-.stops{margin-top:24px;padding-top:30px;border-top:0}.tip>img{aspect-ratio:1.95;object-position:50% 38%;border-radius:8px;margin-bottom:22px}
-.stops .tip>img[src$="/miyajima.webp"]{aspect-ratio:6/5;object-position:50% 80%}
+.stops{margin-top:24px;padding-top:30px;border-top:0}
+.stops .tip>img{aspect-ratio:6/5;object-position:center 80%;border-radius:8px;margin-bottom:22px}
+.stops .tip>img[src$="/bangkok.webp"]{object-position:center 90%}
+.stops .tip>img[src$="/gorge.webp"]{object-position:center 73%}
+.stops .tip>img[src$="/wall.webp"],.stops .tip>img[src$="/venice.webp"]{object-position:center bottom}
+.stops .tip>img[src$="/tiago.webp"]{object-position:center 54%}
 .tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs button{padding:9px 22px;border-radius:30px;border:1px solid var(--line);font-size:.93rem}
 .tabs button:hover{background:var(--soft)}.tabs button[aria-pressed=true]{background:var(--brand);color:white;border-color:var(--brand)}
 .journal{padding-top:clamp(34px,4.2vw,72px)}.journal h1{margin:0}.journal .sectionhead{align-items:center;flex-wrap:wrap;margin-bottom:25px}

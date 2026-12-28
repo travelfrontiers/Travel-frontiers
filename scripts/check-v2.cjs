@@ -57,17 +57,38 @@ async function main(){
     }
     await visit(base+'seguros/')
     assert.equal(await page.locator('#plusTitle').count(),1)
-    await visit(base+'viagens/japao/')
-    const crop=await page.locator('.stops .tip>img[src$="/miyajima.webp"]').evaluate(async photo=>{
+    // Required visible rows in the original 938 × 1250 portraits, including space around the face.
+    const portraits={
+      japao:['miyajima',410,1110],tailandia:['bangkok',470,1200],marrocos:['gorge',590,1060],
+      china:['wall',520,1245],italia:['venice',520,1185],noruega:['tiago',500,780]
+    }
+    const visibleRows=async photo=>{
       await photo.decode()
-      const {width,height}=photo.getBoundingClientRect()
-      const visible=height*photo.naturalWidth/width
+      const box=photo.getBoundingClientRect()
+      const scale=Math.max(box.width/photo.naturalWidth,box.height/photo.naturalHeight)
       const offset=parseFloat(getComputedStyle(photo).objectPosition.split(' ')[1])/100
-      const top=(photo.naturalHeight-visible)*offset
-      return {top,bottom:top+visible}
-    })
-    // Keep room above the hair and below the chin in the 938 × 1250 original.
-    assert.ok(crop.top<=410 && crop.bottom>=1110,JSON.stringify(crop))
+      const top=(photo.naturalHeight-box.height/scale)*offset
+      const label=photo.nextElementSibling.getBoundingClientRect()
+      const textTop=label.top+parseFloat(getComputedStyle(photo.nextElementSibling).paddingTop)
+      return {top,bottom:top+box.height/scale,text:top+(textTop-box.top)/scale}
+    }
+    await visit(base+'viagens/')
+    assert.equal(await page.locator('.trip img').count(),6)
+    assert.equal(await page.locator('.trip img[src$="/IMG_7336.webp"]').count(),1)
+    const card=await page.locator('.trip img[src$="/tiago.webp"]').evaluate(visibleRows)
+    assert.ok(card.top<=520 && card.text>=730,JSON.stringify({card,width,lang}))
+    for(const [country,[file,start,end]] of Object.entries(portraits)){
+      await visit(base+'viagens/'+country+'/')
+      const crop=await page.locator('.stops .tip>img[src$="/'+file+'.webp"]').evaluate(visibleRows)
+      assert.ok(crop.top<=start && crop.bottom>=end,JSON.stringify({country,crop,width,lang}))
+      const banner=page.locator('.tripbanner>img')
+      const cover=await banner.evaluate(visibleRows)
+      if(country==='noruega'){
+        assert.ok(cover.top<=520 && cover.bottom>=730,JSON.stringify({cover,width}))
+        if(width<=700)assert.ok(cover.text>=730,JSON.stringify({cover,width}))
+      }
+      if(country==='china')assert.equal(await banner.getAttribute('src'),'/img/IMG_7336.webp')
+    }
     await visit(base+'forum/')
     assert.ok(await page.locator('#archive .guide').count()>=12)
     await visit('/forum/guias/quioto/'+(lang==='pt'?'':lang+'/'))
