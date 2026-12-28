@@ -1,8 +1,8 @@
 const domain='https://www.travelfrontiers.pt'
 const locales=['pt-PT','en','fr']
 const json=value=>JSON.stringify(value).replaceAll('<','\\u003c')
-const style=['style','edition','request','integration'].map(name=>'<link rel="stylesheet" href="/v2/'+name+'.css?v=2">').join('\n')
-const scripts='<script src="/v2/app.js?v=2" defer></script><script src="/privacy.js?v=2" defer></script>'
+const style=['style','edition','request','integration'].map(name=>'<link rel="stylesheet" href="'+versionedUrl('v2/'+name+'.css')+'">').join('\n')
+const scripts='<script src="'+versionedUrl('v2/app.js')+'" defer></script><script src="'+versionedUrl('privacy.js')+'" defer></script>'
 const pages=['inicio','promocoes','forum','viagens',...journeys.map(j=>'viagens/'+j),'seguros']
 const folder=(i,page)=>(i?'/'+langs[i]+'/':'/')+(page==='inicio'?'':page+'/')
 const pageName=()=>current==='inicio'?t('Viagens à medida com Tiago Ferreira|Tailor-made trips with Tiago Ferreira|Voyages sur mesure avec Tiago Ferreira'):current==='forum'?t(journal):current==='promocoes'?t(dealName):current==='seguros'?t('Seguro de viagem · Normal e Plus|Travel insurance · Normal and Plus|Assurance voyage · Normal et Plus'):current==='viagens'?t(nav[0][1]):t('Roteiro|Itinerary|Itinéraire')+' · '+t(trips[journeys.indexOf(current.split('/')[1])].name)
@@ -58,7 +58,7 @@ function article(raw){
    .replace(/<a id="breadcrumbBack" href="[^"]+"/,'<a id="breadcrumbBack" href="'+pathFor('forum')+'"')
  return documentFor('<div class="wrap story post-container">'+content+'</div>',meta,'forum-page')
    .replace('<html lang=', '<html data-guide-language="'+langs[lang]+'" lang=')
-   .replace('</body>','<script src="/forum/script.js?v=2" defer></script></body>')
+   .replace('</body>','<script src="'+versionedUrl('forum/script.js')+'" defer></script></body>')
 }
 for(lang=0;lang<3;lang++){
  const l=langs[lang],field=(p,k)=>p[l==='en'?k:k+'_'+l]||p[k]||''
