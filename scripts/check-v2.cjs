@@ -49,7 +49,25 @@ async function main(){
     await visit(base)
     assert.equal(await page.locator('#featured .deal').count(),2)
     assert.equal(await page.locator('.photos img:first-child').evaluate(x=>getComputedStyle(x).transform.includes('-1')),true)
-    assert.ok(await page.locator('#scene').evaluate(x=>x.naturalWidth>0))
+    for(const viewport of width===1366?[1366,1899]:[width]){
+      await page.setViewportSize({width:viewport,height:844})
+      for(const [name,focus] of [['kyoto',null],['amalfi-wide',[.66,.745]],['iceland-wide',[.565,.675]]]){
+        const scene=await page.locator('#scene').evaluate(async img=>{
+          await img.decode()
+          const {width:w,height:h}=img.getBoundingClientRect()
+          const x=parseFloat(getComputedStyle(img).objectPosition)/100
+          const visible=Math.min(1,w*img.naturalHeight/(h*img.naturalWidth))
+          return {path:img.getAttribute('src'),width:img.naturalWidth,ratio:img.naturalWidth/img.naturalHeight,
+            left:(1-visible)*x,right:(1-visible)*x+visible}
+        })
+        assert.equal(scene.path,'/v2/assets/'+name+'.webp')
+        assert.ok(scene.width>=1800 && scene.ratio>2 && scene.ratio<2.25)
+        if(focus)assert.ok(scene.left<focus[0] && scene.right>focus[1],JSON.stringify({scene,viewport}))
+        await page.click('[data-do="slide"][data-id="1"]')
+      }
+      assert.equal(await page.getAttribute('#scene','src'),'/v2/assets/kyoto.webp')
+    }
+    await page.setViewportSize({width,height:844})
     if(width===360){
       await page.click('[data-do="menu"]')
       assert.equal(await page.locator('.burger').getAttribute('aria-expanded'),'true')
