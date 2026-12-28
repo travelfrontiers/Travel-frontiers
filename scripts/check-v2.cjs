@@ -58,6 +58,16 @@ async function main(){
     await visit(base+'seguros/')
     assert.equal(await page.locator('#plusTitle').count(),1)
     await visit(base+'viagens/japao/')
+    const crop=await page.locator('.stops .tip>img[src$="/miyajima.webp"]').evaluate(async photo=>{
+      await photo.decode()
+      const {width,height}=photo.getBoundingClientRect()
+      const visible=height*photo.naturalWidth/width
+      const offset=parseFloat(getComputedStyle(photo).objectPosition.split(' ')[1])/100
+      const top=(photo.naturalHeight-visible)*offset
+      return {top,bottom:top+visible}
+    })
+    // Keep room above the hair and below the chin in the 938 × 1250 original.
+    assert.ok(crop.top<=410 && crop.bottom>=1110,JSON.stringify(crop))
     await visit(base+'forum/')
     assert.ok(await page.locator('#archive .guide').count()>=12)
     await visit('/forum/guias/quioto/'+(lang==='pt'?'':lang+'/'))

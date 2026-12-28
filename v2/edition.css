@@ -58,6 +58,7 @@ nav a[aria-current]{box-shadow:0 1px var(--gold)}nav a{padding-block:5px}
 .columns{margin:var(--space) auto;padding-block:var(--space);border-block:1px solid var(--line)}
 .columns h2{margin-bottom:28px}.columns p,.reading p{margin:14px 0 22px}.columns summary{justify-content:space-between;padding:19px 0;line-height:1.4}.columns details p{margin:0 0 20px}
 .stops{margin-top:24px;padding-top:30px;border-top:0}.tip>img{aspect-ratio:1.95;object-position:50% 38%;border-radius:8px;margin-bottom:22px}
+.stops .tip>img[src$="/miyajima.webp"]{aspect-ratio:6/5;object-position:50% 80%}
 .tabs{display:flex;gap:10px;flex-wrap:wrap}.tabs button{padding:9px 22px;border-radius:30px;border:1px solid var(--line);font-size:.93rem}
 .tabs button:hover{background:var(--soft)}.tabs button[aria-pressed=true]{background:var(--brand);color:white;border-color:var(--brand)}
 .journal{padding-top:clamp(34px,4.2vw,72px)}.journal h1{margin:0}.journal .sectionhead{align-items:center;flex-wrap:wrap;margin-bottom:25px}
