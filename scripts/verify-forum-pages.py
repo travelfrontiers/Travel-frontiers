@@ -132,7 +132,17 @@ class Audit(HTMLParser):
 
 
 def audit_landing():
-    assert not any((out / name).exists() for name in ('admin', 'legacy-app', 'public/email-signature.png'))
+    assert not any((out / name).exists() for name in ('legacy-app', 'public/email-signature.png'))
+    # The historic /admin shortcut must stay available without exposing CRM data.
+    admin = out / 'admin'
+    assert {p.relative_to(admin).as_posix() for p in admin.rglob('*')} == {'index.html'}
+    tags = Audit(admin / 'index.html').tags
+    target = 'https://promo.travelfrontiers.pt/admin/comissoes'
+    assert [a.get('content') for a in tags['meta'] if a.get('http-equiv', '').lower() == 'refresh'] == ['0; url=' + target]
+    assert [a.get('content') for a in tags['meta'] if a.get('name') == 'robots'] == ['noindex, nofollow']
+    assert [a.get('href') for a in tags['a']] == [target]
+    assert 'script' not in tags
+    assert not any(url.rstrip('/') == origin + '/admin' for url in sitemap)
     robots = (out/'robots.txt').read_text()
     assert robots == (out/'public/robots.txt').read_text()
     assert 'User-agent: *' in robots.splitlines() and 'Sitemap: '+origin+'/sitemap.xml' in robots.splitlines()

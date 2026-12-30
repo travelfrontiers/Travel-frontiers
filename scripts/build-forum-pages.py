@@ -330,6 +330,9 @@ def build(root, out):
         shutil.copy2(root / name,out / name)
     for name in SITE_TREES:
         shutil.copytree(root / name,out / name)
+    # Keep the public CRM shortcut only; never publish admin application files.
+    (out / "admin").mkdir()
+    shutil.copy2(root / "admin/index.html", out / "admin/index.html")
     shutil.copytree(root / "v2/assets",out / "v2/assets")
     for path in (root/"v2").glob("*.css"):
         shutil.copy2(path,out/"v2"/path.name)
